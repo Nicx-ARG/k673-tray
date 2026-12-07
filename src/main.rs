@@ -99,7 +99,7 @@ fn build_tray() -> Result<(TrayIcon, TrayIds), String> {
     let data = icon();
     let tray_image = tray_icon::Icon::from_rgba(data.rgba, data.width, data.height)
         .map_err(|e| format!("icono de bandeja no válido: {e}"))?;
-    let tray = TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("K673 en vivo")
+    let tray = TrayIconBuilder::new().with_menu(Box::new(menu)).with_menu_on_left_click(false).with_tooltip("K673 en vivo")
         .with_icon(tray_image).build()
         .map_err(|e| format!("no se pudo crear el icono de la bandeja: {e}"))?;
     Ok((tray, TrayIds { open: open_item.id().clone(), stop: stop_item.id().clone(), quit: quit_item.id().clone() }))
