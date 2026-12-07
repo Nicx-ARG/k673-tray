@@ -96,7 +96,7 @@ const LIVE = (() => {
             const inside = d < radius ? 0.18 + 0.58 * (1 - d / Math.max(radius, 0.04)) : 0;
             const glow = Math.max(inside, edge * (0.48 + 0.42 * s.level));
             const value = clamp(glow * (0.35 + 0.65 * s.level) + s.pulse * edge * 0.35);
-            return hsv(0.57 - 0.055 * band, 0.88, value);
+            return hsv(0.57 - 0.055 * band, 0.88, value * 0.5);
           }
         },
 
