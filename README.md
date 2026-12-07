@@ -19,6 +19,16 @@ App de Windows en Rust, con ventana y vista previa, que manda al Redragon K673SP
 - Si la app se cerró a la fuerza en medio del modo en vivo, aparece **Restaurar configuración anterior**. No escribe nada si la configuración actual no tiene los cambios del modo en vivo.
 - Windows puede mostrar un aviso de SmartScreen porque el `.exe` no está firmado.
 
+## Visualizadores de audio
+
+La lista de efectos de audio está deliberadamente enfocada en visualizadores, no en animaciones RGB:
+- **Medidor de nivel**: muestra la intensidad general del audio.
+- **Espectro**: representa las 18 bandas de frecuencia.
+- **Espectro espejo**: distribuye las bandas de forma simétrica desde el centro.
+- **Pulso radial**: expande una forma circular desde el centro del teclado según la energía del audio, con variación moderada por frecuencia.
+
+Se retiraron de la lista los presets de audio tipo arcoíris, destellos aleatorios y animaciones multicolor que no representaban con claridad la señal. Los efectos no relacionados con audio se mantienen.
+
 ## Si algo falla
 El registro está en `%APPDATA%\k673-tray\k673-tray.log` (también guarda ahí tus ajustes). Pasámelo.
 
