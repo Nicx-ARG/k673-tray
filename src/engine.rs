@@ -11,7 +11,8 @@ function setPreset(id, rate) { G.p = LIVE.PRESETS.find(x => x.id === id); G.st =
 function frame(n, bytes) {
   const a = G.p.audio ? G.an.update(bytes, n[1], n[2]) : LIVE.SILENT;
   const opt = { floor: n[4], tint: n[8] ? [n[5], n[6], n[7]] : null };
-  return Array.from(LIVE.renderFrame(G.p, G.st, n[0], n[1], a, n[3], opt).data);
+  const speed = Math.min(2.0, Math.max(0.25, n[9]));
+  return Array.from(LIVE.renderFrame(G.p, G.st, n[0] * speed, n[1] * speed, a, n[3], opt).data);
 }
 "#;
 
@@ -37,6 +38,7 @@ pub struct Opts {
     pub master: f32,
     pub floor: f32,
     pub tint: Option<[u8; 3]>,
+    pub speed: f32,
 }
 
 pub struct Engine {
@@ -91,7 +93,7 @@ impl Engine {
     /// Un cuadro de 378 bytes. `bytes`: espectro de 1024 valores (se ignora si el preset no usa audio).
     pub fn frame(&mut self, t: f32, dt: f32, bytes: Vec<u8>, o: &Opts) -> Result<Vec<u8>, String> {
         let t3 = o.tint.unwrap_or([0, 0, 0]);
-        let n: Vec<f64> = vec![t as f64, dt as f64, o.sens as f64, o.master as f64, o.floor as f64, t3[0] as f64, t3[1] as f64, t3[2] as f64, o.tint.is_some() as u8 as f64];
+        let n: Vec<f64> = vec![t as f64, dt as f64, o.sens as f64, o.master as f64, o.floor as f64, t3[0] as f64, t3[1] as f64, t3[2] as f64, o.tint.is_some() as u8 as f64, o.speed as f64];
         let out: Vec<u8> = js(self.ctx.with(|c| c.globals().get::<_, Function>("frame")?.call((n, bytes))))?;
         if out.len() != 378 {
             return Err(format!("el preset devolvio {} bytes en vez de 378", out.len()));
@@ -104,7 +106,7 @@ impl Engine {
 mod tests {
     use super::*;
     pub fn opts() -> Opts {
-        Opts { sens: 1.0, master: 0.8, floor: 0.0, tint: None }
+        Opts { sens: 1.0, master: 0.8, floor: 0.0, tint: None, speed: 1.0 }
     }
     #[test]
     fn all_presets_render_valid_frames() {
@@ -114,9 +116,9 @@ mod tests {
         assert_eq!(ids, vec![
             "aurora", "fuego", "oceano", "arcoiris", "lluvia", "chispas", "pulso",
             "espectro", "escaner", "cometas", "rayo", "lava", "latido", "espejo",
-            "vu", "respira", "atardecer", "luciernagas", "radial",
+            "vu", "respira", "atardecer", "luciernagas", "radial", "anillos-graves",
         ]);
-        assert_eq!(list.iter().filter(|p| p.audio).count(), 4);
+        assert_eq!(list.iter().filter(|p| p.audio).count(), 5);
         assert_eq!(e.keys().len(), 81);
         assert!(e.keys().iter().any(|k| k.label == "\\") && e.keys().iter().any(|k| k.label == "Q" && k.off == 24));
         let mut loud = vec![0u8; 1024];
@@ -169,6 +171,34 @@ mod tests {
         let audible_energy: u32 = audible.iter().map(|&v| v as u32).sum();
         assert!(audible_energy > silent_energy, "Pulso radial no aumenta su respuesta ante audio: {silent_energy} vs {audible_energy}");
     }
+    #[test]
+    fn low_frequency_rings_react_to_bass_beats() {
+        let mut e = Engine::new().unwrap();
+        e.set_preset("anillos-graves", 48000).unwrap();
+        let silent = e.frame(0.0, 0.05, vec![0u8; 1024], &Opts { master: 1.0, ..opts() }).unwrap();
+        let mut bass = vec![0u8; 1024];
+        for value in bass.iter_mut().take(7).skip(1) {
+            *value = 255;
+        }
+        let mut audible = silent.clone();
+        for i in 0..16 {
+            audible = e.frame(i as f32 * 0.05, 0.05, bass.clone(), &Opts { master: 1.0, ..opts() }).unwrap();
+        }
+        let quiet_energy: u32 = silent.iter().map(|&v| v as u32).sum();
+        let bass_energy: u32 = audible.iter().map(|&v| v as u32).sum();
+        assert!(bass_energy > quiet_energy, "los anillos no respondieron a los graves: {quiet_energy} vs {bass_energy}");
+    }
+
+    #[test]
+    fn effect_speed_changes_animation_rate() {
+        let mut e = Engine::new().unwrap();
+        e.set_preset("escaner", 48000).unwrap();
+        let slow = e.frame(0.2, 0.03, vec![0u8; 1024], &Opts { speed: 0.5, master: 1.0, ..opts() }).unwrap();
+        e.set_preset("escaner", 48000).unwrap();
+        let fast = e.frame(0.2, 0.03, vec![0u8; 1024], &Opts { speed: 2.0, master: 1.0, ..opts() }).unwrap();
+        assert_ne!(slow, fast, "la velocidad no debe cambiar los cuadros por segundo, pero sí la animación");
+    }
+
     #[test]
     fn black_level_removes_dim_background() {
         let mut e = Engine::new().unwrap();
