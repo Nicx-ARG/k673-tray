@@ -29,7 +29,7 @@ La lista de efectos de audio está deliberadamente enfocada en visualizadores, n
 - **Pulso radial**: expande una forma circular desde el centro del teclado según la energía del audio, con variación moderada por frecuencia. La ganancia de respuesta está al 50%.
 - **Anillos de graves**: lanza ondas circulares desde el centro del teclado cuando detecta golpes en las frecuencias graves. Usa una paleta fija, sin destellos multicolor.
 
-La selección actual tiene 20 presets: 15 efectos que no usan audio y cinco visualizadores de audio. Se retiraron los otros 16 presets de audio que no encajaban con esta selección.
+La selección actual tiene 20 presets: 15 efectos que no usan audio y cinco visualizadores de audio. Se retiraron los otros 17 presets de audio que no encajaban con esta selección.
 
 ## Si algo falla
 El registro está en `%APPDATA%\k673-tray\k673-tray.log` (también guarda ahí tus ajustes). Pasámelo.
