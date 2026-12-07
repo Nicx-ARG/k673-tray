@@ -11,6 +11,7 @@ App de Windows en Rust, con ventana y vista previa, que manda al Redragon K673SP
 ## Uso
 - Cerrá la página web (las dos no pueden usar el teclado a la vez) y abrí `k673-live.exe`.
 - **Elegí un preset** de la lista: la vista previa lo muestra animado al instante, sin tocar el teclado.
+- **Velocidad del efecto**: cambia el ritmo de las animaciones entre 25% y 200%. Es independiente de los FPS que se envían al teclado.
 - **Iniciar en el teclado** lo manda al teclado. **Detener y restaurar** (o cerrar la ventana) devuelve la configuración del teclado y la verifica.
 - **Color**: "Original del preset" o "Un solo color" (selector, paleta o los 10 colores rápidos, con blanco incluido). Con un solo color se conserva el movimiento del efecto pero en ese color.
 - **Nivel de negro**: apaga del todo los colores muy tenues, que son los que dejaban un fondo de color. Subilo si todavía queda un fondo.
@@ -25,15 +26,16 @@ La lista de efectos de audio está deliberadamente enfocada en visualizadores, n
 - **Medidor de nivel**: muestra la intensidad general del audio.
 - **Espectro**: representa las 18 bandas de frecuencia.
 - **Espectro espejo**: distribuye las bandas de forma simétrica desde el centro.
-- **Pulso radial**: expande una forma circular desde el centro del teclado según la energía del audio, con variación moderada por frecuencia. La ganancia de respuesta está al 50%: reduce la expansión, los golpes y la modulación de las bandas, sin imponer un límite fijo al brillo RGB.
+- **Pulso radial**: expande una forma circular desde el centro del teclado según la energía del audio, con variación moderada por frecuencia. La ganancia de respuesta está al 50%.
+- **Anillos de graves**: lanza ondas circulares desde el centro del teclado cuando detecta golpes en las frecuencias graves. Usa una paleta fija, sin destellos multicolor.
 
-Se retiraron los otros 16 presets de audio. Se conservan los 15 presets que no usan audio y los tres visualizadores de audio existentes, además de Pulso radial.
+Se retiraron los otros 16 presets de audio. Se conservan los 15 presets que no usan audio y los cuatro visualizadores de audio anteriores, además de Anillos de graves.
 
 ## Si algo falla
 El registro está en `%APPDATA%\k673-tray\k673-tray.log` (también guarda ahí tus ajustes). Pasámelo.
 
 ## Qué está probado y qué no
-Probado en Linux con un teclado simulado: protocolo, vista previa sin tocar el teclado, modo en vivo con restauración, recuperación, un solo color, nivel de negro y los 19 presets. La ventana se probó abriéndola en un entorno gráfico virtual. Sin probar en Windows: conexión real con el teclado (se prueban las interfaces hasta que una responde con la identidad), captura de audio (WASAPI loopback), llegar a 45 o 60 cuadros por segundo, y que la ventana abra con tu placa de video (usa OpenGL).
+Probado en Linux con un teclado simulado: protocolo, vista previa sin tocar el teclado, modo en vivo con restauración, recuperación, un solo color, nivel de negro y los 20 presets. La ventana se probó abriéndola en un entorno gráfico virtual. Sin probar en Windows: conexión real con el teclado (se prueban las interfaces hasta que una responde con la identidad), captura de audio (WASAPI loopback), llegar a 45 o 60 cuadros por segundo, y que la ventana abra con tu placa de video (usa OpenGL).
 
 ## Cómo está armado
 `proto.rs` (protocolo), `hidio.rs` (hidapi), `audio.rs` (captura y espectro), `engine.rs` (presets en JavaScript con QuickJS: los mismos archivos de la página), `session.rs` (vista previa, modo en vivo y restauración), `main.rs` (ventana con egui). Fuente del protocolo: HIDra (GPL-3.0). Código propio.
