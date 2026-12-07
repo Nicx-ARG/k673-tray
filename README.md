@@ -25,7 +25,7 @@ La lista de efectos de audio está deliberadamente enfocada en visualizadores, n
 - **Medidor de nivel**: muestra la intensidad general del audio.
 - **Espectro**: representa las 18 bandas de frecuencia.
 - **Espectro espejo**: distribuye las bandas de forma simétrica desde el centro.
-- **Pulso radial**: expande una forma circular desde el centro del teclado según la energía del audio, con variación moderada por frecuencia.
+- **Pulso radial**: expande una forma circular desde el centro del teclado según la energía del audio, con variación moderada por frecuencia. Su brillo máximo está limitado al 50% para evitar una iluminación excesiva.
 
 Se retiraron de la lista los presets de audio tipo arcoíris, destellos aleatorios y animaciones multicolor que no representaban con claridad la señal. Los efectos no relacionados con audio se mantienen.
 
