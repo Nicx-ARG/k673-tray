@@ -110,10 +110,13 @@ mod tests {
     fn all_presets_render_valid_frames() {
         let mut e = Engine::new().unwrap();
         let list = e.list().to_vec();
-        assert!(list.len() >= 15 && list.iter().filter(|p| p.audio).count() >= 4);
-        for id in ["vu", "espectro", "espejo", "radial"] {
-            assert!(list.iter().any(|p| p.id == id), "falta el preset {id}");
-        }
+        let ids: Vec<&str> = list.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, vec![
+            "aurora", "fuego", "oceano", "arcoiris", "lluvia", "chispas", "pulso",
+            "espectro", "escaner", "cometas", "rayo", "lava", "latido", "espejo",
+            "vu", "respira", "atardecer", "luciernagas", "radial",
+        ]);
+        assert_eq!(list.iter().filter(|p| p.audio).count(), 4);
         assert_eq!(e.keys().len(), 81);
         assert!(e.keys().iter().any(|k| k.label == "\\") && e.keys().iter().any(|k| k.label == "Q" && k.off == 24));
         let mut loud = vec![0u8; 1024];
@@ -145,6 +148,26 @@ mod tests {
             b = e.frame(0.1, 0.03, loud.clone(), &opts()).unwrap().iter().map(|&v| v as u32).sum();
         }
         assert!(b > a * 3, "{a} vs {b}");
+    }
+
+    #[test]
+    fn radial_preset_reacts_to_audio() {
+        let mut e = Engine::new().unwrap();
+        e.set_preset("radial", 48000).unwrap();
+        let silent = e.frame(0.0, 0.05, vec![0u8; 1024], &Opts { master: 1.0, ..opts() }).unwrap();
+
+        let mut loud = vec![0u8; 1024];
+        for b in loud.iter_mut().take(60) {
+            *b = 255;
+        }
+        let mut audible = silent.clone();
+        for i in 0..16 {
+            audible = e.frame(i as f32 * 0.05, 0.05, loud.clone(), &Opts { master: 1.0, ..opts() }).unwrap();
+        }
+
+        let silent_energy: u32 = silent.iter().map(|&v| v as u32).sum();
+        let audible_energy: u32 = audible.iter().map(|&v| v as u32).sum();
+        assert!(audible_energy > silent_energy, "Pulso radial no aumenta su respuesta ante audio: {silent_energy} vs {audible_energy}");
     }
     #[test]
     fn black_level_removes_dim_background() {
