@@ -27,7 +27,7 @@ La lista de efectos de audio está deliberadamente enfocada en visualizadores, n
 - **Espectro espejo**: distribuye las bandas de forma simétrica desde el centro.
 - **Pulso radial**: expande una forma circular desde el centro del teclado según la energía del audio, con variación moderada por frecuencia. La ganancia de respuesta está al 50%: reduce la expansión, los golpes y la modulación de las bandas, sin imponer un límite fijo al brillo RGB.
 
-Se retiraron de la lista los presets de audio tipo arcoíris, destellos aleatorios y animaciones multicolor que no representaban con claridad la señal. Los efectos no relacionados con audio se mantienen.
+Se retiraron los otros 16 presets de audio. Se conservan los 15 presets que no usan audio y los tres visualizadores de audio existentes, además de Pulso radial.
 
 ## Si algo falla
 El registro está en `%APPDATA%\k673-tray\k673-tray.log` (también guarda ahí tus ajustes). Pasámelo.
