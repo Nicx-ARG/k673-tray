@@ -11,7 +11,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Pruebas
         run: cargo test --release --locked
-        continue-on-error: true
+
       - name: Compilar
         run: cargo build --release --locked
       - uses: actions/upload-artifact@v4
