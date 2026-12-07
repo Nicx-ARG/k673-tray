@@ -6,10 +6,12 @@ const LIVE: &str = include_str!("../js/k673-live.js");
 const GLUE: &str = r#"
 var G = { p: null, st: null, an: null };
 function presetList() { return LIVE.PRESETS.map(p => p.id + "|" + p.name + "|" + (p.audio ? 1 : 0)).join("\n"); }
+function keyList() { return K673.KEYS.map(k => [k.label, k.off, k.x, k.y, k.w, k.h].join("|")).join("\n"); }
 function setPreset(id, rate) { G.p = LIVE.PRESETS.find(x => x.id === id); G.st = G.p.init ? G.p.init() : {}; G.an = LIVE.makeAnalyzer(rate, 2048); }
-function frame(t, dt, bytes, sens, master) {
-  const a = G.p.audio ? G.an.update(bytes, dt, sens) : LIVE.SILENT;
-  return Array.from(LIVE.renderFrame(G.p, G.st, t, dt, a, master).data);
+function frame(n, bytes) {
+  const a = G.p.audio ? G.an.update(bytes, n[1], n[2]) : LIVE.SILENT;
+  const opt = { floor: n[4], tint: n[8] ? [n[5], n[6], n[7]] : null };
+  return Array.from(LIVE.renderFrame(G.p, G.st, n[0], n[1], a, n[3], opt).data);
 }
 "#;
 
@@ -19,45 +21,78 @@ pub struct PresetInfo {
     pub name: String,
     pub audio: bool,
 }
+#[derive(Clone, Debug)]
+pub struct KeyInfo {
+    pub label: String,
+    pub off: usize,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+/// Ajustes que se aplican a cada cuadro.
+#[derive(Clone, Debug)]
+pub struct Opts {
+    pub sens: f32,
+    pub master: f32,
+    pub floor: f32,
+    pub tint: Option<[u8; 3]>,
+}
 
 pub struct Engine {
     _rt: Runtime,
     ctx: Context,
     presets: Vec<PresetInfo>,
+    keys: Vec<KeyInfo>,
 }
 
 fn js<T>(r: rquickjs::Result<T>) -> Result<T, String> {
     r.map_err(|e| e.to_string())
+}
+fn parse_key(l: &str) -> Option<KeyInfo> {
+    let p: Vec<&str> = l.rsplitn(6, '|').collect();  // la etiqueta puede ser cualquier caracter
+    if p.len() != 6 {
+        return None;
+    }
+    Some(KeyInfo { label: p[5].into(), off: p[4].parse().ok()?, x: p[3].parse().ok()?, y: p[2].parse().ok()?, w: p[1].parse().ok()?, h: p[0].parse().ok()? })
+}
+fn call0(ctx: &Context, name: &str) -> Result<String, String> {
+    js(ctx.with(|c| c.globals().get::<_, Function>(name)?.call(())))
 }
 
 impl Engine {
     pub fn new() -> Result<Engine, String> {
         let rt = js(Runtime::new())?;
         let ctx = js(Context::full(&rt))?;
-        let list: String = js(ctx.with(|c| {
+        js(ctx.with(|c| {
             c.eval::<(), _>(PROTO)?;
             c.eval::<(), _>(LIVE)?;
-            c.eval::<(), _>(GLUE)?;
-            c.globals().get::<_, Function>("presetList")?.call(())
+            c.eval::<(), _>(GLUE)
         }))?;
-        let presets = list
+        let presets = call0(&ctx, "presetList")?
             .lines()
             .filter_map(|l| {
                 let p: Vec<&str> = l.split('|').collect();
                 (p.len() == 3).then(|| PresetInfo { id: p[0].into(), name: p[1].into(), audio: p[2] == "1" })
             })
             .collect();
-        Ok(Engine { _rt: rt, ctx, presets })
+        let keys = call0(&ctx, "keyList")?.lines().filter_map(parse_key).collect();
+        Ok(Engine { _rt: rt, ctx, presets, keys })
     }
     pub fn list(&self) -> &[PresetInfo] {
         &self.presets
+    }
+    pub fn keys(&self) -> &[KeyInfo] {
+        &self.keys
     }
     pub fn set_preset(&mut self, id: &str, rate: u32) -> Result<(), String> {
         js(self.ctx.with(|c| c.globals().get::<_, Function>("setPreset")?.call::<_, ()>((id, rate))))
     }
     /// Un cuadro de 378 bytes. `bytes`: espectro de 1024 valores (se ignora si el preset no usa audio).
-    pub fn frame(&mut self, t: f32, dt: f32, bytes: Vec<u8>, sens: f32, master: f32) -> Result<Vec<u8>, String> {
-        let out: Vec<u8> = js(self.ctx.with(|c| c.globals().get::<_, Function>("frame")?.call((t as f64, dt as f64, bytes, sens as f64, master as f64))))?;
+    pub fn frame(&mut self, t: f32, dt: f32, bytes: Vec<u8>, o: &Opts) -> Result<Vec<u8>, String> {
+        let t3 = o.tint.unwrap_or([0, 0, 0]);
+        let n: Vec<f64> = vec![t as f64, dt as f64, o.sens as f64, o.master as f64, o.floor as f64, t3[0] as f64, t3[1] as f64, t3[2] as f64, o.tint.is_some() as u8 as f64];
+        let out: Vec<u8> = js(self.ctx.with(|c| c.globals().get::<_, Function>("frame")?.call((n, bytes))))?;
         if out.len() != 378 {
             return Err(format!("el preset devolvio {} bytes en vez de 378", out.len()));
         }
@@ -68,11 +103,16 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    pub fn opts() -> Opts {
+        Opts { sens: 1.0, master: 0.8, floor: 0.0, tint: None }
+    }
     #[test]
     fn all_presets_render_valid_frames() {
         let mut e = Engine::new().unwrap();
         let list = e.list().to_vec();
         assert!(list.len() >= 29 && list.iter().filter(|p| p.audio).count() >= 14);
+        assert_eq!(e.keys().len(), 81);
+        assert!(e.keys().iter().any(|k| k.label == "\\") && e.keys().iter().any(|k| k.label == "Q" && k.off == 24));
         let mut loud = vec![0u8; 1024];
         for b in loud.iter_mut().take(60) {
             *b = 255;
@@ -82,7 +122,7 @@ mod tests {
             let mut f = Vec::new();
             for i in 0..8 {
                 let bytes = if i % 2 == 0 { loud.clone() } else { vec![0u8; 1024] };
-                f = e.frame(i as f32 * 0.05, 0.05, bytes, 1.0, 0.8).unwrap();
+                f = e.frame(i as f32 * 0.05, 0.05, bytes, &opts()).unwrap();
             }
             assert_eq!(f.len(), 378, "{}", p.id);
         }
@@ -91,7 +131,7 @@ mod tests {
     fn spectrum_preset_reacts_to_loud_bytes() {
         let mut e = Engine::new().unwrap();
         e.set_preset("espectro", 48000).unwrap();
-        let quiet = e.frame(0.0, 0.03, vec![0u8; 1024], 1.0, 1.0).unwrap();
+        let quiet = e.frame(0.0, 0.03, vec![0u8; 1024], &opts()).unwrap();
         let mut loud = vec![0u8; 1024];
         for b in loud.iter_mut().take(300) {
             *b = 255;
@@ -99,30 +139,51 @@ mod tests {
         let a: u32 = quiet.iter().map(|&v| v as u32).sum();
         let mut b = 0;
         for _ in 0..3 {
-            b = e.frame(0.1, 0.03, loud.clone(), 1.0, 1.0).unwrap().iter().map(|&v| v as u32).sum();
+            b = e.frame(0.1, 0.03, loud.clone(), &opts()).unwrap().iter().map(|&v| v as u32).sum();
         }
         assert!(b > a * 3, "{a} vs {b}");
+    }
+    #[test]
+    fn black_level_removes_dim_background() {
+        let mut e = Engine::new().unwrap();
+        e.set_preset("espectro", 48000).unwrap();
+        let silent = vec![0u8; 1024];
+        let natural = e.frame(0.0, 0.03, silent.clone(), &opts()).unwrap();
+        assert!(natural.iter().any(|&v| v > 0), "sin nivel de negro hay un fondo tenue");
+        let cut = e.frame(0.0, 0.03, silent, &Opts { floor: 0.06, ..opts() }).unwrap();
+        assert!(cut.iter().all(|&v| v == 0), "con nivel de negro el fondo es negro");
+    }
+    #[test]
+    fn single_color_keeps_the_shape_in_one_hue() {
+        let mut e = Engine::new().unwrap();
+        e.set_preset("aurora", 48000).unwrap();
+        let f = e.frame(1.0, 0.03, vec![0u8; 1024], &Opts { tint: Some([255, 255, 255]), ..opts() }).unwrap();
+        let keys = e.keys().to_vec();
+        let mut levels = std::collections::HashSet::new();
+        for k in keys {
+            let (r, g, b) = (f[k.off], f[k.off + 1], f[k.off + 2]);
+            assert!(r == g && g == b, "blanco puro en {}", k.label);
+            levels.insert(r);
+        }
+        assert!(levels.len() > 5, "el efecto conserva sus variaciones de brillo");
+        let red = e.frame(1.0, 0.03, vec![0u8; 1024], &Opts { tint: Some([255, 0, 0]), ..opts() }).unwrap();
+        assert!(e.keys().iter().all(|k| red[k.off + 1] == 0 && red[k.off + 2] == 0));
     }
     #[test]
     #[ignore]
     fn bench_ms_per_frame() {
         let mut e = Engine::new().unwrap();
         let bytes: Vec<u8> = (0..1024).map(|i| (i % 200) as u8).collect();
-        let mut worst = (0.0f64, String::new());
-        let mut total = 0.0;
         let list = e.list().to_vec();
+        let mut total = 0.0;
         for p in &list {
             e.set_preset(&p.id, 48000).unwrap();
             let t0 = std::time::Instant::now();
             for i in 0..300 {
-                e.frame(i as f32 / 30.0, 1.0 / 30.0, bytes.clone(), 1.0, 0.8).unwrap();
+                e.frame(i as f32 / 30.0, 1.0 / 30.0, bytes.clone(), &opts()).unwrap();
             }
-            let ms = t0.elapsed().as_secs_f64() * 1000.0 / 300.0;
-            total += ms;
-            if ms > worst.0 {
-                worst = (ms, p.id.clone());
-            }
+            total += t0.elapsed().as_secs_f64() * 1000.0 / 300.0;
         }
-        println!("promedio {:.3} ms por cuadro, peor {} con {:.3} ms", total / list.len() as f64, worst.1, worst.0);
+        println!("promedio {:.3} ms por cuadro", total / list.len() as f64);
     }
 }

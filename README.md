@@ -1,29 +1,29 @@
-# K673 en vivo (app de bandeja para Windows)
+# K673 en vivo
 
-App chica en Rust que corre en la bandeja del sistema (al lado del reloj) y manda al Redragon K673SP, por cable USB, los presets en vivo: propios y reactivos al audio. No usa navegador. El editor por tecla y los perfiles siguen en la página web.
+App de Windows en Rust, con ventana y vista previa, que manda al Redragon K673SP (por cable USB) presets en vivo propios y reactivos al audio. No usa navegador. El editor por tecla y los perfiles siguen en la página web.
 
 ## Cómo conseguir el .exe (sin instalar nada en tu PC)
-1. Creá una cuenta en github.com (gratis) y un repositorio nuevo, por ejemplo `k673-tray` (puede ser privado).
-2. En el repositorio: **Add file > Upload files**. Arrastrá todo el contenido de esta carpeta, incluida la carpeta `.github`. Si la carpeta `.github` no se sube, creá el archivo a mano: **Add file > Create new file**, nombre `.github/workflows/build.yml` y pegá el contenido de ese archivo. Después **Commit changes**.
-3. Pestaña **Actions**. Se ejecuta sola ("build"); si no, **build > Run workflow**. Tarda unos 5 a 10 minutos.
-4. Cuando termina en verde, entrá a la ejecución y bajá **k673-tray** de la sección *Artifacts*. Es un zip con `k673-tray.exe`.
-5. Si el build falla: copiá las últimas líneas rojas del log y pasámelas.
+1. Entrá a tu repositorio de GitHub, borrá los archivos de la versión anterior (o creá un repositorio nuevo) y subí todo el contenido de esta carpeta con **Add file > Upload files**, incluida la carpeta `.github`. Si `.github` no se sube, creá `.github/workflows/build.yml` con **Add file > Create new file** y pegá el contenido de ese archivo.
+2. Pestaña **Actions**: se ejecuta sola ("build"). Tarda unos 6 a 12 minutos.
+3. Cuando termina en verde, bajá **k673-live** de *Artifacts*: es un zip con `k673-live.exe`.
+4. Si el build falla, copiá las últimas líneas rojas del log y pasámelas.
 
 ## Uso
-- Cerrá la página web antes (las dos no pueden usar el teclado a la vez).
-- Ejecutá `k673-tray.exe`. Aparece un icono con un anillo de colores (puede estar escondido en la flecha `^` de la bandeja). Clic para abrir el menú.
-- Elegí un preset: arranca el modo en vivo. **Detener y restaurar** devuelve la configuración del teclado y la verifica. **Salir** también restaura.
-- Cuadros por segundo, brillo y sensibilidad del audio están en el menú. Se recuerdan al reabrir.
-- El audio es lo que suena por el dispositivo de salida predeterminado (incluye notificaciones y Discord).
-- **Restaurar configuración anterior**: solo si la app se cerró a la fuerza en medio del modo en vivo. No escribe nada si la configuración actual no tiene los cambios del modo en vivo.
-- Para que arranque con Windows: `Win + R`, escribí `shell:startup` y pegá ahí un acceso directo al `.exe`.
+- Cerrá la página web (las dos no pueden usar el teclado a la vez) y abrí `k673-live.exe`.
+- **Elegí un preset** de la lista: la vista previa lo muestra animado al instante, sin tocar el teclado.
+- **Iniciar en el teclado** lo manda al teclado. **Detener y restaurar** (o cerrar la ventana) devuelve la configuración del teclado y la verifica.
+- **Color**: "Original del preset" o "Un solo color" (selector, paleta o los 10 colores rápidos, con blanco incluido). Con un solo color se conserva el movimiento del efecto pero en ese color.
+- **Nivel de negro**: apaga del todo los colores muy tenues, que son los que dejaban un fondo de color. Subilo si todavía queda un fondo.
+- Podés minimizar la ventana: el efecto sigue y la vista previa se detiene para no gastar CPU.
+- El audio es lo que suena por la salida de audio predeterminada (incluye notificaciones y Discord).
+- Si la app se cerró a la fuerza en medio del modo en vivo, aparece **Restaurar configuración anterior**. No escribe nada si la configuración actual no tiene los cambios del modo en vivo.
 - Windows puede mostrar un aviso de SmartScreen porque el `.exe` no está firmado.
 
 ## Si algo falla
-El registro está en `%APPDATA%\k673-tray\k673-tray.log`. Pasámelo.
+El registro está en `%APPDATA%\k673-tray\k673-tray.log` (también guarda ahí tus ajustes). Pasámelo.
 
 ## Qué está probado y qué no
-Probado con un teclado simulado (Linux): protocolo, entrar y salir del modo en vivo con restauración, recuperación, los 29 presets y el análisis de audio. Sin probar en Windows: la conexión real con el teclado (se prueban las interfaces hasta que una responde con la identidad), la captura de audio (WASAPI loopback), el icono de bandeja y llegar a 45 o 60 cuadros por segundo.
+Probado en Linux con un teclado simulado: protocolo, vista previa sin tocar el teclado, modo en vivo con restauración, recuperación, un solo color, nivel de negro y los 29 presets. La ventana se probó abriéndola en un entorno gráfico virtual. Sin probar en Windows: conexión real con el teclado (se prueban las interfaces hasta que una responde con la identidad), captura de audio (WASAPI loopback), llegar a 45 o 60 cuadros por segundo, y que la ventana abra con tu placa de video (usa OpenGL).
 
 ## Cómo está armado
-`proto.rs` (protocolo), `hidio.rs` (hidapi), `audio.rs` (captura y espectro), `engine.rs` (presets en JavaScript con QuickJS, los mismos archivos de la página), `session.rs` (modo en vivo y restauración), `main.rs` (bandeja). Fuente del protocolo: HIDra (GPL-3.0). Código propio.
+`proto.rs` (protocolo), `hidio.rs` (hidapi), `audio.rs` (captura y espectro), `engine.rs` (presets en JavaScript con QuickJS: los mismos archivos de la página), `session.rs` (vista previa, modo en vivo y restauración), `main.rs` (ventana con egui). Fuente del protocolo: HIDra (GPL-3.0). Código propio.

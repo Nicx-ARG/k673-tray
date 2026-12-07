@@ -80,11 +80,15 @@ const LIVE = (() => {
   ];
 
   // Devuelve los 378 bytes del cuadro (R,G,B en el offset de cada tecla) y los colores para la vista previa.
-  function renderFrame(preset, st, t, dt, a, master) {
+  // opt.tint: [r,g,b] para usar un solo color (se conserva la forma del efecto). opt.floor: nivel de negro, 0 a 1.
+  function renderFrame(preset, st, t, dt, a, master, opt) {
     if (preset.prep) preset.prep(st, t, dt, a);
+    const tint = opt && opt.tint, f = ((opt && opt.floor) || 0) * 255;
     const data = new Uint8Array(378), colors = new Array(PTS.length);
     for (const p of PTS) {
-      const o = preset.px(st, p, t, a).map((v) => Math.round(clamp(v * master, 0, 255)));
+      let c = preset.px(st, p, t, a);
+      if (tint) { const v = Math.max(c[0], c[1], c[2]) / 255; c = [tint[0] * v, tint[1] * v, tint[2] * v]; }
+      const o = c.map((v) => Math.round(clamp(v * master - f, 0, 255)));
       data[p.off] = o[0]; data[p.off + 1] = o[1]; data[p.off + 2] = o[2]; colors[p.i] = o;
     }
     return { data, colors };
