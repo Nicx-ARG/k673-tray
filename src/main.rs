@@ -131,6 +131,9 @@ impl eframe::App for App {
                     }
                 });
                 ui.end_row();
+                ui.label("Velocidad del efecto").on_hover_text("Cambia el ritmo de la animacion, no los cuadros por segundo ni la deteccion del audio.");
+                ui.add(Slider::new(&mut self.s.speed, 25..=200).suffix(" %"));
+                ui.end_row();
                 ui.label("Brillo");
                 ui.add(Slider::new(&mut self.s.bright, 10..=100).suffix(" %"));
                 ui.end_row();
