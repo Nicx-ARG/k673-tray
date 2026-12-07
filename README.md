@@ -29,13 +29,13 @@ La lista de efectos de audio está deliberadamente enfocada en visualizadores, n
 - **Pulso radial**: expande una forma circular desde el centro del teclado según la energía del audio, con variación moderada por frecuencia. La ganancia de respuesta está al 50%.
 - **Anillos de graves**: lanza ondas circulares desde el centro del teclado cuando detecta golpes en las frecuencias graves. Usa una paleta fija, sin destellos multicolor.
 
-Se retiraron los otros 16 presets de audio. Se conservan los 15 presets que no usan audio y los cuatro visualizadores de audio anteriores, además de Anillos de graves.
+La selección actual tiene 20 presets: 15 efectos que no usan audio y cinco visualizadores de audio. Se retiraron los otros 16 presets de audio que no encajaban con esta selección.
 
 ## Si algo falla
 El registro está en `%APPDATA%\k673-tray\k673-tray.log` (también guarda ahí tus ajustes). Pasámelo.
 
 ## Qué está probado y qué no
-Probado en Linux con un teclado simulado: protocolo, vista previa sin tocar el teclado, modo en vivo con restauración, recuperación, un solo color, nivel de negro y los 20 presets. La ventana se probó abriéndola en un entorno gráfico virtual. Sin probar en Windows: conexión real con el teclado (se prueban las interfaces hasta que una responde con la identidad), captura de audio (WASAPI loopback), llegar a 45 o 60 cuadros por segundo, y que la ventana abra con tu placa de video (usa OpenGL).
+La suite de Windows CI comprueba que los 20 presets generan cuadros válidos, que los visualizadores de audio reaccionan a señales sintéticas, que la velocidad cambia la animación y que se conservan los ajustes antiguos sin el campo de velocidad. En Linux se probaron el protocolo con un teclado simulado, la vista previa sin escrituras, el modo en vivo con restauración, la recuperación, el color único y el nivel de negro. El usuario confirmó el funcionamiento del ejecutable y de los visualizadores existentes en Windows. Los nuevos Anillos de graves y el control de velocidad todavía necesitan una prueba física; tampoco se midió el rendimiento sostenido a 45 o 60 FPS.
 
 ## Cómo está armado
 `proto.rs` (protocolo), `hidio.rs` (hidapi), `audio.rs` (captura y espectro), `engine.rs` (presets en JavaScript con QuickJS: los mismos archivos de la página), `session.rs` (vista previa, modo en vivo y restauración), `main.rs` (ventana con egui). Fuente del protocolo: HIDra (GPL-3.0). Código propio.
