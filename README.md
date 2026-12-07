@@ -25,7 +25,7 @@ La lista de efectos de audio está deliberadamente enfocada en visualizadores, n
 - **Medidor de nivel**: muestra la intensidad general del audio.
 - **Espectro**: representa las 18 bandas de frecuencia.
 - **Espectro espejo**: distribuye las bandas de forma simétrica desde el centro.
-- **Pulso radial**: expande una forma circular desde el centro del teclado según la energía del audio, con variación moderada por frecuencia. Su brillo máximo está limitado al 50% para evitar una iluminación excesiva.
+- **Pulso radial**: expande una forma circular desde el centro del teclado según la energía del audio, con variación moderada por frecuencia. La ganancia de respuesta está al 50%: reduce la expansión, los golpes y la modulación de las bandas, sin imponer un límite fijo al brillo RGB.
 
 Se retiraron de la lista los presets de audio tipo arcoíris, destellos aleatorios y animaciones multicolor que no representaban con claridad la señal. Los efectos no relacionados con audio se mantienen.
 
@@ -33,7 +33,7 @@ Se retiraron de la lista los presets de audio tipo arcoíris, destellos aleatori
 El registro está en `%APPDATA%\k673-tray\k673-tray.log` (también guarda ahí tus ajustes). Pasámelo.
 
 ## Qué está probado y qué no
-Probado en Linux con un teclado simulado: protocolo, vista previa sin tocar el teclado, modo en vivo con restauración, recuperación, un solo color, nivel de negro y los 29 presets. La ventana se probó abriéndola en un entorno gráfico virtual. Sin probar en Windows: conexión real con el teclado (se prueban las interfaces hasta que una responde con la identidad), captura de audio (WASAPI loopback), llegar a 45 o 60 cuadros por segundo, y que la ventana abra con tu placa de video (usa OpenGL).
+Probado en Linux con un teclado simulado: protocolo, vista previa sin tocar el teclado, modo en vivo con restauración, recuperación, un solo color, nivel de negro y los 19 presets. La ventana se probó abriéndola en un entorno gráfico virtual. Sin probar en Windows: conexión real con el teclado (se prueban las interfaces hasta que una responde con la identidad), captura de audio (WASAPI loopback), llegar a 45 o 60 cuadros por segundo, y que la ventana abra con tu placa de video (usa OpenGL).
 
 ## Cómo está armado
 `proto.rs` (protocolo), `hidio.rs` (hidapi), `audio.rs` (captura y espectro), `engine.rs` (presets en JavaScript con QuickJS: los mismos archivos de la página), `session.rs` (vista previa, modo en vivo y restauración), `main.rs` (ventana con egui). Fuente del protocolo: HIDra (GPL-3.0). Código propio.
