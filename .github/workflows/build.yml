@@ -10,7 +10,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Pruebas
-        run: cargo test --release --locked
+        run: cargo test --release
 
       - name: Compilar
         run: cargo build --release --locked

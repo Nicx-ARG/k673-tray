@@ -1,4 +1,4 @@
-//! K673 en vivo: presets propios y reactivos al audio para el Redragon K673SP, con vista previa.
+//! K673 en vivo: control, vista previa y visualizadores para el Redragon K673SP.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod audio;
 mod engine;
@@ -9,25 +9,30 @@ mod session;
 use eframe::egui::{self, Align, Button, Color32, Layout, Pos2, Rect, RichText, Sense, Slider, Stroke, StrokeKind, Vec2};
 use engine::{Engine, KeyInfo, PresetInfo};
 use session::{Cmd, Settings, Shared};
-use std::{
-    net::TcpListener,
-    path::PathBuf,
-    sync::{mpsc, Arc, Mutex},
-    thread::JoinHandle,
-};
+use std::{net::TcpListener, path::PathBuf, sync::{mpsc, Arc, Mutex}, thread::JoinHandle, time::Duration};
+
+#[cfg(target_os = "windows")]
+use tray_icon::{menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem}, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+
+const ACCENT: Color32 = Color32::from_rgb(111, 220, 203);
+const TEXT: Color32 = Color32::from_rgb(233, 238, 245);
+const MUTED: Color32 = Color32::from_rgb(145, 156, 173);
+const BACKGROUND: Color32 = Color32::from_rgb(15, 18, 24);
+const SIDEBAR: Color32 = Color32::from_rgb(19, 23, 31);
+const CARD: Color32 = Color32::from_rgb(25, 31, 41);
+const BORDER: Color32 = Color32::from_rgb(43, 53, 68);
 
 const SWATCHES: [(&str, [u8; 3]); 10] = [
-    ("Blanco", [255, 255, 255]),
-    ("Blanco calido", [255, 214, 170]),
-    ("Rojo", [255, 0, 0]),
-    ("Naranja", [255, 100, 0]),
-    ("Amarillo", [255, 220, 0]),
-    ("Verde", [0, 255, 40]),
-    ("Cian", [0, 230, 255]),
-    ("Azul", [0, 60, 255]),
-    ("Violeta", [150, 0, 255]),
-    ("Rosa", [255, 40, 150]),
+    ("Blanco", [255, 255, 255]), ("Blanco cálido", [255, 214, 170]),
+    ("Rojo", [255, 0, 0]), ("Naranja", [255, 100, 0]), ("Amarillo", [255, 220, 0]),
+    ("Verde", [0, 255, 40]), ("Cian", [0, 230, 255]), ("Azul", [0, 60, 255]),
+    ("Violeta", [150, 0, 255]), ("Rosa", [255, 40, 150]),
 ];
+
+#[cfg(target_os = "windows")]
+struct TrayIds { open: MenuId, stop: MenuId, quit: MenuId }
+#[cfg(target_os = "windows")]
+enum TrayAction { Open, Stop, Quit }
 
 struct App {
     s: Settings,
@@ -40,196 +45,374 @@ struct App {
     dir: PathBuf,
     pending: bool,
     last_status: String,
+    window_hidden: bool,
+    #[cfg(target_os = "windows")]
+    tray_icon: Option<TrayIcon>,
+    #[cfg(target_os = "windows")]
+    tray_ids: Option<TrayIds>,
+    #[cfg(target_os = "windows")]
+    tray_attempted: bool,
+    #[cfg(target_os = "windows")]
+    exit_requested: bool,
+}
+
+fn configure_theme(ctx: &egui::Context) {
+    let mut visuals = egui::Visuals::dark();
+    visuals.override_text_color = Some(TEXT);
+    visuals.weak_text_color = Some(MUTED);
+    visuals.panel_fill = BACKGROUND;
+    visuals.window_fill = CARD;
+    visuals.extreme_bg_color = Color32::from_rgb(12, 15, 20);
+    visuals.faint_bg_color = Color32::from_rgb(31, 38, 49);
+    visuals.window_stroke = Stroke::new(1.0, BORDER);
+    visuals.selection.bg_fill = Color32::from_rgb(33, 72, 69);
+    visuals.selection.stroke = Stroke::new(1.0, ACCENT);
+    visuals.widgets.noninteractive.bg_fill = CARD;
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
+    visuals.widgets.inactive.bg_fill = Color32::from_rgb(34, 42, 54);
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER);
+    visuals.widgets.hovered.bg_fill = Color32::from_rgb(43, 58, 69);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT);
+    visuals.widgets.active.bg_fill = Color32::from_rgb(33, 72, 69);
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
+    visuals.slider_trailing_fill = true;
+    ctx.set_visuals(visuals);
+    let mut style = (*ctx.style()).clone();
+    style.spacing.item_spacing = Vec2::new(10.0, 9.0);
+    style.spacing.button_padding = Vec2::new(12.0, 8.0);
+    ctx.set_style(style);
+}
+
+fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new().fill(CARD).stroke(Stroke::new(1.0, BORDER))
+        .corner_radius(egui::CornerRadius::same(12)).inner_margin(14).show(ui, add);
+}
+
+#[cfg(target_os = "windows")]
+fn build_tray() -> Result<(TrayIcon, TrayIds), String> {
+    let open_item = MenuItem::with_id("k673-open", "Abrir K673 en vivo", true, None);
+    let stop_item = MenuItem::with_id("k673-stop", "Detener y restaurar teclado", true, None);
+    let quit_item = MenuItem::with_id("k673-quit", "Salir", true, None);
+    let separator = PredefinedMenuItem::separator();
+    let menu = Menu::with_items(&[&open_item, &stop_item, &separator, &quit_item])
+        .map_err(|e| format!("no se pudo crear el menú de la bandeja: {e}"))?;
+    let data = icon();
+    let tray_image = tray_icon::Icon::from_rgba(data.rgba, data.width, data.height)
+        .map_err(|e| format!("icono de bandeja no válido: {e}"))?;
+    let tray = TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("K673 en vivo")
+        .with_icon(tray_image).build()
+        .map_err(|e| format!("no se pudo crear el icono de la bandeja: {e}"))?;
+    Ok((tray, TrayIds { open: open_item.id().clone(), stop: stop_item.id().clone(), quit: quit_item.id().clone() }))
 }
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>, dir: PathBuf) -> Result<App, String> {
+        configure_theme(&cc.egui_ctx);
         let eng = Engine::new()?;
         let (presets, keys) = (eng.list().to_vec(), eng.keys().to_vec());
         drop(eng);
         let mut s = session::load_settings(&dir);
-        if !presets.iter().any(|p| p.id == s.preset) {
-            s.preset = Settings::default().preset;
-        }
+        if !presets.iter().any(|p| p.id == s.preset) { s.preset = Settings::default().preset; }
+
         let shared = Arc::new(Mutex::new(Shared::default()));
         let (tx, rx) = mpsc::channel();
         let ctx = cc.egui_ctx.clone();
         let (d, sh) = (dir.clone(), shared.clone());
-        let handle = std::thread::spawn(move || session::run(rx, hidio::opener(), d, sh, Box::new(move || ctx.request_repaint())));
+        let handle = std::thread::spawn(move || {
+            session::run(rx, hidio::opener(), d, sh, Box::new(move || ctx.request_repaint()));
+        });
         let pending = session::has_pending_base(&dir);
-        Ok(App { sent: s.clone(), s, shared, tx, handle: Some(handle), presets, keys, dir, pending, last_status: String::new() })
+        Ok(App {
+            sent:s.clone(), s, shared, tx, handle:Some(handle), presets, keys, dir,
+            pending, last_status:String::new(), window_hidden:false,
+            #[cfg(target_os = "windows")] tray_icon:None,
+            #[cfg(target_os = "windows")] tray_ids:None,
+            #[cfg(target_os = "windows")] tray_attempted:false,
+            #[cfg(target_os = "windows")] exit_requested:false,
+        })
     }
 
-    fn preview(&self, ui: &mut egui::Ui, colors: &[[u8; 3]]) {
-        let w = ui.available_width().min(940.0);
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, w / 2.615), Sense::hover());
-        let p = ui.painter_at(rect);
-        p.rect_filled(rect, 8.0, Color32::from_rgb(16, 18, 24));
-        for (i, k) in self.keys.iter().enumerate() {
-            let min = Pos2::new(rect.left() + k.x / 100.0 * rect.width(), rect.top() + k.y / 100.0 * rect.height());
-            let kr = Rect::from_min_size(min, Vec2::new(k.w / 100.0 * rect.width(), k.h / 100.0 * rect.height())).shrink(1.5);
-            let c = colors.get(i).copied().unwrap_or([0, 0, 0]);
-            p.rect_filled(kr, 3.0, Color32::from_rgb(c[0], c[1], c[2]));
-            p.rect_stroke(kr, 3.0, Stroke::new(1.0_f32, Color32::from_gray(46)), StrokeKind::Inside);
-            let lum = 0.299 * c[0] as f32 + 0.587 * c[1] as f32 + 0.114 * c[2] as f32;
-            let ink = if lum > 140.0 { Color32::from_gray(20) } else { Color32::from_gray(150) };
-            p.text(kr.center(), egui::Align2::CENTER_CENTER, &k.label, egui::FontId::proportional((kr.width() * 0.34).clamp(7.0, 13.0)), ink);
+    fn preview(&self, ui: &mut egui::Ui, colors: &[[u8;3]]) {
+        let w=ui.available_width().min(940.0);
+        let (rect,_)=ui.allocate_exact_size(Vec2::new(w,w/2.615),Sense::hover());
+        let painter=ui.painter_at(rect);
+        painter.rect_filled(rect,9.0,Color32::from_rgb(11,14,19));
+        for (i,k) in self.keys.iter().enumerate() {
+            let min=Pos2::new(rect.left()+k.x/100.0*rect.width(),rect.top()+k.y/100.0*rect.height());
+            let kr=Rect::from_min_size(min,Vec2::new(k.w/100.0*rect.width(),k.h/100.0*rect.height())).shrink(1.5);
+            let c=colors.get(i).copied().unwrap_or([0,0,0]);
+            painter.rect_filled(kr,3.0,Color32::from_rgb(c[0],c[1],c[2]));
+            painter.rect_stroke(kr,3.0,Stroke::new(1.0,Color32::from_gray(46)),StrokeKind::Inside);
+            let lum=0.299*c[0] as f32+0.587*c[1] as f32+0.114*c[2] as f32;
+            let ink=if lum>140.0 {Color32::from_gray(20)} else {Color32::from_gray(150)};
+            painter.text(kr.center(),egui::Align2::CENTER_CENTER,&k.label,
+                egui::FontId::proportional((kr.width()*0.34).clamp(7.0,13.0)),ink);
         }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn process_tray(&mut self, ctx: &egui::Context) {
+        // tray-icon requires the Windows event loop to be running on this thread.
+        if !self.tray_attempted {
+            self.tray_attempted=true;
+            match build_tray() {
+                Ok((icon,ids)) => { self.tray_icon=Some(icon); self.tray_ids=Some(ids); }
+                Err(e) => session::log(&self.dir,&e),
+            }
+        }
+        while let Ok(event)=TrayIconEvent::receiver().try_recv() {
+            let open=match event {
+                TrayIconEvent::Click {button:MouseButton::Left,button_state:MouseButtonState::Up,..}=>true,
+                TrayIconEvent::DoubleClick {button:MouseButton::Left,..}=>true,
+                _=>false,
+            };
+            if open {
+                self.window_hidden=false;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+        }
+        while let Ok(event)=MenuEvent::receiver().try_recv() {
+            let action=self.tray_ids.as_ref().and_then(|ids|{
+                if event.id==ids.open {Some(TrayAction::Open)}
+                else if event.id==ids.stop {Some(TrayAction::Stop)}
+                else if event.id==ids.quit {Some(TrayAction::Quit)}
+                else {None}
+            });
+            match action {
+                Some(TrayAction::Open)=>{
+                    self.window_hidden=false;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+                Some(TrayAction::Stop)=>{let _=self.tx.send(Cmd::Stop);}
+                Some(TrayAction::Quit)=>{
+                    self.exit_requested=true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                None=>{}
+            }
+        }
+        if ctx.input(|i|i.viewport().close_requested()) {
+            if !self.exit_requested && self.s.minimize_to_tray && self.tray_icon.is_some() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                self.window_hidden=true;
+            } else { self.exit_requested=true; }
+        }
+        if self.window_hidden {ctx.request_repaint_after(Duration::from_millis(400));}
     }
 }
 
 impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        if !ctx.input(|i| i.viewport().minimized.unwrap_or(false)) {
-            let _ = self.tx.send(Cmd::Ping);  // la vista previa solo se calcula si la ventana se ve
-        }
-        let (colors, status, running) = {
-            let sh = self.shared.lock().unwrap();
-            (sh.colors.clone(), sh.status.clone(), sh.running)
-        };
-        if status != self.last_status {
-            self.pending = session::has_pending_base(&self.dir);
-            self.last_status = status.clone();
-        }
-        let audio = self.presets.iter().any(|p| p.id == self.s.preset && p.audio);
+    fn update(&mut self,ctx:&egui::Context,_:&mut eframe::Frame) {
+        #[cfg(target_os = "windows")]
+        self.process_tray(ctx);
+        if !self.window_hidden {let _=self.tx.send(Cmd::Ping);}
 
-        egui::TopBottomPanel::top("top").show(ctx, |ui| {
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.heading("K673 en vivo");
-                ui.separator();
-                ui.label(if status.is_empty() { "Iniciando..." } else { &status });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let label = if running { "Detener y restaurar" } else { "Iniciar en el teclado" };
-                    if ui.add(Button::new(RichText::new(label).strong()).min_size(Vec2::new(190.0, 30.0))).clicked() {
-                        let _ = self.tx.send(if running { Cmd::Stop } else { Cmd::Start });
-                    }
-                });
-            });
-            ui.add_space(6.0);
-        });
-        egui::SidePanel::left("presets").default_width(230.0).show(ctx, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.add_space(6.0);
-                for (title, want_audio) in [("Propios", false), ("Reactivos al audio", true)] {
-                    ui.label(RichText::new(title).strong());
-                    for p in self.presets.iter().filter(|p| p.audio == want_audio) {
-                        ui.selectable_value(&mut self.s.preset, p.id.clone(), p.name.replace(" (audio)", ""));
-                    }
-                    ui.add_space(10.0);
-                }
-            });
-        });
-        egui::CentralPanel::default().show(ctx, |ui| {
-            self.preview(ui, &colors);
-            ui.add_space(12.0);
-            egui::Grid::new("opts").num_columns(2).spacing([14.0, 9.0]).show(ui, |ui| {
-                ui.label("Cuadros por segundo");
-                egui::ComboBox::from_id_salt("fps").selected_text(self.s.fps.to_string()).show_ui(ui, |ui| {
-                    for v in [8u32, 12, 15, 20, 30, 45, 60] {
-                        ui.selectable_value(&mut self.s.fps, v, v.to_string());
-                    }
-                });
-                ui.end_row();
-                ui.label("Velocidad del efecto").on_hover_text("Cambia el ritmo de la animacion, no los cuadros por segundo ni la deteccion del audio.");
-                ui.add(Slider::new(&mut self.s.speed, 25..=200).suffix(" %"));
-                ui.end_row();
-                ui.label("Brillo");
-                ui.add(Slider::new(&mut self.s.bright, 10..=100).suffix(" %"));
-                ui.end_row();
-                ui.label("Nivel de negro").on_hover_text("Apaga del todo los colores muy tenues. Subilo si queda un fondo de color.");
-                ui.add(Slider::new(&mut self.s.floor, 0..=40).suffix(" %"));
-                ui.end_row();
-                if audio {
-                    ui.label("Sensibilidad del audio");
-                    ui.add(Slider::new(&mut self.s.sens, 50..=250).suffix(" %"));
-                    ui.end_row();
-                }
-                ui.label("Color");
-                ui.horizontal(|ui| {
-                    ui.radio_value(&mut self.s.use_color, false, "Original del preset");
-                    ui.radio_value(&mut self.s.use_color, true, "Un solo color");
-                });
-                ui.end_row();
-                if self.s.use_color {
-                    ui.label("");
-                    ui.horizontal(|ui| {
-                        ui.color_edit_button_srgb(&mut self.s.color);
-                        for (name, c) in SWATCHES {
-                            let b = Button::new("").fill(Color32::from_rgb(c[0], c[1], c[2])).min_size(Vec2::new(22.0, 22.0));
-                            if ui.add(b).on_hover_text(name).clicked() {
-                                self.s.color = c;
-                            }
+        let (colors,status,running)={
+            let sh=self.shared.lock().unwrap();
+            (sh.colors.clone(),sh.status.clone(),sh.running)
+        };
+        if status!=self.last_status {
+            self.pending=session::has_pending_base(&self.dir);
+            self.last_status=status.clone();
+        }
+        let audio=self.presets.iter().any(|p|p.id==self.s.preset&&p.audio);
+        let preset_name=self.presets.iter().find(|p|p.id==self.s.preset)
+            .map(|p|p.name.replace(" (audio)","")).unwrap_or_else(||"Sin preset".into());
+        let status_color=if running {ACCENT}
+            else if status.to_lowercase().contains("error")||status.to_lowercase().contains("no se pudo") {
+                Color32::from_rgb(230,112,119)
+            } else {MUTED};
+
+        egui::TopBottomPanel::top("top")
+            .frame(egui::Frame::new().fill(SIDEBAR).inner_margin(egui::Margin::symmetric(17,11)))
+            .show(ctx,|ui|{
+                ui.horizontal(|ui|{
+                    ui.label(RichText::new("K673").size(23.0).strong().color(TEXT));
+                    ui.vertical(|ui|{
+                        ui.label(RichText::new("EN VIVO").size(10.0).strong().color(ACCENT));
+                        ui.label(RichText::new("Control de iluminación USB").size(11.0).color(MUTED));
+                    });
+                    ui.add_space(15.0);
+                    let (dot,_)=ui.allocate_exact_size(Vec2::splat(8.0),Sense::hover());
+                    ui.painter().circle_filled(dot.center(),4.0,status_color);
+                    ui.label(RichText::new(if status.is_empty() {"Iniciando..."} else {&status}).size(12.0).color(MUTED));
+                    ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
+                        let label=if running {"Detener y restaurar"} else {"Iniciar en el teclado"};
+                        let fill=if running {Color32::from_rgb(75,43,51)} else {Color32::from_rgb(33,72,69)};
+                        if ui.add(Button::new(RichText::new(label).strong()).fill(fill).min_size(Vec2::new(190.0,34.0))).clicked() {
+                            let _=self.tx.send(if running {Cmd::Stop}else{Cmd::Start});
                         }
                     });
-                    ui.end_row();
-                }
+                });
             });
-            if self.pending && !running {
-                ui.add_space(12.0);
-                ui.horizontal(|ui| {
-                    ui.colored_label(Color32::from_rgb(230, 180, 80), "Quedo un modo en vivo sin cerrar.");
-                    if ui.button("Restaurar configuracion anterior").clicked() {
-                        let _ = self.tx.send(Cmd::Recover);
+
+        egui::SidePanel::left("presets").resizable(false).default_width(226.0)
+            .frame(egui::Frame::new().fill(SIDEBAR).inner_margin(egui::Margin::same(14)))
+            .show(ctx,|ui|{
+                ui.label(RichText::new("BIBLIOTECA").size(10.0).strong().color(ACCENT));
+                ui.add_space(5.0);
+                ui.heading(RichText::new("Presets").size(20.0));
+                ui.label(RichText::new(format!("{} efectos disponibles",self.presets.len())).size(11.0).color(MUTED));
+                ui.add_space(15.0);
+                egui::ScrollArea::vertical().show(ui,|ui|{
+                    for (title,want_audio) in [("EFECTOS RGB",false),("REACTIVOS AL AUDIO",true)] {
+                        ui.label(RichText::new(title).size(10.0).strong().color(ACCENT));
+                        ui.add_space(5.0);
+                        for p in self.presets.iter().filter(|p|p.audio==want_audio) {
+                            let label=p.name.replace(" (audio)","");
+                            let selected=self.s.preset==p.id;
+                            if ui.selectable_label(selected,RichText::new(label).size(13.0)).clicked() {
+                                self.s.preset=p.id.clone();
+                            }
+                        }
+                        ui.add_space(13.0);
                     }
                 });
-            }
-            ui.add_space(12.0);
-            ui.label(RichText::new("Con el teclado por cable USB y la pagina web cerrada. El audio es lo que suena por la salida predeterminada. Podes minimizar la ventana: el efecto sigue.").weak().small());
-        });
-        if self.s != self.sent {
-            let _ = self.tx.send(Cmd::Settings(self.s.clone()));
-            self.sent = self.s.clone();
+                ui.with_layout(Layout::bottom_up(Align::Min),|ui|{
+                    ui.label(RichText::new("REDRAGON K673SP").size(10.0).strong().color(MUTED));
+                    ui.label(RichText::new("Conexión por cable USB").size(11.0).color(MUTED));
+                });
+            });
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(BACKGROUND).inner_margin(egui::Margin::same(17)))
+            .show(ctx,|ui|{
+                egui::ScrollArea::vertical().show(ui,|ui|{
+                    ui.horizontal(|ui|{
+                        ui.vertical(|ui|{
+                            ui.label(RichText::new("PANEL DE CONTROL").size(10.0).strong().color(ACCENT));
+                            ui.heading(RichText::new(&preset_name).size(23.0));
+                        });
+                        ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
+                            ui.label(RichText::new(if audio {"VISUALIZADOR DE AUDIO"} else {"EFECTO RGB"}).size(10.0).strong().color(MUTED));
+                        });
+                    });
+                    ui.add_space(10.0);
+                    card(ui,|ui|{
+                        ui.horizontal(|ui|{
+                            ui.label(RichText::new("Vista previa del teclado").size(15.0).strong());
+                            ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
+                                ui.label(RichText::new("81 teclas").size(11.0).color(MUTED));
+                            });
+                        });
+                        ui.add_space(8.0);
+                        self.preview(ui,&colors);
+                        ui.label(RichText::new("La vista previa no escribe en el teclado.").size(11.0).color(MUTED));
+                    });
+                    ui.add_space(12.0);
+                    card(ui,|ui|{
+                        ui.label(RichText::new("Ajustes del efecto").size(15.0).strong());
+                        ui.add_space(8.0);
+                        egui::Grid::new("opts").num_columns(2).spacing([18.0,10.0]).show(ui,|ui|{
+                            ui.label("Cuadros por segundo");
+                            egui::ComboBox::from_id_salt("fps").selected_text(format!("{} FPS",self.s.fps)).show_ui(ui,|ui|{
+                                for v in [8u32,12,15,20,30,45,60] {ui.selectable_value(&mut self.s.fps,v,format!("{v} FPS"));}
+                            });
+                            ui.end_row();
+                            ui.label("Velocidad del efecto").on_hover_text("Cambia el ritmo de la animación, no los FPS enviados.");
+                            ui.add(Slider::new(&mut self.s.speed,25..=200).suffix(" %").trailing_fill(true));
+                            ui.end_row();
+                            ui.label("Brillo");
+                            ui.add(Slider::new(&mut self.s.bright,10..=100).suffix(" %").trailing_fill(true));
+                            ui.end_row();
+                            ui.label("Nivel de negro").on_hover_text("Apaga colores muy tenues que pueden dejar un fondo encendido.");
+                            ui.add(Slider::new(&mut self.s.floor,0..=40).suffix(" %").trailing_fill(true));
+                            ui.end_row();
+                            if audio {
+                                ui.label("Sensibilidad general");
+                                ui.add(Slider::new(&mut self.s.sens,50..=250).suffix(" %").trailing_fill(true));
+                                ui.end_row();
+                                ui.label("Respuesta de graves").on_hover_text("Ganancia independiente para los golpes de baja frecuencia.");
+                                ui.add(Slider::new(&mut self.s.bass_sens,50..=300).suffix(" %").trailing_fill(true));
+                                ui.end_row();
+                            }
+                        });
+                    });
+                    ui.add_space(12.0);
+                    card(ui,|ui|{
+                        ui.label(RichText::new("Color").size(15.0).strong());
+                        ui.horizontal(|ui|{
+                            ui.radio_value(&mut self.s.use_color,false,"Original del preset");
+                            ui.radio_value(&mut self.s.use_color,true,"Un solo color");
+                        });
+                        if self.s.use_color {
+                            ui.horizontal_wrapped(|ui|{
+                                ui.color_edit_button_srgb(&mut self.s.color);
+                                for (name,c) in SWATCHES {
+                                    let b=Button::new("").fill(Color32::from_rgb(c[0],c[1],c[2])).min_size(Vec2::new(23.0,23.0));
+                                    if ui.add(b).on_hover_text(name).clicked(){self.s.color=c;}
+                                }
+                            });
+                        }
+                    });
+                    ui.add_space(12.0);
+                    card(ui,|ui|{
+                        ui.label(RichText::new("Comportamiento de la ventana").size(15.0).strong());
+                        #[cfg(target_os = "windows")]
+                        let tray_available=self.tray_icon.is_some();
+                        #[cfg(not(target_os = "windows"))]
+                        let tray_available=false;
+                        ui.add_enabled(tray_available,egui::Checkbox::new(&mut self.s.minimize_to_tray,
+                            "Al cerrar, mantener la aplicación en el área de notificación"));
+                        let description=if tray_available {
+                            "Clic izquierdo en el icono para abrir. Clic derecho para el menú."
+                        } else {
+                            "La integración con el área de notificación no está disponible en esta compilación."
+                        };
+                        ui.label(RichText::new(description).size(11.0).color(MUTED));
+                    });
+                    if self.pending&&!running {
+                        ui.add_space(12.0);
+                        ui.horizontal(|ui|{
+                            ui.colored_label(Color32::from_rgb(238,184,99),"Quedó un modo en vivo sin cerrar.");
+                            if ui.button("Restaurar configuración anterior").clicked(){let _=self.tx.send(Cmd::Recover);}
+                        });
+                    }
+                    ui.add_space(10.0);
+                    ui.label(RichText::new("Usá el teclado por USB y cerrá la web de Redragon antes de iniciar. El audio se toma de la salida predeterminada de Windows.").small().color(MUTED));
+                });
+            });
+
+        if self.s!=self.sent {
+            let _=self.tx.send(Cmd::Settings(self.s.clone()));
+            self.sent=self.s.clone();
         }
     }
 
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        let _ = self.tx.send(Cmd::Quit);  // restaura la configuracion del teclado antes de cerrar
-        if let Some(h) = self.handle.take() {
-            let _ = h.join();
-        }
+    fn on_exit(&mut self,_gl:Option<&eframe::glow::Context>){
+        let _=self.tx.send(Cmd::Quit);
+        if let Some(h)=self.handle.take(){let _=h.join();}
     }
 }
 
-fn icon() -> egui::IconData {
-    let n = 32usize;
-    let mut px = vec![0u8; n * n * 4];
-    let ch = |h: f32, k: f32| (((h * 6.0 + k) % 6.0 - 3.0).abs() - 1.0).clamp(0.0, 1.0);
-    for y in 0..n {
-        for x in 0..n {
-            let (dx, dy) = (x as f32 - 15.5, y as f32 - 15.5);
-            if (8.0..=15.0).contains(&(dx * dx + dy * dy).sqrt()) {
-                let h = (dy.atan2(dx) / std::f32::consts::TAU + 0.5) % 1.0;
-                let i = (y * n + x) * 4;
-                px[i..i + 4].copy_from_slice(&[(ch(h, 0.0) * 255.0) as u8, (ch(h, 4.0) * 255.0) as u8, (ch(h, 2.0) * 255.0) as u8, 255]);
-            }
+fn icon()->egui::IconData{
+    let n=32usize;let mut px=vec![0u8;n*n*4];
+    for y in 0..n{for x in 0..n{
+        let dx=x as f32-15.5;let dy=y as f32-15.5;let r=(dx*dx+dy*dy).sqrt();
+        if (8.0..=15.0).contains(&r)||r<3.0{
+            let i=(y*n+x)*4;px[i..i+4].copy_from_slice(&[111,220,203,255]);
         }
-    }
-    egui::IconData { rgba: px, width: n as u32, height: n as u32 }
+    }}
+    egui::IconData{rgba:px,width:n as u32,height:n as u32}
 }
 
-fn main() -> eframe::Result {
-    let Ok(_single) = TcpListener::bind("127.0.0.1:47673") else { return Ok(()) };  // ya hay una instancia abierta
-    let dir = session::app_dir();
-    let hook_dir = dir.clone();
-    std::panic::set_hook(Box::new(move |i| session::log(&hook_dir, &format!("panic: {i}"))));
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1040.0, 620.0]).with_min_inner_size([800.0, 520.0]).with_title("K673 en vivo").with_icon(icon()),
+fn main()->eframe::Result{
+    let Ok(_single)=TcpListener::bind("127.0.0.1:47673")else{return Ok(());};
+    let dir=session::app_dir();let hook_dir=dir.clone();
+    std::panic::set_hook(Box::new(move|i|session::log(&hook_dir,&format!("panic: {i}"))));
+    let options=eframe::NativeOptions{
+        viewport:egui::ViewportBuilder::default().with_inner_size([1160.0,760.0]).with_min_inner_size([900.0,620.0]).with_title("K673 en vivo").with_icon(icon()),
         ..Default::default()
     };
-    let log_dir = dir.clone();
-    let r = eframe::run_native(
-        "K673 en vivo",
-        options,
-        Box::new(move |cc| {
-            App::new(cc, dir.clone()).map(|a| Box::new(a) as Box<dyn eframe::App>).map_err(|e| {
-                session::log(&dir, &format!("no arranco: {e}"));
-                e.into()
-            })
-        }),
-    );
-    if let Err(e) = &r {
-        session::log(&log_dir, &format!("la ventana no pudo abrirse: {e}"));  // por ejemplo si falta OpenGL
-    }
+    let log_dir=dir.clone();
+    let r=eframe::run_native("K673 en vivo",options,Box::new(move|cc|{
+        App::new(cc,dir.clone()).map(|a|Box::new(a)as Box<dyn eframe::App>).map_err(|e|{
+            session::log(&dir,&format!("no arrancó: {e}"));e.into()
+        })
+    }));
+    if let Err(e)=&r{session::log(&log_dir,&format!("la ventana no pudo abrirse: {e}"));}
     r
 }

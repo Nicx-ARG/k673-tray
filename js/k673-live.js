@@ -148,25 +148,43 @@ const LIVE = (() => {
   // Analisis del espectro: graves, medios, agudos, 18 barras, nivel y beat.
   function makeAnalyzer(sampleRate, fftSize, nBars = 18) {
     const hz = sampleRate / fftSize;
-    const edges = Array.from({ length: nBars + 1 }, (_, i) => 40 * Math.pow(12000 / 40, i / nBars));
+    const edges = Array.from({ length: nBars + 1 }, (_, i) => 35 * Math.pow(14000 / 35, i / nBars));
+    // RMS da mas peso a los picos localizados que la media simple de bins.
     const band = (b, lo, hi) => {
-      const i0 = Math.max(1, Math.floor(lo / hz)), i1 = Math.max(i0 + 1, Math.ceil(hi / hz));
-      let sum = 0;
-      for (let i = i0; i < i1 && i < b.length; i++) sum += b[i];
-      return sum / (i1 - i0) / 255;
+      const i0 = Math.max(1, Math.floor(lo / hz));
+      const i1 = Math.min(b.length, Math.max(i0 + 1, Math.ceil(hi / hz)));
+      let power = 0, count = 0;
+      for (let i = i0; i < i1; i++) {
+        const v = b[i] / 255;
+        power += v * v;
+        count++;
+      }
+      return count ? Math.sqrt(power / count) : 0;
     };
-    const st = { ref: 0.2, bassS: 0, avg: 0, since: 1 };
-    return { update(bytes, dt, sens = 1) {
-      const bass = band(bytes, 20, 150), mid = band(bytes, 150, 2000), treble = band(bytes, 2000, 8000), level = (bass + mid + treble) / 3;
-      st.ref = Math.max(level, st.ref * (1 - dt * 0.2), 0.12);
-      const n = v => clamp((v / st.ref) * sens), nb = n(bass);
+    const st = { ref: 0.2, bassS: 0, bassAvg: 0.12, previousBass: 0, since: 1 };
+    return { update(bytes, dt, sens = 1, bassSens = 1.4) {
+      const bassRaw = band(bytes, 30, 180);
+      const midRaw = band(bytes, 180, 2200);
+      const trebleRaw = band(bytes, 2200, 10000);
+      const levelRaw = (bassRaw + midRaw + trebleRaw) / 3;
+      st.ref = Math.max(levelRaw, st.ref * (1 - dt * 0.2), 0.08);
+      const n = v => clamp((v / st.ref) * sens);
+      const bass = clamp(n(bassRaw) * bassSens);
+      const mid = n(midRaw), treble = n(trebleRaw), level = n(levelRaw);
       const bars = new Float32Array(nBars);
       for (let i = 0; i < nBars; i++) bars[i] = n(band(bytes, edges[i], edges[i + 1]));
-      st.bassS = Math.max(nb, st.bassS - dt * 2.5); st.since += dt;
-      const beat = nb > st.avg * 1.35 + 0.08 && nb > 0.3 && st.since > 0.18;
+
+      // Envolvente de ataque rapido y baseline lento para distinguir golpes de volumen constante.
+      const release = 1 - Math.exp(-dt * 3.0);
+      st.bassS = Math.max(bass, st.bassS * (1 - release));
+      const rise = Math.max(0, bass - st.previousBass);
+      const beat = bass > st.bassAvg * 1.30 + 0.07 && bass > 0.24 && rise > 0.055 && st.since > 0.16;
       if (beat) st.since = 0;
-      st.avg += (nb - st.avg) * Math.min(1, dt * 1.5);
-      return { level: n(level), bass: nb, bassS: st.bassS, mid: n(mid), treble: n(treble), beat, bars };
+      else st.since += dt;
+      const baselineRate = bass > st.bassAvg ? 0.65 : 2.2;
+      st.bassAvg += (bass - st.bassAvg) * Math.min(1, dt * baselineRate);
+      st.previousBass = bass;
+      return { level, bass, bassS: st.bassS, mid, treble, beat, bars };
     } };
   }
   return { PRESETS, PTS, SILENT, renderFrame, makeAnalyzer, hsv };

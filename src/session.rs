@@ -20,6 +20,8 @@ pub struct Settings {
     pub preset: String,
     pub fps: u32,
     pub speed: u32,
+    pub bass_sens: u32,
+    pub minimize_to_tray: bool,
     pub bright: u32,
     pub sens: u32,
     pub floor: u32,
@@ -28,7 +30,7 @@ pub struct Settings {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { preset: "arcoiris".into(), fps: 30, speed: 100, bright: 80, sens: 100, floor: 6, use_color: false, color: [255, 255, 255] }
+        Settings { preset: "arcoiris".into(), fps: 30, speed: 100, bass_sens: 140, minimize_to_tray: true, bright: 80, sens: 100, floor: 6, use_color: false, color: [255, 255, 255] }
     }
 }
 impl Settings {
@@ -39,6 +41,7 @@ impl Settings {
             floor: self.floor as f32 / 100.0,
             tint: self.use_color.then_some(self.color),
             speed: self.speed.clamp(25, 200) as f32 / 100.0,
+            bass_sens: self.bass_sens.clamp(50, 300) as f32 / 100.0,
         }
     }
 }
@@ -181,10 +184,11 @@ impl Worker {
     fn handle(&mut self, c: Cmd) -> bool {
         match c {
             Cmd::Settings(n) => {
-                let changed = n.preset != self.s.preset;
+                let changed = n != self.s;
+                let preset_changed = n.preset != self.s.preset;
                 self.s = n;
+                if preset_changed { self.apply_preset(); }
                 if changed {
-                    self.apply_preset();
                     if let Err(e) = save_settings(&self.dir, &self.s) {
                         log(&self.dir, &format!("no se pudieron guardar los ajustes: {e}"));
                     }
@@ -268,7 +272,7 @@ impl Worker {
         self.last = now;
         let bytes = match self.audio.as_mut() {
             Some(a) => a.bytes(),
-            None => vec![0u8; 1024],
+            None => vec![0u8; 2048],
         };
         let opts = self.s.opts();
         let t = now.duration_since(self.t0).as_secs_f32();
@@ -435,7 +439,7 @@ mod tests {
     #[test]
     fn settings_roundtrip_preserves_effect_speed() {
         let dir = tmp("settings-speed");
-        let settings = Settings { speed: 175, ..Settings::default() };
+        let settings = Settings { speed: 175, bass_sens: 210, minimize_to_tray: false, ..Settings::default() };
         save_settings(&dir, &settings).unwrap();
         assert_eq!(load_settings(&dir), settings);
     }
@@ -457,7 +461,10 @@ mod tests {
             r#"{"preset":"arcoiris","fps":30,"bright":80,"sens":100,"floor":6,"use_color":false,"color":[255,255,255]}"#,
         )
         .unwrap();
-        assert_eq!(load_settings(&dir).speed, 100);
+        let loaded = load_settings(&dir);
+        assert_eq!(loaded.speed, 100);
+        assert_eq!(loaded.bass_sens, 140);
+        assert!(loaded.minimize_to_tray);
     }
 
     #[test]

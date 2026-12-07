@@ -1,0 +1,117 @@
+# Guía de desarrollo, K673 en vivo
+
+Este documento concentra las decisiones técnicas, restricciones y pruebas necesarias para que Claude u otra persona pueda continuar el proyecto sin reconstruir todo el historial.
+
+## Alcance
+
+- Aplicación nativa para Windows y Redragon K673SP / K673SP-RGB-PRO.
+- Compatibilidad comprobada: conexión USB cableada. No presentar Bluetooth ni receptor 2.4 GHz como soportados.
+- La app ofrece presets en vivo y vista previa. El editor por tecla y la gestión de perfiles siguen en el software web de Redragon.
+- Priorizar estabilidad, consumo reducido y reactividad visual clara. No añadir presets por cantidad ni efectos RGB aleatorios que no respondan claramente al audio.
+
+## Arquitectura
+
+| Archivo | Responsabilidad |
+|---|---|
+| src/main.rs | Ventana egui, tema visual, vista previa, controles y área de notificación de Windows |
+| src/session.rs | Hilo de trabajo, ajustes, persistencia, modo en vivo y restauración |
+| src/audio.rs | Captura WASAPI loopback, buffers estéreo y FFT |
+| src/engine.rs | Host QuickJS, puente Rust/JavaScript, lista de presets y tests |
+| js/k673-live.js | Presets, render RGB y analizador de audio |
+| js/k673-protocol.js | Mapa de teclas y protocolo de comunicación |
+| src/proto.rs | Lectura/escritura HID, verificación y restauración |
+| src/hidio.rs | Apertura del dispositivo HID |
+
+Los presets siguen en JavaScript para compartir motor con otras interfaces. Engine los carga mediante include_str!.
+
+## Restricciones del teclado y protocolo
+
+- VID/PID conocido para USB cableado: 258A:010C.
+- Un cuadro RGB ocupa 378 bytes, 126 slots. El mapa actual representa 81 teclas físicas.
+- Antes de activar el modo en vivo se guarda una copia de la configuración original.
+- Al detener o salir se restaura y verifica esa configuración.
+- Abrir la app o cambiar la vista previa no debe escribir al teclado.
+- No modificar tamaños de reportes, offsets ni transacciones HID sin revisar la documentación del protocolo y los tests existentes.
+
+## Audio y detección de graves
+
+### Captura y FFT
+
+- CPAL abre el dispositivo de salida predeterminado para loopback WASAPI.
+- Se guardan muestras izquierda/derecha por separado. No promediar ambos canales antes de la FFT, porque una señal en contrafase puede cancelarse.
+- Cada canal tiene su FFT propia. Las magnitudes se combinan mediante el máximo por bin.
+- Tamaño FFT: 4096 muestras. A 48 kHz representa unos 11,7 Hz por bin. La implementación previa usaba 2048 muestras, unos 23,4 Hz por bin.
+- Ventana Hann. El suavizado actual prioriza un ataque rápido: 65% muestra actual y 35% valor anterior.
+- Cada análisis entrega 2048 bytes, N/2. Si cambia N, actualizar audio.rs, el puente de engine.rs, los buffers de silencio y los tests.
+
+### Bandas y golpes
+
+- Graves: 30-180 Hz.
+- Medios: 180-2200 Hz.
+- Agudos: 2200-10000 Hz.
+- Las bandas se resumen con RMS de los bytes normalizados, no con media aritmética.
+- La detección de golpes usa una envolvente rápida, baseline lento, subida entre cuadros e intervalo mínimo entre eventos.
+- bass_sens va del 50% al 300%, con 140% por defecto. Se aplica solo a graves, no a la sensibilidad general.
+- Anillos de graves depende de a.beat y a.bassS. No agregar más efectos de graves hasta que el usuario valide la detección con música real.
+- Pulso radial es el preset favorito actual. RADIAL_INTENSITY = 0.5 es ganancia de respuesta del audio, no un límite de brillo. No cambiarla sin comparar visualmente.
+
+### Tests y límites
+
+Los tests cubren tonos sintéticos de 55 Hz y 440 Hz, silencio, resolución de FFT y canales en contrafase. Los tests del motor también cubren la reactividad de los presets. Esto prueba propiedades matemáticas, no la calidad perceptual con música real.
+La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sostenido y uno con predominio de medios/agudos. Registrar el resultado real antes de reajustar umbrales.
+
+## Área de notificación de Windows
+
+- Dependencia: tray-icon, solo para Windows.
+- El icono se crea durante el primer update de egui, una vez que el bucle de eventos ya está ejecutándose en el hilo principal.
+- minimize_to_tray está activado por defecto y se puede desactivar desde la interfaz.
+- Con la opción activa, la X cancela el cierre y oculta la ventana. La app y el hilo del teclado permanecen activos.
+- Clic izquierdo o doble clic vuelve a mostrar la ventana.
+- El menú contextual permite abrir la ventana, detener/restaurar el teclado o salir.
+- Salir ejecuta Cmd::Quit, espera al worker y restaura el teclado si estaba en modo en vivo.
+- Si falla la creación del icono, el error se escribe en k673-tray.log y la ventana conserva el cierre normal.
+- La interfaz consulta los receptores de eventos de tray-icon y solicita repintado periódico mientras la ventana está oculta.
+
+## Interfaz y rendimiento
+
+- Tema oscuro de grafito con acento verde agua, contraste alto y controles agrupados en tarjetas.
+- No agregar otro framework visual. Egui ya está integrado.
+- La vista previa representa 81 teclas y no debe enviar escrituras HID.
+- El usuario reportó unos 38 MB de RAM antes de estos cambios. No asegurar que el valor se mantiene sin medir la nueva compilación.
+- No afirmar mejoras de FPS sin una medición repetible.
+
+## Persistencia y seguridad
+
+- Ajustes: %APPDATA%/k673-tray/settings.json.
+- Log: %APPDATA%/k673-tray/k673-tray.log.
+- Copia de seguridad temporal del teclado: livebase.json.
+- Settings usa serde(default) para admitir JSON anteriores.
+- atomic_write escribe en temporal y reemplaza el destino.
+- Nunca borrar la copia de recuperación hasta verificar la restauración del teclado.
+- Cada campo persistente nuevo debe tener un valor predeterminado y un test de migración.
+
+## Pruebas antes de publicar
+
+1. cargo test --release
+2. cargo build --release --locked (después de que cargo test haya resuelto la dependencia nueva y actualizado Cargo.lock en el entorno CI).
+3. Revisar resultado de Windows Actions y el artefacto.
+4. Probar en Windows con el teclado conectado por USB:
+   - abrir y cambiar presets sin iniciar modo en vivo;
+   - iniciar/detener y confirmar restauración;
+   - probar Pulso radial con la velocidad preferida;
+   - probar Anillos de graves con bombo, bajo y música con pocos graves;
+   - cerrar con X y confirmar icono junto al reloj;
+   - reabrir desde el icono;
+   - usar Detener y restaurar teclado;
+   - usar Salir y confirmar restauración;
+   - comprobar que la opción de bandeja y la sensibilidad de graves se guardan.
+5. Comparar RAM y CPU en reposo, con vista previa y en modo en vivo. La referencia anterior del usuario era aproximadamente 38 MB.
+
+## Reglas para cambios futuros
+
+- Trabajar siempre en rama y PR. No editar main directamente.
+- Leer este documento, README, archivo objetivo y sus tests antes de modificar.
+- Todo cambio del analizador debe incluir señales sintéticas de graves, medios y agudos.
+- Los cambios visuales no deben alterar el protocolo ni el ciclo de restauración.
+- No declarar un cambio terminado hasta revisar logs de Actions y probar el artefacto correspondiente.
+- Documentar decisiones, rangos de calibración y limitaciones nuevas aquí.

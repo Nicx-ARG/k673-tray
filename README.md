@@ -39,3 +39,14 @@ La suite de Windows CI comprueba que los 20 presets generan cuadros válidos, qu
 
 ## Cómo está armado
 `proto.rs` (protocolo), `hidio.rs` (hidapi), `audio.rs` (captura y espectro), `engine.rs` (presets en JavaScript con QuickJS: los mismos archivos de la página), `session.rs` (vista previa, modo en vivo y restauración), `main.rs` (ventana con egui). Fuente del protocolo: HIDra (GPL-3.0). Código propio.
+
+
+## Área de notificación y controles de graves
+
+En Windows, la opción de comportamiento de ventana puede dejar la app en el área de notificación al cerrar con la X. El menú permite volver a abrir, detener/restaurar el teclado o salir. La función se crea dentro del bucle de eventos y registra el error en el log si Windows no permite crear el icono.
+
+La captura de audio ahora conserva los canales izquierdo y derecho para evitar cancelaciones por fase antes de la FFT. Usa 4096 muestras y las magnitudes de ambos canales se combinan después del análisis. El nuevo control **Respuesta de graves** ajusta de forma independiente la ganancia del detector.
+
+## Guía técnica para continuar
+
+Las decisiones de arquitectura, restricciones del protocolo, lógica del analizador, migración de ajustes, comportamiento de la bandeja y pruebas pendientes están documentadas en [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

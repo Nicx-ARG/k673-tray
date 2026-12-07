@@ -7,9 +7,9 @@ const GLUE: &str = r#"
 var G = { p: null, st: null, an: null };
 function presetList() { return LIVE.PRESETS.map(p => p.id + "|" + p.name + "|" + (p.audio ? 1 : 0)).join("\n"); }
 function keyList() { return K673.KEYS.map(k => [k.label, k.off, k.x, k.y, k.w, k.h].join("|")).join("\n"); }
-function setPreset(id, rate) { G.p = LIVE.PRESETS.find(x => x.id === id); G.st = G.p.init ? G.p.init() : {}; G.an = LIVE.makeAnalyzer(rate, 2048); }
+function setPreset(id, rate) { G.p = LIVE.PRESETS.find(x => x.id === id); G.st = G.p.init ? G.p.init() : {}; G.an = LIVE.makeAnalyzer(rate, 4096); }
 function frame(n, bytes) {
-  const a = G.p.audio ? G.an.update(bytes, n[1], n[2]) : LIVE.SILENT;
+  const a = G.p.audio ? G.an.update(bytes, n[1], n[2], n[10]) : LIVE.SILENT;
   const opt = { floor: n[4], tint: n[8] ? [n[5], n[6], n[7]] : null };
   const speed = Math.min(2.0, Math.max(0.25, n[9]));
   return Array.from(LIVE.renderFrame(G.p, G.st, n[0] * speed, n[1] * speed, a, n[3], opt).data);
@@ -39,6 +39,7 @@ pub struct Opts {
     pub floor: f32,
     pub tint: Option<[u8; 3]>,
     pub speed: f32,
+    pub bass_sens: f32,
 }
 
 pub struct Engine {
@@ -93,7 +94,7 @@ impl Engine {
     /// Un cuadro de 378 bytes. `bytes`: espectro de 1024 valores (se ignora si el preset no usa audio).
     pub fn frame(&mut self, t: f32, dt: f32, bytes: Vec<u8>, o: &Opts) -> Result<Vec<u8>, String> {
         let t3 = o.tint.unwrap_or([0, 0, 0]);
-        let n: Vec<f64> = vec![t as f64, dt as f64, o.sens as f64, o.master as f64, o.floor as f64, t3[0] as f64, t3[1] as f64, t3[2] as f64, o.tint.is_some() as u8 as f64, o.speed as f64];
+        let n: Vec<f64> = vec![t as f64, dt as f64, o.sens as f64, o.master as f64, o.floor as f64, t3[0] as f64, t3[1] as f64, t3[2] as f64, o.tint.is_some() as u8 as f64, o.speed as f64, o.bass_sens as f64];
         let out: Vec<u8> = js(self.ctx.with(|c| c.globals().get::<_, Function>("frame")?.call((n, bytes))))?;
         if out.len() != 378 {
             return Err(format!("el preset devolvio {} bytes en vez de 378", out.len()));
@@ -106,7 +107,7 @@ impl Engine {
 mod tests {
     use super::*;
     pub fn opts() -> Opts {
-        Opts { sens: 1.0, master: 0.8, floor: 0.0, tint: None, speed: 1.0 }
+        Opts { sens: 1.0, master: 0.8, floor: 0.0, tint: None, speed: 1.0, bass_sens: 1.4 }
     }
     #[test]
     fn all_presets_render_valid_frames() {
@@ -121,7 +122,7 @@ mod tests {
         assert_eq!(list.iter().filter(|p| p.audio).count(), 5);
         assert_eq!(e.keys().len(), 81);
         assert!(e.keys().iter().any(|k| k.label == "\\") && e.keys().iter().any(|k| k.label == "Q" && k.off == 24));
-        let mut loud = vec![0u8; 1024];
+        let mut loud = vec![0u8; 2048];
         for b in loud.iter_mut().take(60) {
             *b = 255;
         }
@@ -129,7 +130,7 @@ mod tests {
             e.set_preset(&p.id, 48000).unwrap();
             let mut f = Vec::new();
             for i in 0..8 {
-                let bytes = if i % 2 == 0 { loud.clone() } else { vec![0u8; 1024] };
+                let bytes = if i % 2 == 0 { loud.clone() } else { vec![0u8; 2048] };
                 f = e.frame(i as f32 * 0.05, 0.05, bytes, &opts()).unwrap();
             }
             assert_eq!(f.len(), 378, "{}", p.id);
@@ -139,8 +140,8 @@ mod tests {
     fn spectrum_preset_reacts_to_loud_bytes() {
         let mut e = Engine::new().unwrap();
         e.set_preset("espectro", 48000).unwrap();
-        let quiet = e.frame(0.0, 0.03, vec![0u8; 1024], &opts()).unwrap();
-        let mut loud = vec![0u8; 1024];
+        let quiet = e.frame(0.0, 0.03, vec![0u8; 2048], &opts()).unwrap();
+        let mut loud = vec![0u8; 2048];
         for b in loud.iter_mut().take(300) {
             *b = 255;
         }
@@ -156,9 +157,9 @@ mod tests {
     fn radial_preset_reacts_to_audio() {
         let mut e = Engine::new().unwrap();
         e.set_preset("radial", 48000).unwrap();
-        let silent = e.frame(0.0, 0.05, vec![0u8; 1024], &Opts { master: 1.0, ..opts() }).unwrap();
+        let silent = e.frame(0.0, 0.05, vec![0u8; 2048], &Opts { master: 1.0, ..opts() }).unwrap();
 
-        let mut loud = vec![0u8; 1024];
+        let mut loud = vec![0u8; 2048];
         for b in loud.iter_mut().take(60) {
             *b = 255;
         }
@@ -175,9 +176,9 @@ mod tests {
     fn low_frequency_rings_react_to_bass_beats() {
         let mut e = Engine::new().unwrap();
         e.set_preset("anillos-graves", 48000).unwrap();
-        let silent = e.frame(0.0, 0.05, vec![0u8; 1024], &Opts { master: 1.0, ..opts() }).unwrap();
-        let mut bass = vec![0u8; 1024];
-        for value in bass.iter_mut().take(7).skip(1) {
+        let silent = e.frame(0.0, 0.05, vec![0u8; 2048], &Opts { master: 1.0, ..opts() }).unwrap();
+        let mut bass = vec![0u8; 2048];
+        for value in bass.iter_mut().take(16).skip(2) {
             *value = 255;
         }
         let mut audible = silent.clone();
@@ -193,9 +194,9 @@ mod tests {
     fn effect_speed_changes_animation_rate() {
         let mut e = Engine::new().unwrap();
         e.set_preset("escaner", 48000).unwrap();
-        let slow = e.frame(0.2, 0.03, vec![0u8; 1024], &Opts { speed: 0.5, master: 1.0, ..opts() }).unwrap();
+        let slow = e.frame(0.2, 0.03, vec![0u8; 2048], &Opts { speed: 0.5, master: 1.0, ..opts() }).unwrap();
         e.set_preset("escaner", 48000).unwrap();
-        let fast = e.frame(0.2, 0.03, vec![0u8; 1024], &Opts { speed: 2.0, master: 1.0, ..opts() }).unwrap();
+        let fast = e.frame(0.2, 0.03, vec![0u8; 2048], &Opts { speed: 2.0, master: 1.0, ..opts() }).unwrap();
         assert_ne!(slow, fast, "la velocidad no debe cambiar los cuadros por segundo, pero sí la animación");
     }
 
@@ -203,7 +204,7 @@ mod tests {
     fn black_level_removes_dim_background() {
         let mut e = Engine::new().unwrap();
         e.set_preset("espectro", 48000).unwrap();
-        let silent = vec![0u8; 1024];
+        let silent = vec![0u8; 2048];
         let natural = e.frame(0.0, 0.03, silent.clone(), &opts()).unwrap();
         assert!(natural.iter().any(|&v| v > 0), "sin nivel de negro hay un fondo tenue");
         let cut = e.frame(0.0, 0.03, silent, &Opts { floor: 0.06, ..opts() }).unwrap();
@@ -213,7 +214,7 @@ mod tests {
     fn single_color_keeps_the_shape_in_one_hue() {
         let mut e = Engine::new().unwrap();
         e.set_preset("aurora", 48000).unwrap();
-        let f = e.frame(1.0, 0.03, vec![0u8; 1024], &Opts { tint: Some([255, 255, 255]), ..opts() }).unwrap();
+        let f = e.frame(1.0, 0.03, vec![0u8; 2048], &Opts { tint: Some([255, 255, 255]), ..opts() }).unwrap();
         let keys = e.keys().to_vec();
         let mut levels = std::collections::HashSet::new();
         for k in keys {
@@ -222,7 +223,7 @@ mod tests {
             levels.insert(r);
         }
         assert!(levels.len() > 5, "el efecto conserva sus variaciones de brillo");
-        let red = e.frame(1.0, 0.03, vec![0u8; 1024], &Opts { tint: Some([255, 0, 0]), ..opts() }).unwrap();
+        let red = e.frame(1.0, 0.03, vec![0u8; 2048], &Opts { tint: Some([255, 0, 0]), ..opts() }).unwrap();
         assert!(e.keys().iter().all(|k| red[k.off + 1] == 0 && red[k.off + 2] == 0));
     }
     #[test]
