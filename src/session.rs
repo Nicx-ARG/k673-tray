@@ -441,6 +441,26 @@ mod tests {
     }
 
     #[test]
+    fn atomic_write_replaces_existing_file() {
+        let dir = tmp("atomic-replace");
+        let path = dir.join("settings.json");
+        atomic_write(&path, b"old").unwrap();
+        atomic_write(&path, b"new").unwrap();
+        assert_eq!(fs::read(path).unwrap(), b"new");
+    }
+
+    #[test]
+    fn settings_without_speed_use_the_default_value() {
+        let dir = tmp("legacy-settings");
+        fs::write(
+            dir.join("settings.json"),
+            r#"{"preset":"arcoiris","fps":30,"bright":80,"sens":100,"floor":6,"use_color":false,"color":[255,255,255]}"#,
+        )
+        .unwrap();
+        assert_eq!(load_settings(&dir).speed, 100);
+    }
+
+    #[test]
     fn preview_does_not_touch_the_keyboard() {
         let dir = tmp("prev");
         let kb = FakeKb::new();
