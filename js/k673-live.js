@@ -77,6 +77,173 @@ const LIVE = (() => {
     { id: "barrassuaves", name: "Barras suaves (audio)", audio: true, init: () => ({ b: new Float32Array(18) }),
       prep: (s, t, dt, a) => { for (let i = 0; i < 18; i++) s.b[i] = Math.max(a.bars[i], s.b[i] - dt * 0.9); },
       px: (s, p) => { const up = 1 - p.row; return up <= s.b[Math.min(17, Math.floor(p.col * 18))] ? hsv(0.55 + 0.2 * up, 0.8, 0.8) : hsv(0.65, 0.9, 0.03); } },
+    {
+      id: "kickbloom",
+      name: "Explosión de graves (audio)",
+      audio: true,
+      init: () => ({ rings: [], flash: 0, hue: 0.84 }),
+      prep: (s, t, dt, a) => {
+        if (a.beat) {
+          s.rings.push({ r: 0, h: s.hue, power: 1 });
+          s.hue = (s.hue + 0.13) % 1;
+          s.flash = 1;
+        }
+        s.flash = Math.max(0, s.flash - dt * 2.8);
+        for (const ring of s.rings) {
+          ring.r += dt * 58;
+          ring.power = Math.max(0, ring.power - dt * 0.75);
+        }
+        s.rings = s.rings.filter(ring => ring.r < 75 && ring.power > 0.03);
+        if (s.rings.length > 6) s.rings.splice(0, s.rings.length - 6);
+      },
+      px: (s, p, t, a) => {
+        const d = Math.hypot(p.x - 50, p.y - H / 2);
+        let v = 0.025 + 0.14 * a.bassS + 0.18 * s.flash;
+        let h = 0.84 + 0.08 * p.col;
+        for (const ring of s.rings) {
+          const wave = Math.exp(-(((d - ring.r) / 5.2) ** 2)) * ring.power;
+          if (wave > v) {
+            v = wave;
+            h = ring.h;
+          }
+        }
+        return hsv(h, 0.92, clamp(v));
+      }
+    },
+
+    // 2. Ecualizador de 18 bandas con suavizado y retención breve del pico.
+    {
+      id: "equalizer-neon",
+      name: "Ecualizador neón (audio)",
+      audio: true,
+      init: () => ({ bands: new Float32Array(18), peaks: new Float32Array(18) }),
+      prep: (s, t, dt, a) => {
+        for (let i = 0; i < 18; i++) {
+          s.bands[i] += (a.bars[i] - s.bands[i]) * Math.min(1, dt * 9);
+          s.peaks[i] = Math.max(s.bands[i], s.peaks[i] - dt * 0.55);
+        }
+      },
+      px: (s, p) => {
+        const i = Math.min(17, Math.floor(p.col * 18));
+        const y = clamp(p.row * 2.615);
+        const height = s.bands[i];
+        const top = 1 - height;
+        const inside = y >= top;
+        const cap = Math.exp(-(((y - top) / 0.055) ** 2)) * s.peaks[i];
+        const v = Math.max(inside ? 0.28 + 0.72 * height : 0.012, cap * 0.95);
+        return hsv(0.58 - (i / 17) * 0.50, 0.96, clamp(v));
+      }
+    },
+
+    // 3. Tres zonas de frecuencia: graves magenta, medios cian y agudos ámbar.
+    {
+      id: "organ-rgb",
+      name: "Órgano de frecuencias (audio)",
+      audio: true,
+      init: () => ({ bass: 0, mid: 0, treble: 0 }),
+      prep: (s, t, dt, a) => {
+        const k = Math.min(1, dt * 7);
+        s.bass += (a.bassS - s.bass) * k;
+        s.mid += (a.mid - s.mid) * k;
+        s.treble += (a.treble - s.treble) * k;
+      },
+      px: (s, p, t) => {
+        const bassZone = clamp(s.bass) * Math.exp(-(((p.col - 0.16) / 0.27) ** 2));
+        const midZone = clamp(s.mid) * Math.exp(-(((p.col - 0.50) / 0.27) ** 2));
+        const highZone = clamp(s.treble) * Math.exp(-(((p.col - 0.84) / 0.27) ** 2));
+        const movement = 0.68 + 0.32 * sin01(p.x * 0.075 + t * 1.4 + p.row * 8);
+        const low = bassZone * movement;
+        const middle = midZone * movement;
+        const high = highZone * movement;
+        return [
+          clamp((low * 205 + high * 255), 0, 255),
+          clamp((low * 12 + middle * 220 + high * 118), 0, 255),
+          clamp((low * 255 + middle * 255 + high * 8), 0, 255)
+        ];
+      }
+    },
+
+    // 4. Cada golpe de bombo dispara un cometa que cruza una fila del teclado.
+    {
+      id: "beat-comets",
+      name: "Cometas del beat (audio)",
+      audio: true,
+      init: () => ({ comets: [], hue: 0.52 }),
+      prep: (s, t, dt, a) => {
+        if (a.beat) {
+          s.comets.push({ x: -8, y: Math.random() * H, speed: 36 + Math.random() * 22, hue: s.hue, life: 1 });
+          s.hue = (s.hue + 0.12) % 1;
+        }
+        for (const comet of s.comets) {
+          comet.x += dt * comet.speed;
+          comet.life = Math.max(0, comet.life - dt * 0.32);
+        }
+        s.comets = s.comets.filter(comet => comet.x < 115 && comet.life > 0.04);
+        if (s.comets.length > 6) s.comets.splice(0, s.comets.length - 6);
+      },
+      px: (s, p, t, a) => {
+        let v = 0.015 + 0.035 * a.treble;
+        let h = 0.52;
+        for (const comet of s.comets) {
+          const dx = comet.x - p.x;
+          const dy = p.y - comet.y;
+          if (dx >= -1 && dx < 30) {
+            const tail = Math.exp(-Math.max(0, dx) / 10) * Math.exp(-(dy * dy) / 5) * comet.life;
+            const head = Math.exp(-((dx / 2.6) ** 2)) * Math.exp(-(dy * dy) / 2) * comet.life;
+            const glow = Math.max(tail * 0.82, head);
+            if (glow > v) {
+              v = glow;
+              h = comet.hue;
+            }
+          }
+        }
+        return hsv(h, 0.9, clamp(v));
+      }
+    },
+
+    // 5. Ondas fluidas moduladas por medios, útiles para melodías y voces.
+    {
+      id: "mid-tide",
+      name: "Marea de medios (audio)",
+      audio: true,
+      init: () => ({ mid: 0, phase: 0 }),
+      prep: (s, t, dt, a) => {
+        s.mid += (a.mid - s.mid) * Math.min(1, dt * 4.5);
+        s.phase += dt * (0.75 + s.mid * 2.2);
+      },
+      px: (s, p) => {
+        const y = clamp(p.row * 2.615);
+        const waveA = sin01(p.x * 0.055 - s.phase + Math.sin(y * 7 + p.col * 4) * 1.3);
+        const waveB = sin01(p.x * 0.031 + s.phase * 0.65 - y * 5);
+        const v = 0.025 + 0.94 * s.mid * (0.22 + 0.48 * waveA + 0.30 * waveB);
+        const h = 0.70 + 0.16 * waveA + 0.05 * y;
+        return hsv(h, 0.88, clamp(v));
+      }
+    },
+
+    // 6. Pulso de pista: cada beat cambia la paleta y hace respirar todo el teclado.
+    {
+      id: "club-rhythm",
+      name: "Ritmo de club (audio)",
+      audio: true,
+      init: () => ({ hit: 0, level: 0, hue: 0.88, phase: 0 }),
+      prep: (s, t, dt, a) => {
+        if (a.beat) {
+          s.hit = 1;
+          s.hue = (s.hue + 0.115) % 1;
+        }
+        s.hit = Math.max(0, s.hit - dt * 2.4);
+        s.level += (a.level - s.level) * Math.min(1, dt * 4);
+        s.phase += dt * (0.6 + s.level * 2.0);
+      },
+      px: (s, p, t) => {
+        const y = clamp(p.row * 2.615);
+        const bands = 0.55 + 0.45 * sin01(p.x * 0.085 + y * 5 - s.phase * 2);
+        const energy = Math.max(s.hit * 0.95, s.level * 0.62);
+        const v = 0.018 + energy * (0.22 + 0.78 * bands);
+        const h = s.hue + 0.12 * p.col + 0.035 * y + 0.025 * Math.sin(t * 1.7 + p.x * 0.025);
+        return hsv(h, 0.96, clamp(v));
+      }
   ];
 
   // Devuelve los 378 bytes del cuadro (R,G,B en el offset de cada tecla) y los colores para la vista previa.
