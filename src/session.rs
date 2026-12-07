@@ -19,6 +19,7 @@ use std::{
 pub struct Settings {
     pub preset: String,
     pub fps: u32,
+    pub speed: u32,
     pub bright: u32,
     pub sens: u32,
     pub floor: u32,
@@ -27,12 +28,18 @@ pub struct Settings {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { preset: "arcoiris".into(), fps: 30, bright: 80, sens: 100, floor: 6, use_color: false, color: [255, 255, 255] }
+        Settings { preset: "arcoiris".into(), fps: 30, speed: 100, bright: 80, sens: 100, floor: 6, use_color: false, color: [255, 255, 255] }
     }
 }
 impl Settings {
     fn opts(&self) -> Opts {
-        Opts { sens: self.sens as f32 / 100.0, master: self.bright as f32 / 100.0, floor: self.floor as f32 / 100.0, tint: self.use_color.then_some(self.color) }
+        Opts {
+            sens: self.sens as f32 / 100.0,
+            master: self.bright as f32 / 100.0,
+            floor: self.floor as f32 / 100.0,
+            tint: self.use_color.then_some(self.color),
+            speed: self.speed.clamp(25, 200) as f32 / 100.0,
+        }
     }
 }
 
@@ -64,8 +71,29 @@ pub fn app_dir() -> PathBuf {
 pub fn load_settings(dir: &Path) -> Settings {
     fs::read_to_string(dir.join("settings.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
-fn save_settings(dir: &Path, s: &Settings) {
-    let _ = fs::write(dir.join("settings.json"), serde_json::to_string_pretty(s).unwrap_or_default());
+fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    fs::create_dir_all(parent).map_err(|e| format!("no se pudo crear {}: {e}", parent.display()))?;
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("k673-data");
+    let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let tmp = parent.join(format!(".{name}.{}.{}.tmp", std::process::id(), nonce));
+    let result = (|| -> std::io::Result<()> {
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        file.write_all(data)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp, path)?;
+        Ok(())
+    })();
+    if let Err(e) = result {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("no se pudo guardar {} de forma segura: {e}", path.display()));
+    }
+    Ok(())
+}
+fn save_settings(dir: &Path, s: &Settings) -> Result<(), String> {
+    let data = serde_json::to_vec_pretty(s).map_err(|e| format!("no se pudieron serializar los ajustes: {e}"))?;
+    atomic_write(&dir.join("settings.json"), &data)
 }
 pub fn log(dir: &Path, msg: &str) {
     let p = dir.join("k673-tray.log");
@@ -88,7 +116,8 @@ fn base_path(dir: &Path) -> PathBuf {
 }
 fn save_base(dir: &Path, config: &[u8]) -> Result<(), String> {
     let at = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    fs::write(base_path(dir), serde_json::to_string(&Base { at, config: config.to_vec() }).unwrap()).map_err(|e| format!("no se pudo guardar la copia previa: {e}"))
+    let data = serde_json::to_vec(&Base { at, config: config.to_vec() }).map_err(|e| format!("no se pudo serializar la copia previa: {e}"))?;
+    atomic_write(&base_path(dir), &data).map_err(|e| format!("no se pudo guardar la copia previa: {e}"))
 }
 fn read_base(dir: &Path) -> Option<Vec<u8>> {
     let b: Base = serde_json::from_str(&fs::read_to_string(base_path(dir)).ok()?).ok()?;
@@ -156,7 +185,9 @@ impl Worker {
                 self.s = n;
                 if changed {
                     self.apply_preset();
-                    save_settings(&self.dir, &self.s);
+                    if let Err(e) = save_settings(&self.dir, &self.s) {
+                        log(&self.dir, &format!("no se pudieron guardar los ajustes: {e}"));
+                    }
                 }
             }
             Cmd::Start => self.start(),
@@ -165,7 +196,9 @@ impl Worker {
             Cmd::Recover => self.recover(),
             Cmd::Quit => {
                 self.stop();
-                save_settings(&self.dir, &self.s);
+                if let Err(e) = save_settings(&self.dir, &self.s) {
+                    log(&self.dir, &format!("no se pudieron guardar los ajustes al salir: {e}"));
+                }
                 return true;
             }
         }
@@ -386,6 +419,25 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn keyboard_backup_is_saved_atomically_and_readable() {
+        let dir = tmp("base-atomic");
+        let kb = FakeKb::new();
+        let config = kb.0.lock().unwrap().config.clone();
+        save_base(&dir, &config).unwrap();
+        assert_eq!(read_base(&dir), Some(config));
+        let entries: Vec<_> = fs::read_dir(&dir).unwrap().collect();
+        assert_eq!(entries.len(), 1, "no deben quedar archivos temporales");
+    }
+
+    #[test]
+    fn settings_roundtrip_preserves_effect_speed() {
+        let dir = tmp("settings-speed");
+        let settings = Settings { speed: 175, ..Settings::default() };
+        save_settings(&dir, &settings).unwrap();
+        assert_eq!(load_settings(&dir), settings);
     }
 
     #[test]
