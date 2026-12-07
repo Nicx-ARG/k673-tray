@@ -12,7 +12,7 @@ use session::{Cmd, Settings, Shared};
 use std::{net::TcpListener, path::PathBuf, sync::{mpsc, Arc, Mutex}, thread::JoinHandle, time::Duration};
 
 #[cfg(target_os = "windows")]
-use tray_icon::{menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem}, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use tray_icon::{menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem}, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 const ACCENT: Color32 = Color32::from_rgb(111, 220, 203);
 const TEXT: Color32 = Color32::from_rgb(233, 238, 245);
@@ -29,8 +29,7 @@ const SWATCHES: [(&str, [u8; 3]); 10] = [
     ("Violeta", [150, 0, 255]), ("Rosa", [255, 40, 150]),
 ];
 
-#[cfg(target_os = "windows")]
-struct TrayIds { open: MenuId, stop: MenuId, quit: MenuId }
+
 #[cfg(target_os = "windows")]
 enum TrayAction { Open, Stop, Quit }
 
@@ -49,7 +48,9 @@ struct App {
     #[cfg(target_os = "windows")]
     tray_icon: Option<TrayIcon>,
     #[cfg(target_os = "windows")]
-    tray_ids: Option<TrayIds>,
+    tray_tx: Option<mpsc::Sender<TrayAction>>,
+    #[cfg(target_os = "windows")]
+    tray_rx: mpsc::Receiver<TrayAction>,
     #[cfg(target_os = "windows")]
     tray_attempted: bool,
     #[cfg(target_os = "windows")]
@@ -89,20 +90,46 @@ fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 }
 
 #[cfg(target_os = "windows")]
-fn build_tray() -> Result<(TrayIcon, TrayIds), String> {
+fn build_tray(ctx: &egui::Context, action_tx: mpsc::Sender<TrayAction>) -> Result<TrayIcon, String> {
     let open_item = MenuItem::with_id("k673-open", "Abrir K673 en vivo", true, None);
     let stop_item = MenuItem::with_id("k673-stop", "Detener y restaurar teclado", true, None);
     let quit_item = MenuItem::with_id("k673-quit", "Salir", true, None);
     let separator = PredefinedMenuItem::separator();
+    let open_id = open_item.id().clone();
+    let stop_id = stop_item.id().clone();
+    let quit_id = quit_item.id().clone();
     let menu = Menu::with_items(&[&open_item, &stop_item, &separator, &quit_item])
         .map_err(|e| format!("no se pudo crear el menú de la bandeja: {e}"))?;
     let data = icon();
     let tray_image = tray_icon::Icon::from_rgba(data.rgba, data.width, data.height)
         .map_err(|e| format!("icono de bandeja no válido: {e}"))?;
-    let tray = TrayIconBuilder::new().with_menu(Box::new(menu)).with_menu_on_left_click(false).with_tooltip("K673 en vivo")
-        .with_icon(tray_image).build()
+    let tray = TrayIconBuilder::new().with_menu(Box::new(menu)).with_menu_on_left_click(false)
+        .with_tooltip("K673 en vivo").with_icon(tray_image).build()
         .map_err(|e| format!("no se pudo crear el icono de la bandeja: {e}"))?;
-    Ok((tray, TrayIds { open: open_item.id().clone(), stop: stop_item.id().clone(), quit: quit_item.id().clone() }))
+
+    // Reenviar los eventos hacia egui evita depender de un polling mientras la ventana esta oculta.
+    let menu_tx = action_tx.clone();
+    let menu_ctx = ctx.clone();
+    MenuEvent::set_event_handler(Some(Arc::new(move |event| {
+        let action = if event.id == open_id { Some(TrayAction::Open) }
+            else if event.id == stop_id { Some(TrayAction::Stop) }
+            else if event.id == quit_id { Some(TrayAction::Quit) }
+            else { None };
+        if let Some(action) = action { let _ = menu_tx.send(action); }
+        menu_ctx.request_repaint();
+    })));
+
+    let icon_ctx = ctx.clone();
+    TrayIconEvent::set_event_handler(Some(move |event| {
+        let open = match event {
+            TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => true,
+            TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => true,
+            _ => false,
+        };
+        if open { let _ = action_tx.send(TrayAction::Open); }
+        icon_ctx.request_repaint();
+    }));
+    Ok(tray)
 }
 
 impl App {
@@ -122,11 +149,14 @@ impl App {
             session::run(rx, hidio::opener(), d, sh, Box::new(move || ctx.request_repaint()));
         });
         let pending = session::has_pending_base(&dir);
+        #[cfg(target_os = "windows")]
+        let (tray_tx, tray_rx) = mpsc::channel();
         Ok(App {
             sent:s.clone(), s, shared, tx, handle:Some(handle), presets, keys, dir,
             pending, last_status:String::new(), window_hidden:false,
             #[cfg(target_os = "windows")] tray_icon:None,
-            #[cfg(target_os = "windows")] tray_ids:None,
+            #[cfg(target_os = "windows")] tray_tx:Some(tray_tx),
+            #[cfg(target_os = "windows")] tray_rx,
             #[cfg(target_os = "windows")] tray_attempted:false,
             #[cfg(target_os = "windows")] exit_requested:false,
         })
@@ -152,45 +182,28 @@ impl App {
 
     #[cfg(target_os = "windows")]
     fn process_tray(&mut self, ctx: &egui::Context) {
-        // tray-icon requires the Windows event loop to be running on this thread.
+        // Crear el icono en el primer update, cuando el bucle nativo ya esta corriendo.
         if !self.tray_attempted {
             self.tray_attempted=true;
-            match build_tray() {
-                Ok((icon,ids)) => { self.tray_icon=Some(icon); self.tray_ids=Some(ids); }
-                Err(e) => session::log(&self.dir,&e),
+            if let Some(tx)=self.tray_tx.take() {
+                match build_tray(ctx,tx) {
+                    Ok(icon)=>self.tray_icon=Some(icon),
+                    Err(e)=>session::log(&self.dir,&e),
+                }
             }
         }
-        while let Ok(event)=TrayIconEvent::receiver().try_recv() {
-            let open=match event {
-                TrayIconEvent::Click {button:MouseButton::Left,button_state:MouseButtonState::Up,..}=>true,
-                TrayIconEvent::DoubleClick {button:MouseButton::Left,..}=>true,
-                _=>false,
-            };
-            if open {
-                self.window_hidden=false;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-            }
-        }
-        while let Ok(event)=MenuEvent::receiver().try_recv() {
-            let action=self.tray_ids.as_ref().and_then(|ids|{
-                if event.id==ids.open {Some(TrayAction::Open)}
-                else if event.id==ids.stop {Some(TrayAction::Stop)}
-                else if event.id==ids.quit {Some(TrayAction::Quit)}
-                else {None}
-            });
+        while let Ok(action)=self.tray_rx.try_recv() {
             match action {
-                Some(TrayAction::Open)=>{
+                TrayAction::Open=>{
                     self.window_hidden=false;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
-                Some(TrayAction::Stop)=>{let _=self.tx.send(Cmd::Stop);}
-                Some(TrayAction::Quit)=>{
+                TrayAction::Stop=>{let _=self.tx.send(Cmd::Stop);}
+                TrayAction::Quit=>{
                     self.exit_requested=true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
-                None=>{}
             }
         }
         if ctx.input(|i|i.viewport().close_requested()) {
@@ -200,7 +213,7 @@ impl App {
                 self.window_hidden=true;
             } else { self.exit_requested=true; }
         }
-        if self.window_hidden {ctx.request_repaint_after(Duration::from_millis(400));}
+        if self.window_hidden {ctx.request_repaint_after(Duration::from_secs(2));}
     }
 }
 
