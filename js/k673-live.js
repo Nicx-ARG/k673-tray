@@ -25,81 +25,82 @@ const LIVE = (() => {
   };
   const sparks = () => ({ a: new Float32Array(PTS.length) });
   const decay = (s, dt, k) => { for (let i = 0; i < s.a.length; i++) s.a[i] = Math.max(0, s.a[i] - dt * k); };
+  // Ganancia de respuesta del audio: controla expansión, pulsos y bandas, no un tope de brillo.
+  const RADIAL_INTENSITY = 0.5;
 
   // Cada preset devuelve [r,g,b] de 0 a 255. prep(...) se ejecuta una vez por cuadro.
   const PRESETS = [
-    { id: "aurora", name: "Aurora", audio: false,
+{ id: "aurora", name: "Aurora", audio: false,
           px: (s, p, t) => hsv(0.45 + 0.3 * sin01(p.x * 0.03 + t * 0.1) + 0.08 * Math.sin(p.y * 0.2 + t * 0.7), 0.85, 0.3 + 0.7 * sin01(p.x * 0.09 - t * 0.8 + Math.sin(p.y * 0.3 + t * 0.5) * 1.5)) },
-    { id: "fuego", name: "Fuego", audio: false, px: (s, p, t) => fire(p, 0, t, 6) },
-    { id: "oceano", name: "Océano", audio: false,
+{ id: "fuego", name: "Fuego", audio: false, px: (s, p, t) => fire(p, 0, t, 6) },
+{ id: "oceano", name: "Océano", audio: false,
           px: (s, p, t) => hsv(0.5 + 0.12 * sin01(p.x * 0.05 - t * 0.3), 0.9, 0.25 + 0.75 * sin01(p.x * 0.12 + t * 1.2 + p.row * 3)) },
-    { id: "arcoiris", name: "Arcoíris diagonal", audio: false, px: (s, p, t) => hsv(p.x * 0.006 + p.y * 0.012 - t * 0.15, 1, 1) },
-    { id: "lluvia", name: "Lluvia neón", audio: false,
+{ id: "arcoiris", name: "Arcoíris diagonal", audio: false, px: (s, p, t) => hsv(p.x * 0.006 + p.y * 0.012 - t * 0.15, 1, 1) },
+{ id: "lluvia", name: "Lluvia neón", audio: false,
           init: () => ({ head: Array.from({ length: 22 }, Math.random), v: Array.from({ length: 22 }, () => 0.25 + Math.random() * 0.5) }),
           prep: (s, t, dt) => s.head.forEach((h, i) => { s.head[i] = h + dt * s.v[i]; if (s.head[i] > 1.6) { s.head[i] = -Math.random() * 0.5; s.v[i] = 0.25 + Math.random() * 0.5; } }),
           px: (s, p) => { const d = s.head[Math.min(21, Math.floor(p.col * 22))] - p.row; const v = d >= 0 ? clamp(1 - d * 2.2) : 0; return hsv(0.45 + 0.1 * p.col, d >= 0 && d < 0.06 ? 0.3 : 1, 0.03 + 0.97 * v * v); } },
-    { id: "chispas", name: "Chispas", audio: false, init: sparks,
+{ id: "chispas", name: "Chispas", audio: false, init: sparks,
           prep: (s, t, dt) => { decay(s, dt, 1.6); if (Math.random() < dt * 14) s.a[(Math.random() * s.a.length) | 0] = 1; },
           px: (s, p, t) => hsv(0.6 + 0.3 * sin01(t * 0.2 + p.x * 0.02), 0.6 * (1 - s.a[p.i]), 0.04 + 0.96 * s.a[p.i]) },
-    { id: "pulso", name: "Pulso central", audio: false,
+{ id: "pulso", name: "Pulso central", audio: false,
           px: (s, p, t) => hsv(0.75 + Math.hypot(p.x - 50, p.y - H / 2) / 55 * 0.25, 1, 0.15 + 0.85 * sin01(Math.hypot(p.x - 50, p.y - H / 2) / 55 * 8 - t * 3)) },
-    { id: "espectro", name: "Espectro (audio)", audio: true,
+{ id: "espectro", name: "Espectro (audio)", audio: true,
           px: (s, p, t, a) => { const up = 1 - p.row; return up <= a.bars[Math.min(17, Math.floor(p.col * 18))] ? hsv(0.33 - 0.33 * up, 1, 1) : hsv(0.6, 1, 0.03); } },
-    { id: "escaner", name: "Escáner", audio: false,
+{ id: "escaner", name: "Escáner", audio: false,
           px: (s, p, t) => { const d = p.col - sin01(t * 2.2); return hsv(0.98 + t * 0.02, 1, 0.03 + 0.97 * Math.exp(-d * d * 260)); } },
-    { id: "cometas", name: "Cometas", audio: false,
+{ id: "cometas", name: "Cometas", audio: false,
           init: () => ({ c: Array.from({ length: 4 }, () => ({ x: Math.random() * 140 - 20, y: Math.random() * H, v: 25 + Math.random() * 25, h: Math.random() })) }),
           prep: (s, t, dt) => s.c.forEach(o => { o.x += dt * o.v; o.y += dt * o.v * 0.25; if (o.x > 125 || o.y > H + 10) { o.x = -20 - Math.random() * 40; o.y = Math.random() * H * 0.8 - 5; o.v = 25 + Math.random() * 25; o.h = Math.random(); } }),
           px: (s, p) => { let v = 0.02, h = 0.6; for (const o of s.c) { const dx = o.x - p.x, dy = o.y - p.y, along = dx * 0.97 + dy * 0.24, side = dx * 0.24 - dy * 0.97; if (along >= 0) { const w = Math.exp(-along / 9) * Math.exp(-side * side / 6); if (w > v) { v = w; h = o.h; } } } return hsv(h, 0.8, clamp(v)); } },
-    { id: "rayo", name: "Relámpagos", audio: false, init: () => ({ f: 0, x: 0.5 }),
+{ id: "rayo", name: "Relámpagos", audio: false, init: () => ({ f: 0, x: 0.5 }),
           prep: (s, t, dt) => { s.f = Math.max(0, s.f - dt * 3.5); if (Math.random() < dt * 0.7) { s.f = 1; s.x = Math.random(); } },
           px: (s, p) => hsv(0.62, 0.35 * (1 - s.f) + 0.1, 0.02 + 0.98 * s.f * s.f * Math.exp(-Math.abs(p.col - s.x) * 1.6)) },
-    { id: "lava", name: "Lava", audio: false,
+{ id: "lava", name: "Lava", audio: false,
           px: (s, p, t) => { const v = sin01(p.x * 0.08 + t * 0.4) * sin01(p.y * 0.35 - t * 0.6) + sin01(p.x * 0.05 - p.y * 0.2 + t * 0.3) * 0.5; return hsv(0.98 + 0.1 * clamp(v / 1.5), 1, 0.1 + 0.9 * clamp(v / 1.3)); } },
-    { id: "latido", name: "Latido", audio: false,
+{ id: "latido", name: "Latido", audio: false,
           px: (s, p, t) => { const ph = t % 1.3, e = Math.exp(-7 * ph) + (ph > 0.25 ? 0.7 * Math.exp(-8 * (ph - 0.25)) : 0), d = Math.hypot(p.x - 50, p.y - H / 2) / 60; return hsv(0, 1, 0.04 + 0.96 * clamp(e) * clamp(1.15 - d)); } },
-    { id: "espejo", name: "Espectro espejo (audio)", audio: true,
+{ id: "espejo", name: "Espectro espejo (audio)", audio: true,
           px: (s, p, t, a) => { const i = Math.min(17, Math.floor(Math.abs(p.col - 0.5) * 2 * 18)); return Math.abs(p.row - 0.5) * 2 <= a.bars[i] ? hsv(0.55 + i * 0.025, 1, 1) : hsv(0.7, 1, 0.025); } },
-    { id: "vu", name: "Medidor de nivel (audio)", audio: true,
+{ id: "vu", name: "Medidor de nivel (audio)", audio: true,
           px: (s, p, t, a) => p.col <= a.level ? hsv(0.33 - 0.33 * p.col, 1, 1) : hsv(0.5, 1, 0.025) },
-    { id: "respira", name: "Respiración", audio: false, px: (s, p, t) => hsv(0.55 + 0.1 * p.col, 0.7, 0.08 + 0.92 * Math.pow(sin01(t * 0.9 - 1.57), 2)) },
-    { id: "atardecer", name: "Atardecer", audio: false,
+{ id: "respira", name: "Respiración", audio: false, px: (s, p, t) => hsv(0.55 + 0.1 * p.col, 0.7, 0.08 + 0.92 * Math.pow(sin01(t * 0.9 - 1.57), 2)) },
+{ id: "atardecer", name: "Atardecer", audio: false,
           px: (s, p, t) => hsv(0.88 + 0.17 * p.row + 0.03 * Math.sin(t * 0.2 + p.col * 2), 0.85, 0.45 + 0.3 * sin01(t * 0.3 + p.col * 2) + 0.25 * p.row) },
-    { id: "luciernagas", name: "Luciérnagas", audio: false,
+{ id: "luciernagas", name: "Luciérnagas", audio: false,
           px: (s, p, t) => hsv(0.16 + 0.03 * sin01(p.i), 0.8, 0.02 + 0.9 * Math.pow(sin01(t * (0.3 + 0.4 * ((p.i * 7) % 5) / 5) + p.i * 2.399), 14)) },
     {
-          id: "radial", name: "Pulso radial (audio)", audio: true,
-          init: () => ({ level: 0, radius: 0, pulse: 0, previous: 0, bands: new Float32Array(18) }),
-          prep: (s, t, dt, a) => {
-            const target = clamp(a.level);
-            const attack = 1 - Math.exp(-dt * 15);
-            const release = 1 - Math.exp(-dt * 4.2);
-            s.level += (target - s.level) * (target > s.level ? attack : release);
-            const rise = Math.max(0, s.level - s.previous);
-            s.pulse = Math.max(s.pulse * Math.exp(-dt * 3.6), clamp(rise * 2.4), a.beat ? 0.28 : 0);
-            s.previous = s.level;
-            s.radius = 0.035 + s.level * 0.78 + s.pulse * 0.13;
-            for (let i = 0; i < 18; i++) {
-              const targetBand = clamp(a.bars[i]);
-              const k = 1 - Math.exp(-dt * (targetBand > s.bands[i] ? 13 : 4));
-              s.bands[i] += (targetBand - s.bands[i]) * k;
-            }
-          },
-          px: (s, p) => {
-            const dx = (p.x - 50) / 56.8;
-            const dy = (p.y - H / 2) / 56.8;
-            const d = Math.hypot(dx, dy);
-            const angle = (Math.atan2(dy, dx) + Math.PI) / (2 * Math.PI);
-            const band = s.bands[Math.min(17, Math.floor(angle * 18))];
-            const radius = s.radius + band * 0.10;
-            const edge = Math.exp(-Math.pow((d - radius) / 0.055, 2));
-            const inside = d < radius ? 0.18 + 0.58 * (1 - d / Math.max(radius, 0.04)) : 0;
-            const glow = Math.max(inside, edge * (0.48 + 0.42 * s.level));
-            const value = clamp(glow * (0.35 + 0.65 * s.level) + s.pulse * edge * 0.35);
-            return hsv(0.57 - 0.055 * band, 0.88, value * 0.5);
-          }
-        },
-
+      id: "radial", name: "Pulso radial (audio)", audio: true,
+      init: () => ({ level: 0, radius: 0, pulse: 0, previous: 0, bands: new Float32Array(18) }),
+      prep: (s, t, dt, a) => {
+        const target = clamp(a.level * RADIAL_INTENSITY);
+        const attack = 1 - Math.exp(-dt * 15);
+        const release = 1 - Math.exp(-dt * 4.2);
+        s.level += (target - s.level) * (target > s.level ? attack : release);
+        const rise = Math.max(0, s.level - s.previous);
+        s.pulse = Math.max(s.pulse * Math.exp(-dt * 3.6), clamp(rise * 2.4), a.beat ? 0.28 * RADIAL_INTENSITY : 0);
+        s.previous = s.level;
+        s.radius = 0.035 + s.level * 0.78 + s.pulse * 0.13;
+        for (let i = 0; i < 18; i++) {
+          const targetBand = clamp(a.bars[i] * RADIAL_INTENSITY);
+          const k = 1 - Math.exp(-dt * (targetBand > s.bands[i] ? 13 : 4));
+          s.bands[i] += (targetBand - s.bands[i]) * k;
+        }
+      },
+      px: (s, p) => {
+        const dx = (p.x - 50) / 56.8;
+        const dy = (p.y - H / 2) / 56.8;
+        const d = Math.hypot(dx, dy);
+        const angle = (Math.atan2(dy, dx) + Math.PI) / (2 * Math.PI);
+        const band = s.bands[Math.min(17, Math.floor(angle * 18))];
+        const radius = s.radius + band * 0.10;
+        const edge = Math.exp(-Math.pow((d - radius) / 0.055, 2));
+        const inside = d < radius ? 0.18 + 0.58 * (1 - d / Math.max(radius, 0.04)) : 0;
+        const glow = Math.max(inside, edge * (0.48 + 0.42 * s.level));
+        const value = clamp(glow * (0.35 + 0.65 * s.level) + s.pulse * edge * 0.35);
+        return hsv(0.57 - 0.055 * band, 0.88, value);
+      }
+    }
   ];
 
   // Devuelve los 378 bytes del cuadro (R,G,B en el offset de cada tecla) y los colores para la vista previa.
