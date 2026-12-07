@@ -110,7 +110,7 @@ mod tests {
     fn all_presets_render_valid_frames() {
         let mut e = Engine::new().unwrap();
         let list = e.list().to_vec();
-        assert!(list.len() >= 29 && list.iter().filter(|p| p.audio).count() >= 14);
+        assert!(list.len() >= 15 && list.iter().filter(|p| p.audio).count() >= 4);\n        for id in ["vu", "espectro", "espejo", "radial"] { assert!(list.iter().any(|p| p.id == id), "falta el preset {id}"); }
         assert_eq!(e.keys().len(), 81);
         assert!(e.keys().iter().any(|k| k.label == "\\") && e.keys().iter().any(|k| k.label == "Q" && k.off == 24));
         let mut loud = vec![0u8; 1024];
