@@ -100,8 +100,7 @@ const LIVE = (() => {
         const value = clamp(glow * (0.35 + 0.65 * s.level) + s.pulse * edge * 0.35);
         return hsv(0.57 - 0.055 * band, 0.88, value);
       }
-    }
-    ,
+    },
     {
       id: "anillos-graves", name: "Anillos de graves (audio)", audio: true,
       init: () => ({ rings: [], bass: 0 }),
