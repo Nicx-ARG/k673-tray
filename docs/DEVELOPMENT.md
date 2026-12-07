@@ -70,7 +70,7 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 - El menú contextual permite abrir la ventana, detener/restaurar el teclado o salir.
 - Salir ejecuta Cmd::Quit, espera al worker y restaura el teclado si estaba en modo en vivo.
 - Si falla la creación del icono, el error se escribe en k673-tray.log y la ventana conserva el cierre normal.
-- La interfaz consulta los receptores de eventos de tray-icon y solicita repintado periódico mientras la ventana está oculta.
+- Los callbacks de tray-icon envían acciones por un canal y llaman a egui::Context::request_repaint para despertar el hilo de interfaz incluso cuando la ventana está oculta.
 
 ## Interfaz y rendimiento
 
