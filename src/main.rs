@@ -15,13 +15,13 @@ use std::{net::TcpListener, path::PathBuf, sync::{mpsc, Arc, Mutex}, thread::Joi
 #[cfg(target_os = "windows")]
 use tray_icon::{menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem}, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-const ACCENT: Color32 = Color32::from_rgb(111, 220, 203);
-const TEXT: Color32 = Color32::from_rgb(233, 238, 245);
-const MUTED: Color32 = Color32::from_rgb(145, 156, 173);
-const BACKGROUND: Color32 = Color32::from_rgb(15, 18, 24);
-const SIDEBAR: Color32 = Color32::from_rgb(19, 23, 31);
-const CARD: Color32 = Color32::from_rgb(25, 31, 41);
-const BORDER: Color32 = Color32::from_rgb(43, 53, 68);
+const ACCENT: Color32 = Color32::from_rgb(203, 166, 112);
+const TEXT: Color32 = Color32::from_rgb(239, 235, 226);
+const MUTED: Color32 = Color32::from_rgb(157, 158, 155);
+const BACKGROUND: Color32 = Color32::from_rgb(20, 22, 24);
+const SIDEBAR: Color32 = Color32::from_rgb(25, 27, 29);
+const CARD: Color32 = Color32::from_rgb(29, 31, 33);
+const BORDER: Color32 = Color32::from_rgb(54, 55, 54);
 
 const SWATCHES: [(&str, [u8; 3]); 10] = [
     ("Blanco", [255, 255, 255]), ("Blanco cálido", [255, 214, 170]),
@@ -91,14 +91,19 @@ fn configure_theme(ctx: &egui::Context) {
     visuals.slider_trailing_fill = true;
     ctx.set_visuals(visuals);
     let mut style = (*ctx.style()).clone();
-    style.spacing.item_spacing = Vec2::new(10.0, 9.0);
-    style.spacing.button_padding = Vec2::new(12.0, 8.0);
+    style.spacing.item_spacing = Vec2::new(12.0, 11.0);
+    style.spacing.button_padding = Vec2::new(11.0, 7.0);
+    style.spacing.slider_width = 180.0;
+    style.visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(5);
+    style.visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(5);
+    style.visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(5);
+    style.visuals.widgets.active.corner_radius = egui::CornerRadius::same(5);
     ctx.set_style(style);
 }
 
 fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new().fill(CARD).stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(egui::CornerRadius::same(12)).inner_margin(14).show(ui, add);
+        .corner_radius(egui::CornerRadius::same(6)).inner_margin(16).show(ui, add);
 }
 
 #[cfg(target_os = "windows")]
@@ -276,10 +281,10 @@ impl eframe::App for App {
                         .on_hover_text(if self.s.sidebar_open {"Ocultar biblioteca"} else {"Mostrar biblioteca"}).clicked() {
                         self.s.sidebar_open = !self.s.sidebar_open;
                     }
-                    ui.label(RichText::new("K673").size(23.0).strong().color(TEXT));
+                    ui.label(RichText::new("K673").size(21.0).strong().color(TEXT));
                     ui.vertical(|ui|{
-                        ui.label(RichText::new("EN VIVO").size(10.0).strong().color(ACCENT));
-                        ui.label(RichText::new("Control de iluminación USB").size(11.0).color(MUTED));
+                        ui.label(RichText::new("STUDIO").size(9.0).strong().color(ACCENT));
+                        ui.label(RichText::new("Control de iluminación").size(11.0).color(MUTED));
                     });
                     ui.add_space(15.0);
                     let (dot,_)=ui.allocate_exact_size(Vec2::splat(8.0),Sense::hover());
@@ -303,10 +308,10 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(SIDEBAR).inner_margin(egui::Margin::same(14)))
             .show(ctx,|ui|{
                 self.s.sidebar_width = (ui.available_width() + 28.0).clamp(160.0, 420.0).round() as u32;
-                ui.label(RichText::new("BIBLIOTECA").size(10.0).strong().color(ACCENT));
-                ui.add_space(5.0);
-                ui.heading(RichText::new("Presets").size(20.0));
-                ui.label(RichText::new(format!("{} efectos disponibles",self.presets.len())).size(11.0).color(MUTED));
+                ui.label(RichText::new("COLECCIÓN").size(10.0).strong().color(ACCENT));
+                ui.add_space(7.0);
+                ui.heading(RichText::new("Iluminación").size(19.0));
+                ui.label(RichText::new(format!("{} efectos",self.presets.len())).size(11.0).color(MUTED));
                 ui.add_space(15.0);
                 egui::ScrollArea::vertical().show(ui,|ui|{
                     for (title,want_audio) in [("EFECTOS RGB",false),("REACTIVOS AL AUDIO",true)] {
@@ -335,8 +340,8 @@ impl eframe::App for App {
                 egui::ScrollArea::vertical().show(ui,|ui|{
                     ui.horizontal(|ui|{
                         ui.vertical(|ui|{
-                            ui.label(RichText::new("PANEL DE CONTROL").size(10.0).strong().color(ACCENT));
-                            ui.heading(RichText::new(&preset_name).size(23.0));
+                            ui.label(RichText::new("EFECTO SELECCIONADO").size(9.0).strong().color(ACCENT));
+                            ui.heading(RichText::new(&preset_name).size(25.0));
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
                             ui.label(RichText::new(if audio {"VISUALIZADOR DE AUDIO"} else {"EFECTO RGB"}).size(10.0).strong().color(MUTED));
@@ -345,7 +350,7 @@ impl eframe::App for App {
                     ui.add_space(10.0);
                     card(ui,|ui|{
                         ui.horizontal(|ui|{
-                            ui.label(RichText::new("Vista previa del teclado").size(15.0).strong());
+                            ui.label(RichText::new("Vista previa").size(15.0).strong());
                             ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
                                 ui.label(RichText::new("81 teclas").size(11.0).color(MUTED));
                             });
