@@ -122,7 +122,7 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 7. Comparar RAM y CPU en reposo, con vista previa y en modo en vivo. La referencia anterior del usuario era aproximadamente 38 MB.
 8. Probar el Estudio en ventanas anchas y estrechas: las galerías horizontales deben poder recorrerse sin comprimir el escenario ni crear columnas laterales. Probar la búsqueda con nombres parciales. Arrastrar la escala de interfaz y comprobar que el control no salta ni vuelve a 75%.
 9. Probar la navegación entre Estudio y Preferencias: el cambio debe reemplazar la pantalla, no superponer un panel translúcido. Confirmar que el fondo de Preferencias es opaco, que todos sus controles son legibles y que volver al Estudio conserva el preset seleccionado y sus ajustes.
-10. Probar los 25 presets, confirmar que Retro Snake recorre correctamente las teclas, que los estáticos no requieren captura de audio y que los seis visualizadores reaccionan de forma diferenciada a graves, medios y agudos. Marcar y desmarcar teclas en Teclas ignoradas y confirmar que permanecen negras en preview y modo en vivo. Confirmar que Pulso radial queda completamente apagado durante el silencio sostenido.
+10. Probar los 17 presets, confirmar que Retro Snake recorre correctamente las teclas, que los estáticos no requieren captura de audio y que los siete visualizadores reaccionan de forma diferenciada a graves, medios y agudos. Marcar y desmarcar teclas en Teclas ignoradas y confirmar que permanecen negras en preview y modo en vivo. Confirmar que Pulso radial queda completamente apagado durante el silencio sostenido.
 11. Probar el actualizador en dos escenarios distintos: sin releases (debe mostrar el estado informativo de que todavía no hay versión publicada, sin PowerShell visible) y con una release nueva que incluya `k673-live.exe` (comprobar descarga, aplicación, reemplazo y reinicio). La CI solo verifica compilación y tests, no el flujo real de actualización en una PC Windows.
 
 ## Reglas para cambios futuros
@@ -169,3 +169,14 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 - La iteración de rediseño más reciente reemplaza la estructura de columnas laterales por una pantalla Estudio vertical con galerías horizontales y controles contextuales, y separa Preferencias como página completa. La compilación y los tests no validan por sí solos la jerarquía visual, el comportamiento de las galerías ni la legibilidad en Windows, esos puntos requieren revisión manual del artefacto.
 
 - La vista previa del teclado puede ocupar hasta 1240 puntos para aprovechar mejor el espacio central en pantallas grandes. La paleta de controles se ajustó hacia grafito cálido y tonos tierra para reducir el contraste azulado genérico.
+
+
+## Catálogo de presets v0.1.2
+
+- Se retiraron Arcoíris diagonal, Lluvia neón, Pulso central, Escáner, Cometas, Relámpagos, Latido, Respiración, Atardecer, Luciérnagas, Nácar, Hielo, Brasa, Espectro y Espectro espejo.
+- Se conservaron Chispas, Retro Snake, Medidor de nivel, Impacto y Pulso radial, además de Aurora, Fuego, Océano y Lava.
+- Se incorporaron cuatro RGB de paleta contenida: Bruma, Órbita, Marquesina y Ceniza.
+- Se incorporaron cuatro visualizadores de audio: Pulso de graves, Voces, Agudos y Cascada espectral.
+- Los nuevos visualizadores tienen pruebas sintéticas de respuesta a sus bandas objetivo.
+- El mínimo de Fondo de vidrio se reduce de 45% a 20%. El control ajusta la intensidad del tinte Acrylic, no el radio de blur del sistema.
+- Los ajustes de instalaciones anteriores que apunten a presets retirados pasan automáticamente al preset predeterminado Bruma, evitando que un ID inexistente llegue al motor JavaScript.
