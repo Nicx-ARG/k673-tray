@@ -58,7 +58,7 @@ Los presets siguen en JavaScript para compartir motor con otras interfaces. Engi
 
 ### Tests y límites
 
-Los tests cubren tonos sintéticos de 55 Hz y 440 Hz, silencio, resolución de FFT y canales en contrafase. Los tests del motor también cubren la reactividad de los presets. Raindrop y Retro Snake se prueban en la suite general de renderizado. Esto prueba propiedades matemáticas, no la calidad perceptual con música real.
+Los tests cubren tonos sintéticos de 55 Hz y 440 Hz, silencio, resolución de FFT y canales en contrafase. Los tests del motor también cubren la reactividad de los presets. Retro Snake se prueba en la suite general de renderizado. Esto prueba propiedades matemáticas, no la calidad perceptual con música real.
 La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sostenido y uno con predominio de medios/agudos. Registrar el resultado real antes de reajustar umbrales.
 
 ## Área de notificación de Windows
@@ -120,7 +120,7 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 7. Comparar RAM y CPU en reposo, con vista previa y en modo en vivo. La referencia anterior del usuario era aproximadamente 38 MB.
 8. Probar los dos modos de distribución: ampliar la ventana por encima de 1280 puntos y comprobar el panel derecho; reducirla y confirmar que los ajustes vuelven debajo de la vista previa. Arrastrar la escala de interfaz y comprobar que el control no salta ni vuelve a 75%.
 9. Probar el panel lateral: arrastrar el borde varias veces, confirmar el rango de 160 a 420 px, ocultar/mostrar con el botón superior, comprobar la animación y reiniciar para verificar que el ancho se conserva. Comprobar que la barra de desplazamiento no invade visualmente los nombres.
-10. Probar los 26 presets, confirmar que Raindrop y Retro Snake recorren correctamente las teclas, que los estáticos no requieren captura de audio y que los seis visualizadores reaccionan de forma diferenciada a graves, medios y agudos. Marcar y desmarcar teclas en Teclas ignoradas y confirmar que permanecen negras en preview y modo en vivo. Confirmar que Pulso radial queda completamente apagado durante el silencio sostenido.
+10. Probar los 25 presets, confirmar que Retro Snake recorre correctamente las teclas, que los estáticos no requieren captura de audio y que los seis visualizadores reaccionan de forma diferenciada a graves, medios y agudos. Marcar y desmarcar teclas en Teclas ignoradas y confirmar que permanecen negras en preview y modo en vivo. Confirmar que Pulso radial queda completamente apagado durante el silencio sostenido.
 11. Probar el actualizador en dos escenarios distintos: sin releases (debe mostrar el estado informativo de que todavía no hay versión publicada, sin PowerShell visible) y con una release nueva que incluya `k673-live.exe` (comprobar descarga, aplicación, reemplazo y reinicio). La CI solo verifica compilación y tests, no el flujo real de actualización en una PC Windows.
 
 ## Reglas para cambios futuros
@@ -161,8 +161,7 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 - En el panel derecho, cuando el ancho disponible es inferior a 390 puntos, los controles se apilan verticalmente y ocupan el ancho disponible para evitar que sliders y opciones queden recortados al redimensionar.
 - El analizador de graves combina RMS y pico en la banda 30-180 Hz, usa normalización adaptativa independiente y umbrales de ataque menos restrictivos. La referencia de graves libera más rápido (0,95/s) para recuperarse después de transitorios fuertes. Esto es una hipótesis de calibración que necesita validación con música real, no una garantía de que detecte igual todos los temas.
 - El antiguo preset estático Luz perla pasa a llamarse Nácar y utiliza una variación lenta de tonos pastel perlados, en lugar de una única luz beige fija.
-- Retro Snake recorre el mapa físico a 3 teclas por segundo y usa una cola interpolada de 7,5 teclas para evitar parpadeos entre slots.
-- Raindrop representa gotas que se deslizan por un vidrio: estelas verticales largas, movimiento lento y brillo reducido, sin animación de impacto contra una superficie.
+- Retro Snake recorre el teclado en un circuito continuo a 9 teclas por segundo antes del multiplicador de velocidad, prolonga el paso por la barra espaciadora y vuelve desde LCtrl por LShift, PgDn y PgUp. Usa una cola interpolada de 7,5 pasos para evitar parpadeos entre slots.
 - El panel Teclas ignoradas presenta las teclas por filas físicas, con controles tipo tecla. En la distribución española, el slot 189 se identifica como Ñ.
 - La animación de cierre de la biblioteca lateral todavía requiere una revisión visual: se reportó un rectángulo oscuro durante el último instante del plegado.
 
