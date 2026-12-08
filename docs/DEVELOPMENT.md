@@ -49,8 +49,8 @@ Los presets siguen en JavaScript para compartir motor con otras interfaces. Engi
 - Graves: 30-180 Hz.
 - Medios: 180-2200 Hz.
 - Agudos: 2200-10000 Hz.
-- Las bandas se resumen con RMS de los bytes normalizados, no con media aritmética.
-- La detección de golpes usa una envolvente rápida, baseline lento, subida entre cuadros e intervalo mínimo entre eventos.
+- Medios y agudos se resumen con RMS. Graves combinan RMS y pico para evitar diluir notas estrechas entre los bins de la banda, y usan una referencia adaptativa independiente.
+- La detección de golpes usa una envolvente de ataque rápido, baseline lento, subida entre cuadros e intervalo mínimo entre eventos. Los umbrales deben validarse con audio real, ya que los tests sintéticos no predicen la mezcla ni el volumen de cada canción.
 - bass_sens va del 50% al 300%, con 140% por defecto. Se aplica solo a graves, no a la sensibilidad general.
 - Anillos de graves depende de a.beat y a.bassS. No agregar más efectos de graves hasta que el usuario valide la detección con música real.
 - Pulso radial es el preset favorito actual. RADIAL_INTENSITY = 0.5 es ganancia de respuesta del audio, no un límite de brillo. No cambiarla sin comparar visualmente.
@@ -68,14 +68,14 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 - minimize_to_tray está activado por defecto y se puede desactivar desde la interfaz.
 - Con la opción activa, la X cancela el cierre y oculta la ventana. La app y el hilo del teclado permanecen activos.
 - Clic izquierdo o doble clic vuelve a mostrar la ventana.
-- El menú contextual permite abrir la ventana, detener/restaurar el teclado o salir.
+- El menú contextual alterna entre mostrar/ocultar la ventana y entre iniciar/detener el modo en vivo, según el estado actual. La opción de salir permanece fija.
 - Salir ejecuta Cmd::Quit, espera al worker y restaura el teclado si estaba en modo en vivo.
 - Si falla la creación del icono, el error se escribe en k673-tray.log y la ventana conserva el cierre normal.
 - Los callbacks de tray-icon envían acciones por un canal y llaman a egui::Context::request_repaint para despertar el hilo de interfaz incluso cuando la ventana está oculta.
 
 ## Interfaz y rendimiento
 
-- Tema oscuro de grafito con acento arena cálida, contraste alto y controles agrupados en tarjetas.
+- Tema oscuro de grafito con acento arena cálida, contraste alto y controles agrupados en tarjetas. En paneles laterales estrechos, los controles pasan de dos columnas a una disposición vertical de ancho completo para evitar recortes.
 - La escala global usa `egui::Context::set_zoom_factor` y se persiste en `Settings.ui_scale`. Rango permitido: 75% a 150%.
 - El slider de escala no debe aplicar el nuevo zoom mientras está siendo arrastrado, porque el cambio de escala mueve el propio control bajo el cursor. Aplicar el zoom al soltar el slider; Ctrl + rueda puede seguir aplicándolo directamente.
 - En ventanas de 1280 puntos o más, los ajustes se muestran en un panel derecho redimensionable. Por debajo de ese ancho vuelven debajo de la vista previa para no comprimir el teclado. La biblioteca lateral coloca los visualizadores de audio antes de los efectos RGB y la información de conexión al final del contenido desplazable.
@@ -152,3 +152,12 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 - El ancho real del rectángulo de panel se guarda en `Settings.sidebar_width` después de cada frame. No calcularlo con `ui.available_width()`, porque ese valor excluye márgenes internos.
 - `style.animation_time = 0.30` alarga un poco las transiciones. Egui solicita repintados mientras la animación está activa, por lo que una duración mayor aporta más cuadros intermedios en equipos donde el repintado no alcanza una frecuencia alta.
 - El estilo de desplazamiento aumenta `bar_inner_margin` para que el thumb no quede pegado a los nombres de los presets. Si se modifica el tema, conservar una separación visible entre ambos.
+
+
+## Ajustes de la iteración posterior a 0.1.1
+
+- El menú de la bandeja refleja el estado actual: mostrar/ocultar ventana e iniciar/detener modo en vivo. La acción de salir es permanente.
+- En el panel derecho, cuando el ancho disponible es inferior a 390 puntos, los controles se apilan verticalmente y ocupan el ancho disponible para evitar que sliders y opciones queden recortados al redimensionar.
+- El analizador de graves combina RMS y pico en la banda 30-180 Hz, usa normalización adaptativa independiente y umbrales de ataque menos restrictivos. Esto es una hipótesis de calibración que necesita validación con música real, no una garantía de que detecte igual todos los temas.
+- El antiguo preset estático Luz perla pasa a llamarse Nácar y utiliza una variación lenta de tonos pastel perlados, en lugar de una única luz beige fija.
+- La animación de cierre de la biblioteca lateral todavía requiere una revisión visual: se reportó un rectángulo oscuro durante el último instante del plegado.
