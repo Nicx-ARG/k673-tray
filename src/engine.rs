@@ -138,7 +138,7 @@ mod tests {
         }
     }
     #[test]
-    fn spectrum_preset_reacts_to_loud_bytes() {
+    fn spectral_waterfall_reacts_to_loud_bytes() {
         let mut e = Engine::new().unwrap();
         e.set_preset("cascada", 48000).unwrap();
         let quiet = e.frame(0.0, 0.03, vec![0u8; 2048], &opts()).unwrap();
