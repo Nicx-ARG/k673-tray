@@ -743,7 +743,7 @@ impl eframe::App for App {
 
                     ui.add_space(18.0);
                     let (dot, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
-                    let status_color = if running { SAGE } else { MUTED };
+                    let status_color = if running { ACCENT } else { MUTED };
                     ui.painter().circle_filled(dot.center(), 4.0, status_color);
                     ui.label(
                         RichText::new(if status.is_empty() {
