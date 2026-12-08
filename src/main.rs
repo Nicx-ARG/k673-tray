@@ -782,7 +782,7 @@ impl eframe::App for App {
             let startup_retry = now < self.glass_retry_until;
             let settings_changed = self.glass_applied != self.s.glass_opacity;
             if (startup_retry || settings_changed) && now >= self.glass_next_attempt {
-                if apply_acrylic_backdrop(self.s.glass_opacity.clamp(45, 90) as u8) {
+                if apply_acrylic_backdrop(self.s.glass_opacity.clamp(20, 90) as u8) {
                     self.glass_applied = self.s.glass_opacity;
                 }
                 // Windows puede aceptar la política antes de que la ventana termine
