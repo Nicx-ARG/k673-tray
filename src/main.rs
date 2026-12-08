@@ -11,6 +11,8 @@ use eframe::egui::{self, Align, Button, Color32, Layout, Pos2, Rect, RichText, S
 use engine::{Engine, KeyInfo, PresetInfo};
 use session::{Cmd, Settings, Shared};
 use std::{net::TcpListener, path::PathBuf, sync::{mpsc, Arc, Mutex}, thread::JoinHandle, time::Duration};
+#[cfg(target_os = "windows")]
+use std::time::Instant;
 
 #[cfg(target_os = "windows")]
 use tray_icon::{menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem}, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -75,6 +77,10 @@ struct App {
     tray_attempted: bool,
     #[cfg(target_os = "windows")]
     glass_applied: u32,
+    #[cfg(target_os = "windows")]
+    glass_retry_until: Instant,
+    #[cfg(target_os = "windows")]
+    glass_next_attempt: Instant,
     #[cfg(target_os = "windows")]
     exit_requested: bool,
 }
@@ -269,6 +275,8 @@ impl App {
         let pending = session::has_pending_base(&dir);
         #[cfg(target_os = "windows")]
         let (tray_tx, tray_rx) = mpsc::channel();
+        #[cfg(target_os = "windows")]
+        let glass_start = Instant::now();
         Ok(App {
             sent:s.clone(), s, shared, tx, handle:Some(handle), presets, keys, dir,
             pending, last_status:String::new(), window_hidden:false, settings_open:false, scale_dragging:false,
@@ -281,6 +289,8 @@ impl App {
             #[cfg(target_os = "windows")] tray_rx,
             #[cfg(target_os = "windows")] tray_attempted:false,
             #[cfg(target_os = "windows")] glass_applied:u32::MAX,
+            #[cfg(target_os = "windows")] glass_retry_until:glass_start + Duration::from_millis(1600),
+            #[cfg(target_os = "windows")] glass_next_attempt:glass_start,
             #[cfg(target_os = "windows")] exit_requested:false,
         })
     }
@@ -647,9 +657,20 @@ impl eframe::App for App {
         }
         // Ctrl + rueda cambia el zoom global de egui, incluidos texto, controles y paneles.
         #[cfg(target_os = "windows")]
-        if self.glass_applied != self.s.glass_opacity {
-            if apply_acrylic_backdrop(self.s.glass_opacity.clamp(45, 90) as u8) {
-                self.glass_applied = self.s.glass_opacity;
+        {
+            let now = Instant::now();
+            let startup_retry = now < self.glass_retry_until;
+            let settings_changed = self.glass_applied != self.s.glass_opacity;
+            if (startup_retry || settings_changed) && now >= self.glass_next_attempt {
+                if apply_acrylic_backdrop(self.s.glass_opacity.clamp(45, 90) as u8) {
+                    self.glass_applied = self.s.glass_opacity;
+                }
+                // Windows puede aceptar la política antes de que la ventana termine
+                // de inicializar DWM. Reaplicarla brevemente evita arrancar sin blur.
+                self.glass_next_attempt = now + Duration::from_millis(120);
+            }
+            if startup_retry || settings_changed {
+                ctx.request_repaint_after(Duration::from_millis(120));
             }
         }
         let zoom_delta = ctx.input(|input| input.zoom_delta());
@@ -732,31 +753,27 @@ impl eframe::App for App {
             .width_range(160.0..=420.0)
             .frame(egui::Frame::new().fill(SIDEBAR).stroke(Stroke::new(1.0, BORDER)).inner_margin(egui::Margin::same(14)))
             .show_animated(ctx, self.s.sidebar_open, |ui| {
-                // El texto termina de desvanecerse antes de que el panel lo recorte.
-                // En apertura, vuelve a aparecer cuando ya hay espacio suficiente.
-                let opacity = ((fade - 0.65) / 0.35).clamp(0.0, 1.0);
-                let fade_color = |color: Color32| Color32::from_rgba_unmultiplied(
-                    color.r(), color.g(), color.b(),
-                    (color.a() as f32 * opacity).round() as u8
-                );
+                // La opacidad sigue el mismo progreso que el ancho animado del panel.
+                // Así el contenido empieza a desaparecer desde el primer instante del pliegue.
+                let opacity = fade.powf(1.35).clamp(0.0, 1.0);
                 ui.set_opacity(opacity);
                 // SidePanel auto-shrinks to its content unless the child UI
                 // explicitly takes the available width. Without this, dragging
                 // the resize edge can appear to work and then snap back.
                 ui.take_available_width();
-                ui.label(RichText::new("COLECCIÓN").size(10.0).strong().color(fade_color(ACCENT)));
+                ui.label(RichText::new("COLECCIÓN").size(10.0).strong());
                 ui.add_space(7.0);
-                ui.heading(RichText::new("Iluminación").size(19.0).color(fade_color(TEXT)));
-                ui.label(RichText::new(format!("{} efectos",self.presets.len())).size(11.0).color(fade_color(MUTED)));
+                ui.heading(RichText::new("Iluminación").size(19.0));
+                ui.label(RichText::new(format!("{} efectos",self.presets.len())).size(11.0));
                 ui.add_space(15.0);
                 egui::ScrollArea::vertical().show(ui,|ui|{
                     for (title,want_audio) in [("REACTIVOS AL AUDIO",true),("EFECTOS RGB",false)] {
-                        ui.label(RichText::new(title).size(10.0).strong().color(fade_color(ACCENT)));
+                        ui.label(RichText::new(title).size(10.0).strong());
                         ui.add_space(5.0);
                         for p in self.presets.iter().filter(|p|p.audio==want_audio) {
                             let label=p.name.replace(" (audio)","");
                             let selected=self.s.preset==p.id;
-                            if ui.selectable_label(selected,RichText::new(label).size(13.0).color(fade_color(TEXT))).clicked() {
+                            if ui.selectable_label(selected,RichText::new(label).size(13.0)).clicked() {
                                 self.s.select_preset(&p.id);
                             }
                         }
@@ -765,13 +782,19 @@ impl eframe::App for App {
                     ui.add_space(8.0);
                     ui.separator();
                     ui.add_space(8.0);
-                    ui.label(RichText::new("REDRAGON K673SP").size(10.0).strong().color(fade_color(MUTED)));
-                    ui.label(RichText::new("Conexión por cable USB").size(11.0).color(fade_color(MUTED)));
+                    ui.label(RichText::new("REDRAGON K673SP").size(10.0).strong());
+                    ui.label(RichText::new("Conexión por cable USB").size(11.0));
                 });
             });
 
-        if let Some(panel) = sidebar_response {
-            self.s.sidebar_width = panel.response.rect.width().clamp(160.0, 420.0).round() as u32;
+        if self.s.sidebar_open {
+            if let Some(panel) = sidebar_response {
+                let width = panel.response.rect.width();
+                // No guardar los anchos intermedios de la animación de apertura.
+                if (160.0..=420.0).contains(&width) {
+                    self.s.sidebar_width = width.round() as u32;
+                }
+            }
         }
 
         egui::CentralPanel::default()
