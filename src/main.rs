@@ -35,7 +35,7 @@ const SWATCHES: [(&str, [u8; 3]); 10] = [
 enum TrayAction { Open, Stop, Quit }
 
 enum UpdateMessage {
-    Checked(Result<Option<update::UpdateInfo>, String>),
+    Checked(Result<update::CheckResult, String>),
     Downloaded(Result<PathBuf, String>),
 }
 
@@ -94,6 +94,8 @@ fn configure_theme(ctx: &egui::Context) {
     style.spacing.item_spacing = Vec2::new(12.0, 11.0);
     style.spacing.button_padding = Vec2::new(11.0, 7.0);
     style.spacing.slider_width = 180.0;
+    style.interaction.resize_grab_radius_side = 12.0;
+    style.spacing.scroll.bar_inner_margin = 9.0;
     style.visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(5);
     style.visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(5);
     style.visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(5);
@@ -245,13 +247,18 @@ impl eframe::App for App {
         while let Ok(message) = self.update_rx.try_recv() {
             self.update_busy = false;
             match message {
-                UpdateMessage::Checked(Ok(Some(info))) => {
+                UpdateMessage::Checked(Ok(update::CheckResult::Available(info))) => {
                     self.update_status = format!("Nueva versión disponible: {}", info.version);
                     self.update_available = Some(info);
                     self.update_downloaded = None;
                 }
-                UpdateMessage::Checked(Ok(None)) => {
+                UpdateMessage::Checked(Ok(update::CheckResult::UpToDate)) => {
                     self.update_status = format!("Ya tenés la última versión ({})", env!("CARGO_PKG_VERSION"));
+                    self.update_available = None;
+                    self.update_downloaded = None;
+                }
+                UpdateMessage::Checked(Ok(update::CheckResult::NoRelease)) => {
+                    self.update_status = "Todavía no hay una versión publicada en GitHub Releases.".into();
                     self.update_available = None;
                     self.update_downloaded = None;
                 }
@@ -324,14 +331,13 @@ impl eframe::App for App {
                 });
             });
 
-        if self.s.sidebar_open {
-        egui::SidePanel::left("presets")
+        let sidebar_response = egui::SidePanel::left("presets")
             .resizable(true)
+            .show_separator_line(true)
             .default_width(self.s.sidebar_width as f32)
             .width_range(160.0..=420.0)
             .frame(egui::Frame::new().fill(SIDEBAR).inner_margin(egui::Margin::same(14)))
-            .show(ctx,|ui|{
-                self.s.sidebar_width = (ui.available_width() + 28.0).clamp(160.0, 420.0).round() as u32;
+            .show_animated(ctx, self.s.sidebar_open, |ui| {
                 ui.label(RichText::new("COLECCIÓN").size(10.0).strong().color(ACCENT));
                 ui.add_space(7.0);
                 ui.heading(RichText::new("Iluminación").size(19.0));
@@ -356,6 +362,9 @@ impl eframe::App for App {
                     ui.label(RichText::new("Conexión por cable USB").size(11.0).color(MUTED));
                 });
             });
+
+        if let Some(panel) = sidebar_response {
+            self.s.sidebar_width = panel.response.rect.width().clamp(160.0, 420.0).round() as u32;
         }
 
         egui::CentralPanel::default()
