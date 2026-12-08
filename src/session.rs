@@ -61,7 +61,7 @@ impl Default for Settings {
             minimize_to_tray: true, bright: 80, sens: 100, floor: 6,
             use_color: false, color: [255, 255, 255], ui_scale: 100,
             per_preset: false, preset_options: BTreeMap::new(),
-            sidebar_open: true, sidebar_width: 230, ignored_keys: Vec::new(), glass_opacity: 82,
+            sidebar_open: true, sidebar_width: 230, ignored_keys: Vec::new(), glass_opacity: 72,
         }
     }
 }
@@ -584,7 +584,7 @@ mod tests {
         assert_eq!(loaded.ui_scale, 100);
         assert!(loaded.sidebar_open);
         assert_eq!(loaded.sidebar_width, 230);
-        assert_eq!(loaded.glass_opacity, 82);
+        assert_eq!(loaded.glass_opacity, 72);
         assert!(!loaded.per_preset);
         assert!(loaded.preset_options.is_empty());
         assert!(loaded.ignored_keys.is_empty());
