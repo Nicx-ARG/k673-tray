@@ -30,8 +30,12 @@ La lista de efectos de audio está deliberadamente enfocada en visualizadores, n
 - **Espectro espejo**: distribuye las bandas de forma simétrica desde el centro.
 - **Pulso radial**: expande una forma circular desde el centro del teclado según la energía del audio, con variación moderada por frecuencia. La ganancia de respuesta está al 50%.
 - **Anillos de graves**: lanza ondas circulares desde el centro del teclado cuando detecta golpes en las frecuencias graves. Usa una paleta fija, sin destellos multicolor.
+- **Onda grave**: distribuye una onda vertical según la energía de los graves y los golpes detectados.
+- **Impacto**: expande un pulso de color cálido con cada golpe detectado.
 
-La selección actual tiene 20 presets: 15 efectos que no usan audio y cinco visualizadores de audio. Se retiraron los otros 17 presets de audio que no encajaban con esta selección.
+También se agregaron los efectos estáticos/ambientales **Luz perla**, **Hielo** y **Brasa**.
+
+La selección actual tiene 25 presets: 18 efectos que no usan audio y siete visualizadores de audio. Se retiraron los otros 17 presets de audio que no encajaban con esta selección.
 
 ## Si algo falla
 El registro está en `%APPDATA%\k673-tray\k673-tray.log` (también guarda ahí tus ajustes). Pasámelo.

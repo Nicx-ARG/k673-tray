@@ -117,9 +117,10 @@ mod tests {
         assert_eq!(ids, vec![
             "aurora", "fuego", "oceano", "arcoiris", "lluvia", "chispas", "pulso",
             "espectro", "escaner", "cometas", "rayo", "lava", "latido", "espejo",
-            "vu", "respira", "atardecer", "luciernagas", "radial", "anillos-graves",
+            "vu", "respira", "atardecer", "luciernagas", "perla", "hielo", "brasa",
+            "onda-grave", "impacto", "radial", "anillos-graves",
         ]);
-        assert_eq!(list.iter().filter(|p| p.audio).count(), 5);
+        assert_eq!(list.iter().filter(|p| p.audio).count(), 7);
         assert_eq!(e.keys().len(), 81);
         assert!(e.keys().iter().any(|k| k.label == "\\") && e.keys().iter().any(|k| k.label == "Q" && k.off == 24));
         let mut loud = vec![0u8; 2048];
@@ -151,6 +152,14 @@ mod tests {
             b = e.frame(0.1, 0.03, loud.clone(), &opts()).unwrap().iter().map(|&v| v as u32).sum();
         }
         assert!(b > a * 3, "{a} vs {b}");
+    }
+
+    #[test]
+    fn radial_preset_is_completely_dark_in_silence() {
+        let mut e = Engine::new().unwrap();
+        e.set_preset("radial", 48000).unwrap();
+        let silent = e.frame(0.0, 0.05, vec![0u8; 2048], &Opts { master: 1.0, floor: 0.0, ..opts() }).unwrap();
+        assert!(silent.iter().all(|&v| v == 0), "Pulso radial no debe iluminar teclas durante el silencio");
     }
 
     #[test]

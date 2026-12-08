@@ -57,6 +57,7 @@ struct App {
     update_available: Option<update::UpdateInfo>,
     update_downloaded: Option<PathBuf>,
     window_hidden: bool,
+    scale_dragging: bool,
     #[cfg(target_os = "windows")]
     tray_icon: Option<TrayIcon>,
     #[cfg(target_os = "windows")]
@@ -96,7 +97,7 @@ fn configure_theme(ctx: &egui::Context) {
     style.spacing.slider_width = 180.0;
     style.animation_time = 0.30;
     style.interaction.resize_grab_radius_side = 12.0;
-    style.spacing.scroll.bar_inner_margin = 9.0;
+    style.spacing.scroll.bar_inner_margin = 15.0;
     style.visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(5);
     style.visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(5);
     style.visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(5);
@@ -177,7 +178,7 @@ impl App {
         let (tray_tx, tray_rx) = mpsc::channel();
         Ok(App {
             sent:s.clone(), s, shared, tx, handle:Some(handle), presets, keys, dir,
-            pending, last_status:String::new(), window_hidden:false,
+            pending, last_status:String::new(), window_hidden:false, scale_dragging:false,
             update_tx, update_rx, update_busy:false, update_status:String::new(),
             update_available:None, update_downloaded:None,
             #[cfg(target_os = "windows")] tray_icon:None,
@@ -192,10 +193,12 @@ impl App {
         let w=ui.available_width().min(940.0);
         let (rect,_)=ui.allocate_exact_size(Vec2::new(w,w/2.615),Sense::hover());
         let painter=ui.painter_at(rect);
-        painter.rect_filled(rect,9.0,Color32::from_rgb(11,14,19));
+        painter.rect_filled(rect,4.0,Color32::from_rgb(11,14,19));
+        // Margen interior para que las teclas de las esquinas no queden mordidas por el marco.
+        let board=rect.shrink(7.0);
         for (i,k) in self.keys.iter().enumerate() {
-            let min=Pos2::new(rect.left()+k.x/100.0*rect.width(),rect.top()+k.y/100.0*rect.height());
-            let kr=Rect::from_min_size(min,Vec2::new(k.w/100.0*rect.width(),k.h/100.0*rect.height())).shrink(1.5);
+            let min=Pos2::new(board.left()+k.x/100.0*board.width(),board.top()+k.y/100.0*board.height());
+            let kr=Rect::from_min_size(min,Vec2::new(k.w/100.0*board.width(),k.h/100.0*board.height())).shrink(0.9);
             let c=colors.get(i).copied().unwrap_or([0,0,0]);
             painter.rect_filled(kr,3.0,Color32::from_rgb(c[0],c[1],c[2]));
             painter.rect_stroke(kr,3.0,Stroke::new(1.0,Color32::from_gray(46)),StrokeKind::Inside);
@@ -244,6 +247,13 @@ impl App {
 }
 
 impl eframe::App for App {
+    // eframe llama a logic() incluso cuando la ventana está oculta. update() no se ejecuta
+    // en ese estado, por lo que los eventos de la bandeja deben procesarse aquí.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        #[cfg(target_os = "windows")]
+        self.process_tray(ctx);
+    }
+
     fn update(&mut self,ctx:&egui::Context,_:&mut eframe::Frame) {
         while let Ok(message) = self.update_rx.try_recv() {
             self.update_busy = false;
@@ -281,12 +291,10 @@ impl eframe::App for App {
             self.s.ui_scale = ((current * zoom_delta).clamp(0.75, 1.50) * 100.0).round() as u32;
         }
         let target_zoom = self.s.ui_scale.clamp(75, 150) as f32 / 100.0;
-        if (ctx.zoom_factor() - target_zoom).abs() > 0.005 {
+        if !self.scale_dragging && (ctx.zoom_factor() - target_zoom).abs() > 0.005 {
             ctx.set_zoom_factor(target_zoom);
         }
 
-        #[cfg(target_os = "windows")]
-        self.process_tray(ctx);
         if !self.window_hidden {let _=self.tx.send(Cmd::Ping);}
 
         let (colors,status,running)={
@@ -349,7 +357,7 @@ impl eframe::App for App {
                 ui.label(RichText::new(format!("{} efectos",self.presets.len())).size(11.0).color(MUTED));
                 ui.add_space(15.0);
                 egui::ScrollArea::vertical().show(ui,|ui|{
-                    for (title,want_audio) in [("EFECTOS RGB",false),("REACTIVOS AL AUDIO",true)] {
+                    for (title,want_audio) in [("REACTIVOS AL AUDIO",true),("EFECTOS RGB",false)] {
                         ui.label(RichText::new(title).size(10.0).strong().color(ACCENT));
                         ui.add_space(5.0);
                         for p in self.presets.iter().filter(|p|p.audio==want_audio) {
@@ -361,8 +369,9 @@ impl eframe::App for App {
                         }
                         ui.add_space(13.0);
                     }
-                });
-                ui.with_layout(Layout::bottom_up(Align::Min),|ui|{
+                    ui.add_space(8.0);
+                    ui.separator();
+                    ui.add_space(8.0);
                     ui.label(RichText::new("REDRAGON K673SP").size(10.0).strong().color(MUTED));
                     ui.label(RichText::new("Conexión por cable USB").size(11.0).color(MUTED));
                 });
@@ -458,7 +467,8 @@ impl eframe::App for App {
                     card(ui,|ui|{
                         ui.label(RichText::new("Escala de interfaz").size(15.0).strong());
                         ui.horizontal(|ui|{
-                            ui.add(Slider::new(&mut self.s.ui_scale, 75..=150).suffix(" %").trailing_fill(true));
+                            let scale_response = ui.add(Slider::new(&mut self.s.ui_scale, 75..=150).suffix(" %").trailing_fill(true));
+                            self.scale_dragging = scale_response.dragged();
                             if ui.button("100 %").on_hover_text("Restablecer el tamaño").clicked() {
                                 self.s.ui_scale = 100;
                             }
@@ -540,7 +550,7 @@ impl eframe::App for App {
         self.s.sidebar_width = self.s.sidebar_width.clamp(160, 420);
         self.s.sync_active_preset();
         let target_zoom = self.s.ui_scale as f32 / 100.0;
-        if (ctx.zoom_factor() - target_zoom).abs() > 0.005 {
+        if !self.scale_dragging && (ctx.zoom_factor() - target_zoom).abs() > 0.005 {
             ctx.set_zoom_factor(target_zoom);
         }
         if self.s!=self.sent {

@@ -69,6 +69,37 @@ const LIVE = (() => {
       px: (s, p, t) => hsv(0.88 + 0.17 * p.row + 0.03 * Math.sin(t * 0.2 + p.col * 2), 0.85, 0.45 + 0.3 * sin01(t * 0.3 + p.col * 2) + 0.25 * p.row) },
     { id: "luciernagas", name: "Luciérnagas", audio: false,
       px: (s, p, t) => hsv(0.16 + 0.03 * sin01(p.i), 0.8, 0.02 + 0.9 * Math.pow(sin01(t * (0.3 + 0.4 * ((p.i * 7) % 5) / 5) + p.i * 2.399), 14)) },
+    { id: "perla", name: "Luz perla", audio: false,
+      px: () => [232, 221, 199] },
+    { id: "hielo", name: "Hielo", audio: false,
+      px: (s, p, t) => hsv(0.53 + 0.08 * Math.sin(p.col * 3.2 - t * 0.28) + 0.025 * p.row, 0.62, 0.38 + 0.42 * sin01(p.col * 5.5 - t * 0.55 + p.row)) },
+    { id: "brasa", name: "Brasa", audio: false,
+      px: (s, p, t) => { const v = 0.18 + 0.58 * Math.pow(sin01(t * 0.55 + p.col * 2.4 + p.row * 0.7), 2); return hsv(0.035 + 0.045 * p.row, 0.92, v); } },
+    { id: "onda-grave", name: "Onda grave (audio)", audio: true,
+      init: () => ({ bass: 0, pulse: 0 }),
+      prep: (s, t, dt, a) => {
+        const step = Math.min(Math.max(dt, 0), 0.1);
+        s.bass += (a.bassS - s.bass) * (1 - Math.exp(-step * (a.bassS > s.bass ? 12 : 3.2)));
+        s.pulse = a.beat ? 1 : s.pulse * Math.exp(-step * 2.8);
+      },
+      px: (s, p) => {
+        const wave = Math.exp(-Math.pow((p.row - (0.15 + s.bass * 0.72)) / 0.19, 2));
+        const value = clamp(s.bass * 0.82 + s.pulse * wave * 0.58);
+        return hsv(0.53 - p.row * 0.11, 0.88, value);
+      } },
+    { id: "impacto", name: "Impacto (audio)", audio: true,
+      init: () => ({ pulse: 0, bass: 0 }),
+      prep: (s, t, dt, a) => {
+        const step = Math.min(Math.max(dt, 0), 0.1);
+        if (a.beat) s.pulse = 1;
+        else s.pulse *= Math.exp(-step * 3.4);
+        s.bass += (a.bassS - s.bass) * (1 - Math.exp(-step * 5));
+      },
+      px: (s, p) => {
+        const d = Math.hypot((p.x - 50) / 56.8, (p.y - H / 2) / 56.8);
+        const wave = Math.exp(-Math.pow((d - (0.08 + (1 - s.pulse) * 0.78)) / 0.075, 2));
+        return hsv(0.02 + 0.08 * p.row, 0.92, clamp(s.pulse * wave + s.bass * 0.12 * (1 - d)));
+      } },
     {
       id: "radial", name: "Pulso radial (audio)", audio: true,
       init: () => ({ level: 0, radius: 0, pulse: 0, previous: 0, bands: new Float32Array(18) }),
@@ -88,6 +119,8 @@ const LIVE = (() => {
         }
       },
       px: (s, p) => {
+        // Evita que el radio base deje las teclas centrales encendidas cuando no hay señal.
+        if (s.level < 0.006 && s.pulse < 0.006) return [0, 0, 0];
         const dx = (p.x - 50) / 56.8;
         const dy = (p.y - H / 2) / 56.8;
         const d = Math.hypot(dx, dy);

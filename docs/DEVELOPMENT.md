@@ -54,6 +54,7 @@ Los presets siguen en JavaScript para compartir motor con otras interfaces. Engi
 - bass_sens va del 50% al 300%, con 140% por defecto. Se aplica solo a graves, no a la sensibilidad general.
 - Anillos de graves depende de a.beat y a.bassS. No agregar más efectos de graves hasta que el usuario valide la detección con música real.
 - Pulso radial es el preset favorito actual. RADIAL_INTENSITY = 0.5 es ganancia de respuesta del audio, no un límite de brillo. No cambiarla sin comparar visualmente.
+- Pulso radial debe producir un cuadro completamente negro durante el silencio sostenido. Su estado no debe conservar un radio mínimo que ilumine las teclas centrales.
 
 ### Tests y límites
 
@@ -114,7 +115,8 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 6. Activar los ajustes independientes, configurar dos presets con velocidades o colores distintos, alternar entre ellos y confirmar que cada uno recupera sus valores. Desactivar la opción y verificar que vuelven a compartir los ajustes.
 7. Comparar RAM y CPU en reposo, con vista previa y en modo en vivo. La referencia anterior del usuario era aproximadamente 38 MB.
 8. Probar el panel lateral: arrastrar el borde varias veces, confirmar el rango de 160 a 420 px, ocultar/mostrar con el botón superior, comprobar la animación y reiniciar para verificar que el ancho se conserva. Comprobar que la barra de desplazamiento no invade visualmente los nombres.
-9. Probar el actualizador en dos escenarios distintos: sin releases (debe mostrar el estado informativo de que todavía no hay versión publicada, sin PowerShell visible) y con una release nueva que incluya `k673-live.exe` (comprobar descarga, aplicación, reemplazo y reinicio). La CI solo verifica compilación y tests, no el flujo real de actualización en una PC Windows.
+9. Probar los 25 presets, confirmar que los estáticos no requieren captura de audio y que los siete visualizadores reaccionan de forma diferenciada a graves, medios y agudos. Confirmar que Pulso radial queda completamente apagado durante el silencio sostenido.
+10. Probar el actualizador en dos escenarios distintos: sin releases (debe mostrar el estado informativo de que todavía no hay versión publicada, sin PowerShell visible) y con una release nueva que incluya `k673-live.exe` (comprobar descarga, aplicación, reemplazo y reinicio). La CI solo verifica compilación y tests, no el flujo real de actualización en una PC Windows.
 
 ## Reglas para cambios futuros
 
@@ -140,7 +142,8 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 - Los artefactos de Actions siguen siendo builds de prueba y no forman parte del canal de actualizaciones.
 - La primera instalación de un binario con el actualizador integrado sigue siendo manual, las versiones anteriores no pueden autoactualizarse porque no contienen este código.
 - La app solo ofrece una actualización cuando la versión de GitHub Releases es numéricamente superior a `CARGO_PKG_VERSION`. Por lo tanto, una instalación `0.1.1` que consulte la release `v0.1.1` debe informar que ya está actualizada. Para probar el mecanismo de actualización desde `0.1.1`, publicar una siguiente versión como `v0.1.2` después de incrementar `Cargo.toml` y `Cargo.lock`.
-- La biblioteca lateral usa `SidePanel::show_animated` para desplegarse/plegarse con transición. El borde es redimensionable y la zona interactiva se amplía con `style.interaction.resize_grab_radius_side`.
+- La biblioteca lateral usa `SidePanel::show_animated` para desplegarse/plegarse con transición.
+- Los eventos de la bandeja deben procesarse desde `eframe::App::logic`, no solo desde `update`: eframe no ejecuta `update` cuando la ventana está oculta. `logic` sí recibe las solicitudes de repintado generadas por los callbacks de `tray-icon`. El borde es redimensionable y la zona interactiva se amplía con `style.interaction.resize_grab_radius_side`.
 - **Importante para que el ancho no vuelva a autoajustarse:** llamar `ui.take_available_width()` al principio del closure del `SidePanel`. Egui autoencoge los paneles al tamaño del contenido; `take_available_width()` fuerza al UI hijo a ocupar el ancho disponible y permite que el cambio de tamaño persista al soltar el borde.
 - El ancho real del rectángulo de panel se guarda en `Settings.sidebar_width` después de cada frame. No calcularlo con `ui.available_width()`, porque ese valor excluye márgenes internos.
 - `style.animation_time = 0.30` alarga un poco las transiciones. Egui solicita repintados mientras la animación está activa, por lo que una duración mayor aporta más cuadros intermedios en equipos donde el repintado no alcanza una frecuencia alta.
