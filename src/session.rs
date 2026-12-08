@@ -53,6 +53,8 @@ pub struct Settings {
     pub sidebar_width: u32,
     pub ignored_keys: Vec<String>,
     pub glass_opacity: u32,
+    pub glass_enabled: bool,
+    pub theme: String,
     pub preview_height: u32,
 }
 impl Default for Settings {
@@ -62,7 +64,7 @@ impl Default for Settings {
             minimize_to_tray: true, bright: 80, sens: 100, floor: 6,
             use_color: false, color: [255, 255, 255], ui_scale: 100,
             per_preset: false, preset_options: BTreeMap::new(),
-            sidebar_open: true, sidebar_width: 230, ignored_keys: Vec::new(), glass_opacity: 72, preview_height: 210,
+            sidebar_open: true, sidebar_width: 230, ignored_keys: Vec::new(), glass_opacity: 72, glass_enabled: true, theme: "grafito".into(), preview_height: 210,
         }
     }
 }
