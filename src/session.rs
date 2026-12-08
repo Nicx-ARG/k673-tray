@@ -356,6 +356,12 @@ impl Worker {
         if self.needs_audio() && self.audio.is_none() && Instant::now() >= self.audio_retry {
             self.start_audio();
         }
+        let recover_audio = self.audio.as_mut().map(|a| a.should_restart()).unwrap_or(false);
+        if recover_audio {
+            self.say("La captura de audio se quedó sin datos, reiniciando el stream...".into());
+            self.audio = None;
+            self.start_audio();
+        }
         let now = Instant::now();
         let dt = now.duration_since(self.last).as_secs_f32().min(0.25);
         self.last = now;
