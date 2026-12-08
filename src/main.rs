@@ -228,7 +228,11 @@ fn configure_theme(ctx: &egui::Context) {
     style.spacing.slider_width = 190.0;
     style.animation_time = 0.28;
     style.interaction.resize_grab_radius_side = 12.0;
-    style.spacing.scroll.bar_inner_margin = 18.0;
+    // Scrollbars sólidos reservan su propio espacio y nunca se dibujan encima
+    // de los elementos de la biblioteca.
+    style.spacing.scroll.floating = false;
+    style.spacing.scroll.bar_width = 8.0;
+    style.spacing.scroll.bar_inner_margin = 8.0;
     style.visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(4);
     style.visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(4);
     style.visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(4);
@@ -335,7 +339,7 @@ impl App {
 
     fn preview(&self, ui: &mut egui::Ui, colors: &[[u8;3]], requested_height: f32) {
         let width = ui.available_width().min(1240.0);
-        let height = requested_height.clamp(140.0, 290.0);
+        let height = requested_height.clamp(130.0, 520.0);
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
         let painter = ui.painter_at(rect);
 
@@ -403,13 +407,34 @@ impl App {
             } else {
                 Color32::from_gray(165)
             };
-            painter.text(
-                key_rect.center(),
-                egui::Align2::CENTER_CENTER,
-                &key.label,
-                egui::FontId::proportional((key_rect.width() * 0.37).clamp(7.5, 14.0)),
-                ink,
-            );
+            // El tamaño depende de la altura de la fila, no del ancho de cada tecla.
+            // Así todas las leyendas mantienen una escala uniforme.
+            let display_label = match key.label.as_str() {
+                "Backspace" => "Back",
+                "CapsLock" => "Caps",
+                "Insert" => "Ins",
+                "Delete" => "Del",
+                "LShift" | "RShift" => "Shift",
+                "LCtrl" | "RCtrl" => "Ctrl",
+                "LWin" => "Win",
+                "LAlt" | "RAlt" => "Alt",
+                "Left" => "←",
+                "Right" => "→",
+                "Up" => "↑",
+                "Down" => "↓",
+                "Space" => "",
+                other => other,
+            };
+            if !display_label.is_empty() {
+                let label_size = (key_rect.height() * 1.12).clamp(7.0, 11.0);
+                painter.text(
+                    key_rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    display_label,
+                    egui::FontId::proportional(label_size),
+                    ink,
+                );
+            }
         }
     }
 
@@ -850,6 +875,9 @@ impl eframe::App for App {
                     });
                 } else {
                     let workspace_height = ui.available_height();
+                    // Reservar espacio para el encabezado y una parte útil de los controles.
+                    // El máximo crece con la ventana en lugar de estar limitado a 290 px.
+                    let max_preview_height = (workspace_height - 190.0).clamp(180.0, 520.0) as u32;
                     ui.horizontal(|ui| {
                         // Biblioteca independiente: cambiar de efecto no mueve el escenario.
                         ui.allocate_ui_with_layout(
@@ -868,7 +896,10 @@ impl eframe::App for App {
                                 );
                                 let query = self.preset_filter.trim().to_lowercase();
                                 library.add_space(10.0);
-                                egui::ScrollArea::vertical().id_salt("preset_library").auto_shrink([false, false]).show(library, |library| {
+                                egui::ScrollArea::vertical()
+                                    .id_salt("preset_library")
+                                    .auto_shrink([false, false])
+                                    .show(library, |library| {
                                     for (title, want_audio) in [("AUDIO", true), ("RGB", false)] {
                                         let matching: Vec<_> = self.presets.iter()
                                             .filter(|p| p.audio == want_audio && p.name.to_lowercase().contains(&query))
@@ -945,7 +976,10 @@ impl eframe::App for App {
                                     ui.label(RichText::new("Vista del teclado en tiempo real").size(10.0).color(MUTED));
                                 });
                                 stage.add_space(8.0);
-                                let preview_height = self.preview_height_drag.unwrap_or(self.s.preview_height);
+                                let preview_height = self
+                                    .preview_height_drag
+                                    .unwrap_or(self.s.preview_height)
+                                    .clamp(130, max_preview_height);
                                 self.preview(stage, &colors, preview_height as f32);
 
                                 // Separador arrastrable: subirlo da más espacio a los controles,
@@ -961,9 +995,17 @@ impl eframe::App for App {
                                 }
                                 if splitter_response.dragged() {
                                     let origin = self.preview_drag_origin.unwrap_or(self.s.preview_height);
+                                    // drag_delta() solo informa el movimiento del frame actual.
+                                    // total_drag_delta() conserva el desplazamiento completo desde
+                                    // el inicio, que es lo necesario para calcular un tamaño absoluto.
+                                    let total_y = splitter_response
+                                        .total_drag_delta()
+                                        .map(|delta| delta.y)
+                                        .unwrap_or(0.0);
                                     self.preview_height_drag = Some(
-                                        ((origin as f32 + splitter_response.drag_delta().y).round() as u32)
-                                            .clamp(140, 290),
+                                        (origin as f32 + total_y)
+                                            .round()
+                                            .clamp(130.0, max_preview_height as f32) as u32,
                                     );
                                 }
                                 if splitter_response.drag_stopped() {
@@ -975,7 +1017,7 @@ impl eframe::App for App {
                                 if splitter_response.double_clicked() {
                                     self.preview_height_drag = None;
                                     self.preview_drag_origin = None;
-                                    self.s.preview_height = 200;
+                                    self.s.preview_height = 210.min(max_preview_height).max(130);
                                 }
                                 let active = splitter_response.hovered() || splitter_response.dragged();
                                 if active {
@@ -1007,7 +1049,7 @@ impl eframe::App for App {
 
         self.s.ui_scale = self.s.ui_scale.clamp(75, 150);
         self.s.sidebar_width = self.s.sidebar_width.clamp(160, 420);
-        self.s.preview_height = self.s.preview_height.clamp(140, 290);
+        self.s.preview_height = self.s.preview_height.clamp(130, 520);
 
         self.s.sidebar_width = self.s.sidebar_width.clamp(160, 420);
         self.s.sync_active_preset();
