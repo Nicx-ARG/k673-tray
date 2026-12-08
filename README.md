@@ -33,11 +33,11 @@ La lista de efectos de audio está deliberadamente enfocada en visualizadores, n
 - **Anillos de graves**: lanza ondas circulares desde el centro del teclado cuando detecta golpes en las frecuencias graves. Usa una paleta fija, sin destellos multicolor.
 - **Impacto**: expande un pulso de color cálido con cada golpe detectado.
 
-También están **Nácar**, **Hielo**, **Brasa**, **Raindrop** (gotas suaves que descienden) y **Retro Snake** (una serpiente de tres teclas con degradado de brillo).
+También están **Nácar**, **Hielo**, **Brasa** y **Retro Snake**, que recorre el teclado en un circuito continuo con una cola de brillo degradado.
 
 En **Teclas ignoradas** podés seleccionar teclas individuales en una representación ordenada por filas del teclado físico. El mapa muestra **Ñ** en la distribución española. para que reciban negro durante el modo en vivo y en la vista previa. Esto no desactiva eléctricamente sus LED, envía RGB negro en cada cuadro.
 
-La selección actual tiene 25 presets: 20 efectos que no usan audio y seis visualizadores de audio. Se retiraron los otros 17 presets de audio que no encajaban con esta selección.
+La selección actual tiene 25 presets: 19 efectos que no usan audio y seis visualizadores de audio. Se retiraron los otros 17 presets de audio que no encajaban con esta selección.
 
 ## Si algo falla
 El registro está en `%APPDATA%\k673-tray\k673-tray.log` (también guarda ahí tus ajustes). Pasámelo.
