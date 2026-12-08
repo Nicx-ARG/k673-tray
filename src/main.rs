@@ -57,7 +57,160 @@ struct App {
     update_available: Option<update::UpdateInfo>,
     update_downloaded: Option<PathBuf>,
     window_hidden: bool,
+    settings_open: bool,
     scale_dragging: bool,
+
+    fn app_settings_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, running: bool) {
+        ui.label(RichText::new("CONFIGURACIÓN").size(10.0).strong().color(ACCENT));
+        ui.heading("Preferencias de la aplicación");
+        ui.label(RichText::new("Ajustes generales, apariencia y comportamiento.").size(12.0).color(MUTED));
+                ui.add_space(12.0);
+                card(ui,|ui|{
+                    ui.label(RichText::new("Escala de interfaz").size(15.0).strong());
+                    ui.horizontal(|ui|{
+                        let scale_response = ui.add(Slider::new(&mut self.s.ui_scale, 75..=150).suffix(" %").trailing_fill(true));
+                        self.scale_dragging = scale_response.dragged();
+                        if ui.button("100 %").on_hover_text("Restablecer el tamaño").clicked() {
+                            self.s.ui_scale = 100;
+                        }
+                    });
+                    ui.label(RichText::new("También podés mantener Ctrl y mover la rueda del mouse.").size(11.0).color(MUTED));
+                });
+                ui.add_space(12.0);
+                card(ui,|ui|{
+                    ui.label(RichText::new("Fondo de vidrio").size(15.0).strong());
+                    ui.add(Slider::new(&mut self.s.glass_opacity, 45..=90).suffix(" %").trailing_fill(true));
+                    ui.label(RichText::new("Ajusta la intensidad del tinte translúcido. El desenfoque lo aplica Windows.").size(11.0).color(MUTED));
+                });
+                ui.add_space(12.0);
+                card(ui,|ui|{
+                    ui.label(RichText::new("Actualizaciones").size(15.0).strong());
+                    ui.horizontal(|ui|{
+                        ui.label(RichText::new(format!("Versión instalada: {}", env!("CARGO_PKG_VERSION"))).size(11.0).color(MUTED));
+                        if ui.add_enabled(!self.update_busy, Button::new(if self.update_busy {"Buscando..."} else {"Buscar actualizaciones"})).clicked() {
+                            self.update_busy = true;
+                            self.update_status = "Consultando GitHub Releases...".into();
+                            let tx = self.update_tx.clone();
+                            std::thread::spawn(move || {
+                                let result = update::check_latest();
+                                let _ = tx.send(UpdateMessage::Checked(result));
+                            });
+                        }
+                    });
+                    if let Some(info) = self.update_available.clone() {
+                        ui.label(RichText::new(format!("Versión {} disponible", info.version)).color(ACCENT));
+                        if ui.add_enabled(!self.update_busy, Button::new("Descargar actualización")).clicked() {
+                            self.update_busy = true;
+                            self.update_status = "Descargando actualización...".into();
+                            let tx = self.update_tx.clone();
+                            std::thread::spawn(move || {
+                                let result = update::download(&info);
+                                let _ = tx.send(UpdateMessage::Downloaded(result));
+                            });
+                        }
+                    }
+                    if let Some(path) = self.update_downloaded.clone() {
+                        if ui.button("Aplicar y reiniciar").clicked() {
+                            match update::launch_installer(path) {
+                                Ok(()) => {
+                                    #[cfg(target_os = "windows")]
+                                    { self.exit_requested = true; }
+                                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                                },
+                                Err(error) => self.update_status = format!("No se pudo iniciar el instalador: {error}"),
+                            }
+                        }
+                    }
+                    if !self.update_status.is_empty() {
+                        ui.label(RichText::new(&self.update_status).size(11.0).color(MUTED));
+                    }
+                });
+                ui.add_space(12.0);
+                card(ui,|ui|{
+                    ui.label(RichText::new("Comportamiento de la ventana").size(15.0).strong());
+                    #[cfg(target_os = "windows")]
+                    let tray_available=self.tray_icon.is_some();
+                    #[cfg(not(target_os = "windows"))]
+                    let tray_available=false;
+                    ui.add_enabled(tray_available,egui::Checkbox::new(&mut self.s.minimize_to_tray,
+                        "Al cerrar, mantener la aplicación en el área de notificación"));
+                    let description=if tray_available {
+                        "Clic izquierdo en el icono para abrir. Clic derecho para el menú."
+                    } else {
+                        "La integración con el área de notificación no está disponible en esta compilación."
+                    };
+                    ui.label(RichText::new(description).size(11.0).color(MUTED));
+                });
+                ui.add_space(12.0);
+                let keyboard_keys = self.keys.clone();
+                card(ui,|ui|{
+                    let ignored_count = self.s.ignored_keys.len();
+                    ui.horizontal(|ui|{
+                        ui.vertical(|ui|{
+                            ui.label(RichText::new("Teclas ignoradas").size(15.0).strong());
+                            ui.label(RichText::new(format!("{ignored_count} de {}",keyboard_keys.len())).size(11.0).color(MUTED));
+                        });
+                        ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
+                            if ui.small_button("Limpiar").clicked(){self.s.ignored_keys.clear();}
+                            if ui.small_button("Todas").clicked(){self.s.ignored_keys=keyboard_keys.iter().map(|k|k.label.clone()).collect();}
+                        });
+                    });
+                    egui::CollapsingHeader::new("Distribución del teclado")
+                        .default_open(false)
+                        .show(ui,|ui|{
+                        ui.label(RichText::new("Seleccioná las teclas que querés mantener apagadas. El diseño sigue la distribución física del teclado.").size(11.0).color(MUTED));
+                        ui.add_space(8.0);
+                        let rows = [
+                            (0.0, "F1–F12"),
+                            (19.027, "Números"),
+                            (35.398, "QWERTY"),
+                            (52.212, "ASDF"),
+                            (68.584, "ZXCV"),
+                            (84.956, "Modificadoras y FN"),
+                        ];
+                        for (row_y, caption) in rows {
+                            ui.label(RichText::new(caption).size(10.0).strong().color(ACCENT));
+                            ui.add_space(3.0);
+                            let mut row_keys: Vec<_> = keyboard_keys.iter()
+                                .filter(|key| (key.y-row_y).abs() < 2.0)
+                                .collect();
+                            row_keys.sort_by(|a,b|a.x.partial_cmp(&b.x).unwrap_or(std::cmp::Ordering::Equal));
+                            ui.horizontal_wrapped(|ui|{
+                                for key in row_keys {
+                                    let ignored=self.s.ignored_keys.iter().any(|label|label==&key.label);
+                                    let width=match key.label.as_str(){
+                                        "Backspace"|"CapsLock"|"Enter"|"LShift"|"RShift"|"Space" => 58.0,
+                                        "FN"|"LCtrl"|"RCtrl"|"LWin"|"LAlt"|"RAlt" => 39.0,
+                                        "Delete"|"Insert"|"PgUp"|"PgDn" => 43.0,
+                                        _ => 31.0,
+                                    };
+                                    let fill=if ignored {Color32::from_rgb(112,67,56)} else {Color32::from_rgb(48,50,50)};
+                                    let response=ui.add_sized([width,27.0],egui::Button::new(
+                                        RichText::new(&key.label).size(10.0).strong()
+                                    ).fill(fill).stroke(Stroke::new(1.0,if ignored {ACCENT} else {BORDER})));
+                                    if response.clicked(){
+                                        if ignored {self.s.ignored_keys.retain(|label|label!=&key.label);}
+                                        else if !self.s.ignored_keys.iter().any(|label|label==&key.label){self.s.ignored_keys.push(key.label.clone());}
+                                    }
+                                }
+                            });
+                            ui.add_space(5.0);
+                        }
+    
+                        });
+                    ui.label(RichText::new("Marrón: ignorada. Gris: activa.").size(10.0).color(MUTED));
+                });
+                if self.pending&&!running {
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui|{
+                        ui.colored_label(Color32::from_rgb(238,184,99),"Quedó un modo en vivo sin cerrar.");
+                        if ui.button("Restaurar configuración anterior").clicked(){let _=self.tx.send(Cmd::Recover);}
+                    });
+                }
+                ui.add_space(10.0);
+        ui.label(RichText::new("Usá el teclado por USB y cerrá la web de Redragon antes de iniciar. El audio se toma de la salida predeterminada de Windows.").small().color(MUTED));
+    }
+
     #[cfg(target_os = "windows")]
     tray_icon: Option<TrayIcon>,
     #[cfg(target_os = "windows")]
@@ -268,7 +421,7 @@ impl App {
         let (tray_tx, tray_rx) = mpsc::channel();
         Ok(App {
             sent:s.clone(), s, shared, tx, handle:Some(handle), presets, keys, dir,
-            pending, last_status:String::new(), window_hidden:false, scale_dragging:false,
+            pending, last_status:String::new(), window_hidden:false, settings_open:false, scale_dragging:false,
             update_tx, update_rx, update_busy:false, update_status:String::new(),
             update_available:None, update_downloaded:None,
             #[cfg(target_os = "windows")] tray_icon:None,
@@ -389,151 +542,7 @@ impl App {
                         });
                     }
                 });
-                ui.add_space(12.0);
-                card(ui,|ui|{
-                    ui.label(RichText::new("Escala de interfaz").size(15.0).strong());
-                    ui.horizontal(|ui|{
-                        let scale_response = ui.add(Slider::new(&mut self.s.ui_scale, 75..=150).suffix(" %").trailing_fill(true));
-                        self.scale_dragging = scale_response.dragged();
-                        if ui.button("100 %").on_hover_text("Restablecer el tamaño").clicked() {
-                            self.s.ui_scale = 100;
-                        }
-                    });
-                    ui.label(RichText::new("También podés mantener Ctrl y mover la rueda del mouse.").size(11.0).color(MUTED));
-                });
-                ui.add_space(12.0);
-                card(ui,|ui|{
-                    ui.label(RichText::new("Fondo de vidrio").size(15.0).strong());
-                    ui.add(Slider::new(&mut self.s.glass_opacity, 45..=90).suffix(" %").trailing_fill(true));
-                    ui.label(RichText::new("Ajusta la intensidad del tinte translúcido. El desenfoque lo aplica Windows.").size(11.0).color(MUTED));
-                });
-                ui.add_space(12.0);
-                card(ui,|ui|{
-                    ui.label(RichText::new("Actualizaciones").size(15.0).strong());
-                    ui.horizontal(|ui|{
-                        ui.label(RichText::new(format!("Versión instalada: {}", env!("CARGO_PKG_VERSION"))).size(11.0).color(MUTED));
-                        if ui.add_enabled(!self.update_busy, Button::new(if self.update_busy {"Buscando..."} else {"Buscar actualizaciones"})).clicked() {
-                            self.update_busy = true;
-                            self.update_status = "Consultando GitHub Releases...".into();
-                            let tx = self.update_tx.clone();
-                            std::thread::spawn(move || {
-                                let result = update::check_latest();
-                                let _ = tx.send(UpdateMessage::Checked(result));
-                            });
-                        }
-                    });
-                    if let Some(info) = self.update_available.clone() {
-                        ui.label(RichText::new(format!("Versión {} disponible", info.version)).color(ACCENT));
-                        if ui.add_enabled(!self.update_busy, Button::new("Descargar actualización")).clicked() {
-                            self.update_busy = true;
-                            self.update_status = "Descargando actualización...".into();
-                            let tx = self.update_tx.clone();
-                            std::thread::spawn(move || {
-                                let result = update::download(&info);
-                                let _ = tx.send(UpdateMessage::Downloaded(result));
-                            });
-                        }
-                    }
-                    if let Some(path) = self.update_downloaded.clone() {
-                        if ui.button("Aplicar y reiniciar").clicked() {
-                            match update::launch_installer(path) {
-                                Ok(()) => {
-                                    #[cfg(target_os = "windows")]
-                                    { self.exit_requested = true; }
-                                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                                },
-                                Err(error) => self.update_status = format!("No se pudo iniciar el instalador: {error}"),
-                            }
-                        }
-                    }
-                    if !self.update_status.is_empty() {
-                        ui.label(RichText::new(&self.update_status).size(11.0).color(MUTED));
-                    }
-                });
-                ui.add_space(12.0);
-                card(ui,|ui|{
-                    ui.label(RichText::new("Comportamiento de la ventana").size(15.0).strong());
-                    #[cfg(target_os = "windows")]
-                    let tray_available=self.tray_icon.is_some();
-                    #[cfg(not(target_os = "windows"))]
-                    let tray_available=false;
-                    ui.add_enabled(tray_available,egui::Checkbox::new(&mut self.s.minimize_to_tray,
-                        "Al cerrar, mantener la aplicación en el área de notificación"));
-                    let description=if tray_available {
-                        "Clic izquierdo en el icono para abrir. Clic derecho para el menú."
-                    } else {
-                        "La integración con el área de notificación no está disponible en esta compilación."
-                    };
-                    ui.label(RichText::new(description).size(11.0).color(MUTED));
-                });
-                ui.add_space(12.0);
-                let keyboard_keys = self.keys.clone();
-                card(ui,|ui|{
-                    let ignored_count = self.s.ignored_keys.len();
-                    ui.horizontal(|ui|{
-                        ui.vertical(|ui|{
-                            ui.label(RichText::new("Teclas ignoradas").size(15.0).strong());
-                            ui.label(RichText::new(format!("{ignored_count} de {}",keyboard_keys.len())).size(11.0).color(MUTED));
-                        });
-                        ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
-                            if ui.small_button("Limpiar").clicked(){self.s.ignored_keys.clear();}
-                            if ui.small_button("Todas").clicked(){self.s.ignored_keys=keyboard_keys.iter().map(|k|k.label.clone()).collect();}
-                        });
-                    });
-                    egui::CollapsingHeader::new("Distribución del teclado")
-                        .default_open(false)
-                        .show(ui,|ui|{
-                        ui.label(RichText::new("Seleccioná las teclas que querés mantener apagadas. El diseño sigue la distribución física del teclado.").size(11.0).color(MUTED));
-                        ui.add_space(8.0);
-                        let rows = [
-                            (0.0, "F1–F12"),
-                            (19.027, "Números"),
-                            (35.398, "QWERTY"),
-                            (52.212, "ASDF"),
-                            (68.584, "ZXCV"),
-                            (84.956, "Modificadoras y FN"),
-                        ];
-                        for (row_y, caption) in rows {
-                            ui.label(RichText::new(caption).size(10.0).strong().color(ACCENT));
-                            ui.add_space(3.0);
-                            let mut row_keys: Vec<_> = keyboard_keys.iter()
-                                .filter(|key| (key.y-row_y).abs() < 2.0)
-                                .collect();
-                            row_keys.sort_by(|a,b|a.x.partial_cmp(&b.x).unwrap_or(std::cmp::Ordering::Equal));
-                            ui.horizontal_wrapped(|ui|{
-                                for key in row_keys {
-                                    let ignored=self.s.ignored_keys.iter().any(|label|label==&key.label);
-                                    let width=match key.label.as_str(){
-                                        "Backspace"|"CapsLock"|"Enter"|"LShift"|"RShift"|"Space" => 58.0,
-                                        "FN"|"LCtrl"|"RCtrl"|"LWin"|"LAlt"|"RAlt" => 39.0,
-                                        "Delete"|"Insert"|"PgUp"|"PgDn" => 43.0,
-                                        _ => 31.0,
-                                    };
-                                    let fill=if ignored {Color32::from_rgb(112,67,56)} else {Color32::from_rgb(48,50,50)};
-                                    let response=ui.add_sized([width,27.0],egui::Button::new(
-                                        RichText::new(&key.label).size(10.0).strong()
-                                    ).fill(fill).stroke(Stroke::new(1.0,if ignored {ACCENT} else {BORDER})));
-                                    if response.clicked(){
-                                        if ignored {self.s.ignored_keys.retain(|label|label!=&key.label);}
-                                        else if !self.s.ignored_keys.iter().any(|label|label==&key.label){self.s.ignored_keys.push(key.label.clone());}
-                                    }
-                                }
-                            });
-                            ui.add_space(5.0);
-                        }
-    
-                        });
-                    ui.label(RichText::new("Marrón: ignorada. Gris: activa.").size(10.0).color(MUTED));
-                });
-                if self.pending&&!running {
-                    ui.add_space(12.0);
-                    ui.horizontal(|ui|{
-                        ui.colored_label(Color32::from_rgb(238,184,99),"Quedó un modo en vivo sin cerrar.");
-                        if ui.button("Restaurar configuración anterior").clicked(){let _=self.tx.send(Cmd::Recover);}
-                    });
-                }
-                ui.add_space(10.0);
-        ui.label(RichText::new("Usá el teclado por USB y cerrá la web de Redragon antes de iniciar. El audio se toma de la salida predeterminada de Windows.").small().color(MUTED));
+
     }
 
     #[cfg(target_os = "windows")]
@@ -688,6 +697,10 @@ impl eframe::App for App {
                     ui.painter().circle_filled(dot.center(),4.0,status_color);
                     ui.label(RichText::new(if status.is_empty() {"Iniciando..."} else {&status}).size(12.0).color(MUTED));
                     ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
+                        if ui.add(Button::new("⚙").fill(if self.settings_open { ACCENT } else { CARD }).min_size(Vec2::splat(34.0)))
+                            .on_hover_text("Configuración").clicked() {
+                            self.settings_open = !self.settings_open;
+                        }
                         let label=if running {"Detener y restaurar"} else {"Iniciar en el teclado"};
                         let fill=if running {Color32::from_rgb(75,43,51)} else {Color32::from_rgb(33,72,69)};
                         if ui.add(Button::new(RichText::new(label).strong()).fill(fill).min_size(Vec2::new(190.0,34.0))).clicked() {
@@ -698,7 +711,7 @@ impl eframe::App for App {
             });
 
         let wide_layout = ctx.input(|i| i.screen_rect().width() >= 1280.0);
-        if wide_layout {
+        if wide_layout && !self.settings_open {
             egui::SidePanel::right("effect_settings")
                 .resizable(true)
                 .default_width(340.0)
@@ -763,7 +776,10 @@ impl eframe::App for App {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BACKGROUND).inner_margin(egui::Margin::same(17)))
             .show(ctx,|ui|{
-                egui::ScrollArea::vertical().show(ui,|ui|{
+                if self.settings_open {
+                    egui::ScrollArea::vertical().show(ui,|ui| self.app_settings_panel(ui, ctx, running));
+                } else {
+                    egui::ScrollArea::vertical().show(ui,|ui|{
                     ui.horizontal(|ui|{
                         ui.vertical(|ui|{
                             ui.label(RichText::new("EFECTO SELECCIONADO").size(9.0).strong().color(ACCENT));
@@ -802,7 +818,8 @@ impl eframe::App for App {
                     if !wide_layout {
                         self.settings_panel(ui, ctx, audio, running);
                     }
-                });
+                    });
+                }
             });
 
         self.s.ui_scale = self.s.ui_scale.clamp(75, 150);
