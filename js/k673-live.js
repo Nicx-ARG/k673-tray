@@ -135,6 +135,9 @@ const LIVE = (() => {
           const candidate = Math.pow(fade, 1.35);
           if (candidate > value) { value = candidate; bestAge = age; }
         }
+        // Fuera del alcance de la cola no hay una cabeza válida para calcular
+        // el tono. Evita propagar Infinity/NaN a hsv(), que rompe QuickJS.
+        if (value <= 0 || !Number.isFinite(bestAge)) return [0, 0, 0];
         const hue = (0.02 + (s.head - bestAge * 0.72) / SNAKE_PATH.length * 0.72 + 1) % 1;
         return hsv(hue, 0.82, value);
       } },
