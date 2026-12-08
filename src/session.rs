@@ -51,6 +51,7 @@ pub struct Settings {
     pub preset_options: BTreeMap<String, PresetOptions>,
     pub sidebar_open: bool,
     pub sidebar_width: u32,
+    pub ignored_keys: Vec<String>,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -59,7 +60,7 @@ impl Default for Settings {
             minimize_to_tray: true, bright: 80, sens: 100, floor: 6,
             use_color: false, color: [255, 255, 255], ui_scale: 100,
             per_preset: false, preset_options: BTreeMap::new(),
-            sidebar_open: true, sidebar_width: 230,
+            sidebar_open: true, sidebar_width: 230, ignored_keys: Vec::new(),
         }
     }
 }
@@ -355,10 +356,18 @@ impl Worker {
         };
         let opts = self.s.opts();
         let t = now.duration_since(self.t0).as_secs_f32();
-        let data = match self.engine.frame(t, dt, bytes, &opts) {
+        let mut data = match self.engine.frame(t, dt, bytes, &opts) {
             Ok(d) => d,
             Err(e) => return self.say(format!("Error del preset: {e}")),
         };
+        // Las teclas excluidas reciben negro en cada cuadro, tanto en preview como en el teclado.
+        if !self.s.ignored_keys.is_empty() {
+            for key in self.engine.keys() {
+                if self.s.ignored_keys.iter().any(|label| label == &key.label) {
+                    data[key.off..key.off + 3].fill(0);
+                }
+            }
+        }
         {
             let mut sh = self.shared.lock().unwrap();
             sh.colors = self.engine.keys().iter().map(|k| [data[k.off], data[k.off + 1], data[k.off + 2]]).collect();
