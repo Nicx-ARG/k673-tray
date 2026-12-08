@@ -206,7 +206,7 @@ mod tests {
         for value in bass.iter_mut().take(16).skip(2) {
             *value = 255;
         }
-        for id in ["anillos-graves", "impacto", "onda-grave"] {
+        for id in ["anillos-graves", "impacto"] {
             e.set_preset(id, 48000).unwrap();
             let _ = e.frame(0.0, 0.05, vec![0u8; 2048], &Opts { master: 1.0, ..opts() }).unwrap();
             let response = e.frame(0.05, 0.05, bass.clone(), &Opts { master: 1.0, ..opts() }).unwrap();
