@@ -28,7 +28,9 @@ const LIVE = (() => {
   // Ganancia de respuesta del audio: controla expansión, pulsos y bandas, no un tope de brillo.
   const RADIAL_INTENSITY = 0.5;
 
-  // Orden físico serpenteante para Retro Snake: cada fila invierte el sentido.
+  // Recorrido continuo del teclado: baja en zigzag hasta LCtrl y vuelve
+  // por LShift, PgDn/PgUp y las filas superiores. Space ocupa tres pasos
+  // virtuales para que el barrido no lo atraviese de forma imperceptible.
   const SNAKE_PATH = (() => {
     const rows = [];
     for (const p of PTS.slice().sort((a,b) => a.y - b.y)) {
@@ -37,9 +39,24 @@ const LIVE = (() => {
       row.push(p);
     }
     rows.forEach((row, i) => row.sort((a,b) => (i % 2 ? b.x - a.x : a.x - b.x)));
-    return rows.flat();
+    const down = rows.flat();
+    const space = down.find(p => p.off === 105);
+    const bottomLeft = down.find(p => p.off === 15);
+    const shiftRow = rows.find(row => row.some(p => p.off === 12));
+    const pgUp = down.find(p => p.off === 279);
+    const pgDn = down.find(p => p.off === 282);
+    const upperRows = rows.slice(0, 4).reverse().flatMap((row, i) =>
+      row.slice().sort((a,b) => (i % 2 ? a.x - b.x : b.x - a.x)));
+    const repeatedSpace = space ? [space, space] : [];
+    const returnPath = [
+      ...(bottomLeft && shiftRow ? [bottomLeft, ...shiftRow] : []),
+      ...(pgDn && pgUp ? [pgUp] : []),
+      ...upperRows
+    ];
+    return [...down.flatMap(p => p === space ? [p, ...repeatedSpace] : [p]), ...returnPath];
   })();
-  const SNAKE_INDEX = new Map(SNAKE_PATH.map((p, i) => [p.i, i]));
+  const SNAKE_INDEX = new Map();
+  SNAKE_PATH.forEach((p, i) => { if (!SNAKE_INDEX.has(p.i)) SNAKE_INDEX.set(p.i, i); });
 
   // Cada preset devuelve [r,g,b] de 0 a 255. prep(...) se ejecuta una vez por cuadro.
   const PRESETS = [
@@ -94,47 +111,11 @@ const LIVE = (() => {
       px: (s, p, t) => hsv(0.53 + 0.08 * Math.sin(p.col * 3.2 - t * 0.28) + 0.025 * p.row, 0.62, 0.38 + 0.42 * sin01(p.col * 5.5 - t * 0.55 + p.row)) },
     { id: "brasa", name: "Brasa", audio: false,
       px: (s, p, t) => { const v = 0.18 + 0.58 * Math.pow(sin01(t * 0.55 + p.col * 2.4 + p.row * 0.7), 2); return hsv(0.035 + 0.045 * p.row, 0.92, v); } },
-    { id: "raindrop", name: "Raindrop", audio: false,
-      // Gotas deslizándose por un vidrio: recorrido vertical irregular, estela larga y sin impacto inferior.
-      init: () => ({ drops: Array.from({ length: 13 }, () => ({
-        x: 3 + Math.random() * 94,
-        y: Math.random() * (H + 12) - 6,
-        speed: 1.1 + Math.random() * 2.1,
-        length: 7 + Math.random() * 15,
-        width: 2.0 + Math.random() * 1.2
-      })) }),
-      prep: (s, t, dt) => {
-        for (const d of s.drops) {
-          d.y += dt * d.speed;
-          if (d.y - d.length > H + 2) {
-            d.y = -2 - Math.random() * 10;
-            d.x = 3 + Math.random() * 94;
-            d.speed = 1.1 + Math.random() * 2.1;
-            d.length = 7 + Math.random() * 15;
-            d.width = 2.0 + Math.random() * 1.2;
-          }
-        }
-      },
-      px: (s, p) => {
-        let value = 0;
-        for (const d of s.drops) {
-          const dx = (p.x - d.x) / d.width;
-          if (Math.abs(dx) > 4) continue;
-          const across = Math.exp(-dx * dx * 1.35);
-          const behind = d.y - p.y;
-          const trail = behind > 0 && behind < d.length
-            ? Math.pow(1 - behind / d.length, 1.7) * across * 0.34
-            : 0;
-          const bead = Math.exp(-Math.pow((p.y - d.y) / 1.25, 2)) * across * 0.62;
-          value = Math.max(value, trail, bead);
-        }
-        return hsv(0.55, 0.30, value * 0.58);
-      } },
     { id: "retro-snake", name: "Retro Snake", audio: false,
       init: () => ({ head: 0 }),
       // Avanza lentamente por el recorrido. El brillo se interpola entre teclas y
       // la cola larga usa una curva continua para evitar saltos y parpadeos.
-      prep: (s, t, dt) => { s.head = (s.head + Math.min(Math.max(dt, 0), 0.1) * 3.0) % SNAKE_PATH.length; },
+      prep: (s, t, dt) => { s.head = (s.head + Math.min(Math.max(dt, 0), 0.1) * 9.0) % SNAKE_PATH.length; },
       px: (s, p) => {
         const index = SNAKE_INDEX.get(p.i);
         const age = (s.head - index + SNAKE_PATH.length) % SNAKE_PATH.length;
