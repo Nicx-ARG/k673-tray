@@ -118,9 +118,9 @@ mod tests {
             "aurora", "fuego", "oceano", "arcoiris", "lluvia", "chispas", "pulso",
             "espectro", "escaner", "cometas", "rayo", "lava", "latido", "espejo",
             "vu", "respira", "atardecer", "luciernagas", "perla", "hielo", "brasa",
-            "onda-grave", "impacto", "radial", "anillos-graves",
+            "raindrop", "retro-snake", "impacto", "radial", "anillos-graves",
         ]);
-        assert_eq!(list.iter().filter(|p| p.audio).count(), 7);
+        assert_eq!(list.iter().filter(|p| p.audio).count(), 6);
         assert_eq!(e.keys().len(), 81);
         assert!(e.keys().iter().any(|k| k.label == "\\") && e.keys().iter().any(|k| k.label == "Q" && k.off == 24));
         let mut loud = vec![0u8; 2048];
