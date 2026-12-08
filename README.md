@@ -10,11 +10,11 @@ App de Windows en Rust, con ventana y vista previa, que manda al Redragon K673SP
 
 ## Uso
 - Cerrá la página web (las dos no pueden usar el teclado a la vez) y abrí `k673-live.exe`.
-- **Elegí un preset** de la biblioteca lateral: la lista completa se puede recorrer con la rueda o la barra de desplazamiento. La vista del teclado se actualiza al instante, sin tocar el dispositivo.
+- **Elegí un preset** en la biblioteca horizontal del Estudio. Los efectos se agrupan en galerías independientes de Audio y RGB, con búsqueda por nombre. La vista del teclado se actualiza al instante, sin tocar el dispositivo.
 - **Velocidad del efecto**: cambia el ritmo de las animaciones entre 25% y 200%. Es independiente de los FPS que se envían al teclado.
 - **Ajustes por preset**: activá "Guardar ajustes independientes por preset" para que cada efecto recuerde sus FPS, velocidad, brillo, nivel de negro, sensibilidad y color. Los presets sin una configuración guardada heredan los valores actuales la primera vez que los seleccionás.
 - **Escala de interfaz**: ajustala con el control de la aplicación o con Ctrl + rueda del mouse. El rango es de 75% a 150% y se guarda entre sesiones.
-- La interfaz usa una composición de tres zonas: biblioteca de efectos a la izquierda, escenario del teclado en el centro e inspector contextual a la derecha. El inspector alterna entre controles del efecto y preferencias generales. La biblioteca incluye búsqueda y desplazamiento independiente.
+- El Estudio usa una composición vertical de trabajo: encabezado del efecto, galerías horizontales de Audio y RGB, escenario del teclado a ancho completo y controles contextuales desplegables debajo. Preferencias es una pantalla independiente, opaca y sin superponerse al Estudio.
 - **Iniciar en el teclado** lo manda al teclado. **Detener y restaurar** (o cerrar la ventana) devuelve la configuración del teclado y la verifica.
 - **Color**: "Original del preset" o "Un solo color" (selector, paleta o los 10 colores rápidos, con blanco incluido). Con un solo color se conserva el movimiento del efecto pero en ese color.
 - **Nivel de negro**: apaga del todo los colores muy tenues, que son los que dejaban un fondo de color. Subilo si todavía queda un fondo.
