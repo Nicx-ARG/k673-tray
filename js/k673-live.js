@@ -69,8 +69,14 @@ const LIVE = (() => {
       px: (s, p, t) => hsv(0.88 + 0.17 * p.row + 0.03 * Math.sin(t * 0.2 + p.col * 2), 0.85, 0.45 + 0.3 * sin01(t * 0.3 + p.col * 2) + 0.25 * p.row) },
     { id: "luciernagas", name: "Luciérnagas", audio: false,
       px: (s, p, t) => hsv(0.16 + 0.03 * sin01(p.i), 0.8, 0.02 + 0.9 * Math.pow(sin01(t * (0.3 + 0.4 * ((p.i * 7) % 5) / 5) + p.i * 2.399), 14)) },
-    { id: "perla", name: "Luz perla", audio: false,
-      px: () => [232, 221, 199] },
+    { id: "perla", name: "Nácar", audio: false,
+      px: (s, p, t) => {
+        const sheen = sin01(p.col * 3.4 - t * 0.18 + Math.sin(p.row * 2.2 + t * 0.12) * 0.55);
+        const hue = 0.76 + 0.20 * sheen + 0.025 * p.row;
+        const sat = 0.18 + 0.10 * (1 - sheen);
+        const value = 0.66 + 0.16 * sheen;
+        return hsv(hue, sat, value);
+      } },
     { id: "hielo", name: "Hielo", audio: false,
       px: (s, p, t) => hsv(0.53 + 0.08 * Math.sin(p.col * 3.2 - t * 0.28) + 0.025 * p.row, 0.62, 0.38 + 0.42 * sin01(p.col * 5.5 - t * 0.55 + p.row)) },
     { id: "brasa", name: "Brasa", audio: false,
@@ -182,40 +188,53 @@ const LIVE = (() => {
   function makeAnalyzer(sampleRate, fftSize, nBars = 18) {
     const hz = sampleRate / fftSize;
     const edges = Array.from({ length: nBars + 1 }, (_, i) => 35 * Math.pow(14000 / 35, i / nBars));
-    // RMS da mas peso a los picos localizados que la media simple de bins.
+    // Calcula RMS y pico. En graves, el pico evita diluir una nota estrecha
+    // entre todos los bins de una banda relativamente ancha.
     const band = (b, lo, hi) => {
       const i0 = Math.max(1, Math.floor(lo / hz));
       const i1 = Math.min(b.length, Math.max(i0 + 1, Math.ceil(hi / hz)));
-      let power = 0, count = 0;
+      let power = 0, peak = 0, count = 0;
       for (let i = i0; i < i1; i++) {
         const v = b[i] / 255;
         power += v * v;
+        peak = Math.max(peak, v);
         count++;
       }
-      return count ? Math.sqrt(power / count) : 0;
+      return count ? { rms: Math.sqrt(power / count), peak } : { rms: 0, peak: 0 };
     };
-    const st = { ref: 0.2, bassS: 0, bassAvg: 0.12, previousBass: 0, since: 1 };
+    const st = {
+      ref: 0.16, bassRef: 0.07, bassS: 0, bassAvg: 0.08,
+      previousBass: 0, since: 1
+    };
     return { update(bytes, dt, sens = 1, bassSens = 1.4) {
-      const bassRaw = band(bytes, 30, 180);
-      const midRaw = band(bytes, 180, 2200);
-      const trebleRaw = band(bytes, 2200, 10000);
-      const levelRaw = (bassRaw + midRaw + trebleRaw) / 3;
-      st.ref = Math.max(levelRaw, st.ref * (1 - dt * 0.2), 0.08);
+      const step = Math.min(Math.max(dt, 0), 0.1);
+      const bassBand = band(bytes, 30, 180);
+      const midBand = band(bytes, 180, 2200);
+      const trebleBand = band(bytes, 2200, 10000);
+      // Mezcla RMS con pico para no perder golpes de bombo y notas graves sostenidas.
+      const bassRaw = Math.max(bassBand.rms, bassBand.peak * 0.72);
+      const midRaw = midBand.rms;
+      const trebleRaw = trebleBand.rms;
+      const levelRaw = (bassBand.rms + midRaw + trebleRaw) / 3;
+      st.ref = Math.max(levelRaw, st.ref * Math.exp(-step * 0.35), 0.045);
+      st.bassRef = Math.max(bassRaw, st.bassRef * Math.exp(-step * 0.16), 0.035);
       const n = v => clamp((v / st.ref) * sens);
-      const bass = clamp(n(bassRaw) * bassSens);
+      const bass = clamp((bassRaw / st.bassRef) * sens * bassSens * 0.72);
       const mid = n(midRaw), treble = n(trebleRaw), level = n(levelRaw);
       const bars = new Float32Array(nBars);
-      for (let i = 0; i < nBars; i++) bars[i] = n(band(bytes, edges[i], edges[i + 1]));
+      for (let i = 0; i < nBars; i++) bars[i] = n(band(bytes, edges[i], edges[i + 1]).rms);
 
-      // Envolvente de ataque rapido y baseline lento para distinguir golpes de volumen constante.
-      const release = 1 - Math.exp(-dt * 3.0);
+      // Ataque sensible y baseline lento: los golpes no dependen de que los medios
+      // dominen el volumen general de la canción.
+      const release = 1 - Math.exp(-step * 2.6);
       st.bassS = Math.max(bass, st.bassS * (1 - release));
       const rise = Math.max(0, bass - st.previousBass);
-      const beat = bass > st.bassAvg * 1.30 + 0.07 && bass > 0.24 && rise > 0.055 && st.since > 0.16;
+      const beat = bass > st.bassAvg * 1.16 + 0.035 && bass > 0.12 &&
+        rise > 0.025 && st.since > 0.12;
       if (beat) st.since = 0;
-      else st.since += dt;
-      const baselineRate = bass > st.bassAvg ? 0.65 : 2.2;
-      st.bassAvg += (bass - st.bassAvg) * Math.min(1, dt * baselineRate);
+      else st.since += step;
+      const baselineRate = bass > st.bassAvg ? 0.38 : 1.5;
+      st.bassAvg += (bass - st.bassAvg) * Math.min(1, step * baselineRate);
       st.previousBass = bass;
       return { level, bass, bassS: st.bassS, mid, treble, beat, bars };
     } };
