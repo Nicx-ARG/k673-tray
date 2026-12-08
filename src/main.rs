@@ -30,6 +30,18 @@ const SELECTED: Color32 = Color32::from_rgb(53, 53, 59);
 const SUCCESS: Color32 = Color32::from_rgb(42, 145, 82);
 const DANGER: Color32 = Color32::from_rgb(176, 58, 58);
 
+#[derive(Clone, Copy)]
+struct ThemePalette { accent:Color32, text:Color32, muted:Color32, background:Color32, sidebar:Color32, card:Color32, border:Color32, selected:Color32 }
+fn theme_palette(theme:&str)->ThemePalette {
+    match theme {
+        "carbon" => ThemePalette { accent:Color32::from_rgb(190,190,195), text:Color32::from_rgb(245,245,247), muted:Color32::from_rgb(145,145,151), background:Color32::from_rgb(8,8,9), sidebar:Color32::from_rgb(13,13,15), card:Color32::from_rgb(22,22,25), border:Color32::from_rgb(48,48,53), selected:Color32::from_rgb(42,42,47) },
+        "marfil" => ThemePalette { accent:Color32::from_rgb(145,105,67), text:Color32::from_rgb(54,46,39), muted:Color32::from_rgb(125,112,99), background:Color32::from_rgb(239,231,216), sidebar:Color32::from_rgb(229,218,199), card:Color32::from_rgb(247,241,230), border:Color32::from_rgb(204,190,169), selected:Color32::from_rgb(222,207,184) },
+        "pizarra" => ThemePalette { accent:Color32::from_rgb(143,174,195), text:Color32::from_rgb(225,233,239), muted:Color32::from_rgb(145,160,172), background:Color32::from_rgb(16,21,27), sidebar:Color32::from_rgb(22,29,37), card:Color32::from_rgb(30,39,49), border:Color32::from_rgb(58,72,85), selected:Color32::from_rgb(43,57,70) },
+        "calido" => ThemePalette { accent:Color32::from_rgb(202,145,104), text:Color32::from_rgb(239,226,212), muted:Color32::from_rgb(166,145,126), background:Color32::from_rgb(25,19,16), sidebar:Color32::from_rgb(34,25,21), card:Color32::from_rgb(45,33,27), border:Color32::from_rgb(83,61,48), selected:Color32::from_rgb(62,45,36) },
+        _ => ThemePalette { accent:Color32::from_rgb(205,205,210), text:Color32::from_rgb(239,239,242), muted:Color32::from_rgb(153,153,160), background:Color32::from_rgba_premultiplied(12,12,14,158), sidebar:Color32::from_rgba_premultiplied(20,20,23,184), card:Color32::from_rgba_premultiplied(29,29,33,196), border:Color32::from_rgb(62,62,68), selected:Color32::from_rgb(53,53,59) }
+    }
+}
+
 const SWATCHES: [(&str, [u8; 3]); 10] = [
     ("Blanco", [255, 255, 255]), ("Blanco cálido", [255, 214, 170]),
     ("Rojo", [255, 0, 0]), ("Naranja", [255, 100, 0]), ("Amarillo", [255, 220, 0]),
@@ -69,6 +81,7 @@ struct App {
     preset_filter: String,
     preview_drag_origin: Option<u32>,
     preview_height_drag: Option<u32>,
+    applied_theme: String,
 
 
     #[cfg(target_os = "windows")]
@@ -155,7 +168,7 @@ fn apply_acrylic_backdrop(opacity: u8) -> bool {
     // Windows 10 Acrylic blur. The alpha controls the dark tint, not the blur radius.
     let alpha = ((opacity as u32 * 255) / 100).min(255);
     let mut policy = AccentPolicy {
-        accent_state: 4, // ACCENT_ENABLE_ACRYLICBLURBEHIND
+        accent_state: if opacity == 0 { 0 } else { 4 }, // disabled or ACCENT_ENABLE_ACRYLICBLURBEHIND
         accent_flags: 0,
         gradient_color: (alpha << 24) | (20 << 16) | (22 << 8) | 24,
         animation_id: 0,
@@ -200,7 +213,7 @@ fn configure_system_font(ctx: &egui::Context) {
     }
 }
 
-fn configure_theme(ctx: &egui::Context) {
+fn configure_theme(ctx: &egui::Context, theme:&str) {\n    let p=theme_palette(theme);
     let mut visuals = egui::Visuals::dark();
     visuals.override_text_color = Some(TEXT);
     visuals.weak_text_color = Some(MUTED);
@@ -295,7 +308,7 @@ fn build_tray(ctx: &egui::Context, action_tx: mpsc::Sender<TrayAction>) -> Resul
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>, dir: PathBuf) -> Result<App, String> {
-        configure_theme(&cc.egui_ctx);
+        configure_theme(&cc.egui_ctx, &s.theme);
         configure_system_font(&cc.egui_ctx);
         let eng = Engine::new()?;
         let (presets, keys) = (eng.list().to_vec(), eng.keys().to_vec());
@@ -321,7 +334,7 @@ impl App {
         let glass_start = Instant::now();
         Ok(App {
             sent:s.clone(), s, shared, tx, handle:Some(handle), presets, keys, dir,
-            pending, last_status:String::new(), window_hidden:false, settings_open:false, scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None, preview_height_drag:None,
+            pending, last_status:String::new(), window_hidden:false, settings_open:false, scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None, preview_height_drag:None, applied_theme:s.theme.clone(),
             update_tx, update_rx, update_busy:false, update_status:String::new(),
             update_available:None, update_downloaded:None,
             #[cfg(target_os = "windows")] tray_icon:None,
@@ -337,7 +350,7 @@ impl App {
         })
     }
 
-    fn preview(&self, ui: &mut egui::Ui, colors: &[[u8;3]], requested_height: f32) {
+    fn palette(&self)->ThemePalette { theme_palette(&self.s.theme) }\n\n    fn preview(&self, ui: &mut egui::Ui, colors: &[[u8;3]], requested_height: f32) {
         let width = ui.available_width().min(1240.0);
         let height = requested_height.clamp(130.0, 520.0);
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
@@ -544,7 +557,7 @@ impl App {
                 ui.add_space(12.0);
                 card(ui,|ui|{
                     ui.label(RichText::new("Fondo de vidrio").size(15.0).strong());
-                    ui.add(Slider::new(&mut self.s.glass_opacity, 20..=90).suffix(" %").trailing_fill(true));
+                    ui.checkbox(&mut self.s.glass_enabled,"Usar fondo translúcido Acrylic");\n                    ui.add_enabled(self.s.glass_enabled, Slider::new(&mut self.s.glass_opacity, 20..=90).suffix(" %").trailing_fill(true));
                     ui.label(RichText::new("Ajusta la intensidad del tinte translúcido. El desenfoque lo aplica Windows.").size(11.0).color(MUTED));
                 });
                 ui.add_space(12.0);
@@ -780,7 +793,7 @@ impl eframe::App for App {
         {
             let now = Instant::now();
             let startup_retry = now < self.glass_retry_until;
-            let settings_changed = self.glass_applied != self.s.glass_opacity;
+            let target_glass = if self.s.glass_enabled { self.s.glass_opacity } else { 0 };\n            let settings_changed = self.glass_applied != target_glass;
             if (startup_retry || settings_changed) && now >= self.glass_next_attempt {
                 if apply_acrylic_backdrop(self.s.glass_opacity.clamp(20, 90) as u8) {
                     self.glass_applied = self.s.glass_opacity;
@@ -793,7 +806,7 @@ impl eframe::App for App {
                 ctx.request_repaint_after(Duration::from_millis(120));
             }
         }
-        let zoom_delta = ctx.input(|input| input.zoom_delta());
+        if self.applied_theme != self.s.theme {\n            configure_theme(ctx, &self.s.theme);\n            self.applied_theme = self.s.theme.clone();\n        }\n        let zoom_delta = ctx.input(|input| input.zoom_delta());
         if zoom_delta.is_finite() && (zoom_delta - 1.0).abs() > 0.001 {
             let current = self.s.ui_scale as f32 / 100.0;
             self.s.ui_scale = ((current * zoom_delta).clamp(0.75, 1.50) * 100.0).round() as u32;
