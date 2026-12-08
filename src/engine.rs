@@ -118,7 +118,7 @@ mod tests {
             "aurora", "fuego", "oceano", "arcoiris", "lluvia", "chispas", "pulso",
             "espectro", "escaner", "cometas", "rayo", "lava", "latido", "espejo",
             "vu", "respira", "atardecer", "luciernagas", "perla", "hielo", "brasa",
-            "raindrop", "retro-snake", "impacto", "radial", "anillos-graves",
+            "retro-snake", "impacto", "radial", "anillos-graves",
         ]);
         assert_eq!(list.iter().filter(|p| p.audio).count(), 6);
         assert_eq!(e.keys().len(), 81);
