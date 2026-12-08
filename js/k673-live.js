@@ -101,7 +101,7 @@ const LIVE = (() => {
         y: Math.random() * (H + 12) - 6,
         speed: 1.1 + Math.random() * 2.1,
         length: 7 + Math.random() * 15,
-        width: 0.65 + Math.random() * 0.65
+        width: 2.0 + Math.random() * 1.2
       })) }),
       prep: (s, t, dt) => {
         for (const d of s.drops) {
@@ -111,7 +111,7 @@ const LIVE = (() => {
             d.x = 3 + Math.random() * 94;
             d.speed = 1.1 + Math.random() * 2.1;
             d.length = 7 + Math.random() * 15;
-            d.width = 0.65 + Math.random() * 0.65;
+            d.width = 2.0 + Math.random() * 1.2;
           }
         }
       },
