@@ -1,35 +1,46 @@
 use std::{env, fs, path::PathBuf, process::Command};
 
+fn rgb_from_hue(h: f32) -> [u8; 3] {
+    let h = h.rem_euclid(1.0) * 6.0;
+    let x = (1.0 - (h.rem_euclid(2.0) - 1.0).abs()) * 255.0;
+    let (r, g, b) = match h as u32 {
+        0 => (255.0, x, 0.0),
+        1 => (x, 255.0, 0.0),
+        2 => (0.0, 255.0, x),
+        3 => (0.0, x, 255.0),
+        4 => (x, 0.0, 255.0),
+        _ => (255.0, 0.0, x),
+    };
+    [r as u8, g as u8, b as u8]
+}
+
 fn make_icon() -> Vec<u8> {
-    const N: usize = 32;
+    const N: usize = 64;
     let mut pixels = vec![0u8; N * N * 4];
     for y in 0..N {
         for x in 0..N {
             let fx = x as f32 + 0.5;
             let fy = y as f32 + 0.5;
-            let edge = 3.0;
-            let cx = fx.clamp(edge, 32.0 - edge);
-            let cy = fy.clamp(edge, 32.0 - edge);
-            let dx = fx - cx;
-            let dy = fy - cy;
-            let inside = dx * dx + dy * dy <= edge * edge;
-            if inside {
-                let i = ((N - 1 - y) * N + x) * 4;
-                pixels[i..i + 4].copy_from_slice(&[22, 24, 25, 255]);
-            }
-            let dx = fx - 15.5;
-            let dy = fy - 15.5;
+            let dx = fx - 31.5;
+            let dy = fy - 31.5;
             let radius = (dx * dx + dy * dy).sqrt();
-            let ring = (radius - 10.0).abs() <= 1.25;
-            let center = radius <= 2.1;
-            if ring || center {
-                let i = ((N - 1 - y) * N + x) * 4;
-                pixels[i..i + 4].copy_from_slice(&[112, 166, 203, 255]);
-            }
+            let angle = dy.atan2(dx) / (2.0 * std::f32::consts::PI);
+            let ring_alpha = ((1.0 - (radius - 22.0).abs() / 5.0).clamp(0.0, 1.0) * 255.0) as u8;
+            let core_alpha = ((5.0 - radius).clamp(0.0, 1.0) * 255.0) as u8;
+            let (color, alpha) = if ring_alpha > 0 {
+                (rgb_from_hue(angle + 0.02), ring_alpha)
+            } else if core_alpha > 0 {
+                ([245, 239, 226], core_alpha)
+            } else {
+                ([0, 0, 0], 0)
+            };
+            let i = ((N - 1 - y) * N + x) * 4;
+            pixels[i..i + 4].copy_from_slice(&[color[2], color[1], color[0], alpha]);
         }
     }
 
-    let mut dib = Vec::with_capacity(40 + pixels.len() + 128);
+    let mask_stride = (N + 31) / 32 * 4;
+    let mut dib = Vec::with_capacity(40 + pixels.len() + mask_stride * N);
     dib.extend_from_slice(&40u32.to_le_bytes());
     dib.extend_from_slice(&(N as i32).to_le_bytes());
     dib.extend_from_slice(&((N * 2) as i32).to_le_bytes());
@@ -42,7 +53,7 @@ fn make_icon() -> Vec<u8> {
     dib.extend_from_slice(&0u32.to_le_bytes());
     dib.extend_from_slice(&0u32.to_le_bytes());
     dib.extend_from_slice(&pixels);
-    dib.extend(std::iter::repeat(0u8).take(N * 4));
+    dib.extend(std::iter::repeat(0u8).take(mask_stride * N));
 
     let mut ico = Vec::with_capacity(22 + dib.len());
     ico.extend_from_slice(&0u16.to_le_bytes());
