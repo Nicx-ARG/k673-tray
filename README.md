@@ -14,7 +14,7 @@ App de Windows en Rust, con ventana y vista previa, que manda al Redragon K673SP
 - **Velocidad del efecto**: cambia el ritmo de las animaciones entre 25% y 200%. Es independiente de los FPS que se envían al teclado.
 - **Ajustes por preset**: activá "Guardar ajustes independientes por preset" para que cada efecto recuerde sus FPS, velocidad, brillo, nivel de negro, sensibilidad y color. Los presets sin una configuración guardada heredan los valores actuales la primera vez que los seleccionás.
 - **Escala de interfaz**: ajustala con el control de la aplicación o con Ctrl + rueda del mouse. El rango es de 75% a 150% y se guarda entre sesiones.
-- En ventanas amplias, los ajustes aparecen en un panel lateral derecho; en ventanas más pequeñas vuelven debajo de la vista previa.
+- La interfaz usa una composición de tres zonas: biblioteca de efectos a la izquierda, escenario del teclado en el centro e inspector contextual a la derecha. El inspector alterna entre controles del efecto y preferencias generales. La biblioteca incluye búsqueda y desplazamiento independiente.
 - **Iniciar en el teclado** lo manda al teclado. **Detener y restaurar** (o cerrar la ventana) devuelve la configuración del teclado y la verifica.
 - **Color**: "Original del preset" o "Un solo color" (selector, paleta o los 10 colores rápidos, con blanco incluido). Con un solo color se conserva el movimiento del efecto pero en ese color.
 - **Nivel de negro**: apaga del todo los colores muy tenues, que son los que dejaban un fondo de color. Subilo si todavía queda un fondo.
