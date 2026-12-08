@@ -786,10 +786,10 @@ impl eframe::App for App {
                 });
             });
 
-        if self.s.sidebar_open {
+        if self.s.sidebar_open && fade >= 0.99 {
             if let Some(panel) = sidebar_response {
                 let width = panel.response.rect.width();
-                // No guardar los anchos intermedios de la animación de apertura.
+                // Guardar el ancho solo cuando el panel ya terminó de abrirse.
                 if (160.0..=420.0).contains(&width) {
                     self.s.sidebar_width = width.round() as u32;
                 }
