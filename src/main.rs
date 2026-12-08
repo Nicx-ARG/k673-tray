@@ -32,7 +32,7 @@ const SWATCHES: [(&str, [u8; 3]); 10] = [
 
 
 #[cfg(target_os = "windows")]
-enum TrayAction { Open, Stop, Quit }
+enum TrayAction { Open, ToggleWindow, ToggleLive, Quit }
 
 enum UpdateMessage {
     Checked(Result<update::CheckResult, String>),
@@ -60,6 +60,10 @@ struct App {
     scale_dragging: bool,
     #[cfg(target_os = "windows")]
     tray_icon: Option<TrayIcon>,
+    #[cfg(target_os = "windows")]
+    tray_window_item: Option<MenuItem>,
+    #[cfg(target_os = "windows")]
+    tray_live_item: Option<MenuItem>,
     #[cfg(target_os = "windows")]
     tray_tx: Option<mpsc::Sender<TrayAction>>,
     #[cfg(target_os = "windows")]
@@ -111,15 +115,15 @@ fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 }
 
 #[cfg(target_os = "windows")]
-fn build_tray(ctx: &egui::Context, action_tx: mpsc::Sender<TrayAction>) -> Result<TrayIcon, String> {
-    let open_item = MenuItem::with_id("k673-open", "Abrir K673 en vivo", true, None);
-    let stop_item = MenuItem::with_id("k673-stop", "Detener y restaurar teclado", true, None);
+fn build_tray(ctx: &egui::Context, action_tx: mpsc::Sender<TrayAction>) -> Result<(TrayIcon, MenuItem, MenuItem), String> {
+    let window_item = MenuItem::with_id("k673-window", "Ocultar ventana", true, None);
+    let live_item = MenuItem::with_id("k673-live", "Iniciar en el teclado", true, None);
     let quit_item = MenuItem::with_id("k673-quit", "Salir", true, None);
     let separator = PredefinedMenuItem::separator();
-    let open_id = open_item.id().clone();
-    let stop_id = stop_item.id().clone();
+    let window_id = window_item.id().clone();
+    let live_id = live_item.id().clone();
     let quit_id = quit_item.id().clone();
-    let menu = Menu::with_items(&[&open_item, &stop_item, &separator, &quit_item])
+    let menu = Menu::with_items(&[&window_item, &live_item, &separator, &quit_item])
         .map_err(|e| format!("no se pudo crear el menú de la bandeja: {e}"))?;
     let data = icon();
     let tray_image = tray_icon::Icon::from_rgba(data.rgba, data.width, data.height)
@@ -132,8 +136,8 @@ fn build_tray(ctx: &egui::Context, action_tx: mpsc::Sender<TrayAction>) -> Resul
     let menu_tx = action_tx.clone();
     let menu_ctx = ctx.clone();
     MenuEvent::set_event_handler(Some(Arc::new(move |event| {
-        let action = if event.id == open_id { Some(TrayAction::Open) }
-            else if event.id == stop_id { Some(TrayAction::Stop) }
+        let action = if event.id == window_id { Some(TrayAction::ToggleWindow) }
+            else if event.id == live_id { Some(TrayAction::ToggleLive) }
             else if event.id == quit_id { Some(TrayAction::Quit) }
             else { None };
         if let Some(action) = action { let _ = menu_tx.send(action); }
@@ -150,7 +154,7 @@ fn build_tray(ctx: &egui::Context, action_tx: mpsc::Sender<TrayAction>) -> Resul
         if open { let _ = action_tx.send(TrayAction::Open); }
         icon_ctx.request_repaint();
     }));
-    Ok(tray)
+    Ok((tray, window_item, live_item))
 }
 
 impl App {
@@ -182,6 +186,8 @@ impl App {
             update_tx, update_rx, update_busy:false, update_status:String::new(),
             update_available:None, update_downloaded:None,
             #[cfg(target_os = "windows")] tray_icon:None,
+            #[cfg(target_os = "windows")] tray_window_item:None,
+            #[cfg(target_os = "windows")] tray_live_item:None,
             #[cfg(target_os = "windows")] tray_tx:Some(tray_tx),
             #[cfg(target_os = "windows")] tray_rx,
             #[cfg(target_os = "windows")] tray_attempted:false,
@@ -225,30 +231,56 @@ impl App {
                         }
                     ).size(11.0).color(MUTED));
                     ui.add_space(8.0);
-                    egui::Grid::new("opts").num_columns(2).spacing([18.0,10.0]).show(ui,|ui|{
+                    let compact = ui.available_width() < 390.0;
+                    if compact {
+                        let width=ui.available_width();
                         ui.label("Cuadros por segundo");
-                        egui::ComboBox::from_id_salt("fps").selected_text(format!("{} FPS",self.s.fps)).show_ui(ui,|ui|{
+                        egui::ComboBox::from_id_salt("fps").selected_text(format!("{} FPS",self.s.fps)).width(width).show_ui(ui,|ui|{
                             for v in [8u32,12,15,20,30,45,60] {ui.selectable_value(&mut self.s.fps,v,format!("{v} FPS"));}
                         });
-                        ui.end_row();
+                        ui.add_space(7.0);
                         ui.label("Velocidad del efecto").on_hover_text("Cambia el ritmo de la animación, no los FPS enviados.");
-                        ui.add(Slider::new(&mut self.s.speed,25..=200).suffix(" %").trailing_fill(true));
-                        ui.end_row();
+                        ui.add_sized([width,20.0],Slider::new(&mut self.s.speed,25..=200).suffix(" %").trailing_fill(true));
+                        ui.add_space(7.0);
                         ui.label("Brillo");
-                        ui.add(Slider::new(&mut self.s.bright,10..=100).suffix(" %").trailing_fill(true));
-                        ui.end_row();
+                        ui.add_sized([width,20.0],Slider::new(&mut self.s.bright,10..=100).suffix(" %").trailing_fill(true));
+                        ui.add_space(7.0);
                         ui.label("Nivel de negro").on_hover_text("Apaga colores muy tenues que pueden dejar un fondo encendido.");
-                        ui.add(Slider::new(&mut self.s.floor,0..=40).suffix(" %").trailing_fill(true));
-                        ui.end_row();
+                        ui.add_sized([width,20.0],Slider::new(&mut self.s.floor,0..=40).suffix(" %").trailing_fill(true));
                         if audio {
+                            ui.add_space(7.0);
                             ui.label("Sensibilidad general");
-                            ui.add(Slider::new(&mut self.s.sens,50..=250).suffix(" %").trailing_fill(true));
-                            ui.end_row();
+                            ui.add_sized([width,20.0],Slider::new(&mut self.s.sens,50..=250).suffix(" %").trailing_fill(true));
+                            ui.add_space(7.0);
                             ui.label("Respuesta de graves").on_hover_text("Ganancia independiente para los golpes de baja frecuencia.");
-                            ui.add(Slider::new(&mut self.s.bass_sens,50..=300).suffix(" %").trailing_fill(true));
-                            ui.end_row();
+                            ui.add_sized([width,20.0],Slider::new(&mut self.s.bass_sens,50..=300).suffix(" %").trailing_fill(true));
                         }
-                    });
+                    } else {
+                        egui::Grid::new("opts").num_columns(2).spacing([18.0,10.0]).show(ui,|ui|{
+                            ui.label("Cuadros por segundo");
+                            egui::ComboBox::from_id_salt("fps").selected_text(format!("{} FPS",self.s.fps)).show_ui(ui,|ui|{
+                                for v in [8u32,12,15,20,30,45,60] {ui.selectable_value(&mut self.s.fps,v,format!("{v} FPS"));}
+                            });
+                            ui.end_row();
+                            ui.label("Velocidad del efecto").on_hover_text("Cambia el ritmo de la animación, no los FPS enviados.");
+                            ui.add(Slider::new(&mut self.s.speed,25..=200).suffix(" %").trailing_fill(true));
+                            ui.end_row();
+                            ui.label("Brillo");
+                            ui.add(Slider::new(&mut self.s.bright,10..=100).suffix(" %").trailing_fill(true));
+                            ui.end_row();
+                            ui.label("Nivel de negro").on_hover_text("Apaga colores muy tenues que pueden dejar un fondo encendido.");
+                            ui.add(Slider::new(&mut self.s.floor,0..=40).suffix(" %").trailing_fill(true));
+                            ui.end_row();
+                            if audio {
+                                ui.label("Sensibilidad general");
+                                ui.add(Slider::new(&mut self.s.sens,50..=250).suffix(" %").trailing_fill(true));
+                                ui.end_row();
+                                ui.label("Respuesta de graves").on_hover_text("Ganancia independiente para los golpes de baja frecuencia.");
+                                ui.add(Slider::new(&mut self.s.bass_sens,50..=300).suffix(" %").trailing_fill(true));
+                                ui.end_row();
+                            }
+                        });
+                    }
                 });
                 ui.add_space(12.0);
                 card(ui,|ui|{
@@ -356,7 +388,11 @@ impl App {
             self.tray_attempted=true;
             if let Some(tx)=self.tray_tx.take() {
                 match build_tray(ctx,tx) {
-                    Ok(icon)=>self.tray_icon=Some(icon),
+                    Ok((icon,window_item,live_item))=>{
+                        self.tray_icon=Some(icon);
+                        self.tray_window_item=Some(window_item);
+                        self.tray_live_item=Some(live_item);
+                    },
                     Err(e)=>session::log(&self.dir,&e),
                 }
             }
@@ -368,7 +404,15 @@ impl App {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
-                TrayAction::Stop=>{let _=self.tx.send(Cmd::Stop);}
+                TrayAction::ToggleWindow=>{
+                    self.window_hidden=!self.window_hidden;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(!self.window_hidden));
+                    if !self.window_hidden { ctx.send_viewport_cmd(egui::ViewportCommand::Focus); }
+                }
+                TrayAction::ToggleLive=>{
+                    let running=self.shared.lock().map(|s|s.running).unwrap_or(false);
+                    let _=self.tx.send(if running {Cmd::Stop}else{Cmd::Start});
+                }
                 TrayAction::Quit=>{
                     self.exit_requested=true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -381,6 +425,13 @@ impl App {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
                 self.window_hidden=true;
             } else { self.exit_requested=true; }
+        }
+        let running=self.shared.lock().map(|s|s.running).unwrap_or(false);
+        if let Some(item)=&self.tray_window_item {
+            item.set_text(if self.window_hidden {"Mostrar K673 en vivo"} else {"Ocultar ventana"});
+        }
+        if let Some(item)=&self.tray_live_item {
+            item.set_text(if running {"Detener y restaurar teclado"} else {"Iniciar en el teclado"});
         }
         if self.window_hidden {ctx.request_repaint_after(Duration::from_secs(2));}
     }
