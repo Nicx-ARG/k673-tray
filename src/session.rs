@@ -126,6 +126,14 @@ impl Settings {
     }
 }
 
+fn apply_key_exclusions(data: &mut [u8], keys: &[crate::engine::KeyInfo], ignored: &[String]) {
+    for key in keys {
+        if ignored.iter().any(|label| label == &key.label) && key.off + 3 <= data.len() {
+            data[key.off..key.off + 3].fill(0);
+        }
+    }
+}
+
 pub enum Cmd {
     Settings(Settings),
     Start,
@@ -362,11 +370,7 @@ impl Worker {
         };
         // Las teclas excluidas reciben negro en cada cuadro, tanto en preview como en el teclado.
         if !self.s.ignored_keys.is_empty() {
-            for key in self.engine.keys() {
-                if self.s.ignored_keys.iter().any(|label| label == &key.label) {
-                    data[key.off..key.off + 3].fill(0);
-                }
-            }
+            apply_key_exclusions(&mut data, self.engine.keys(), &self.s.ignored_keys);
         }
         {
             let mut sh = self.shared.lock().unwrap();
@@ -527,7 +531,7 @@ mod tests {
     #[test]
     fn settings_roundtrip_preserves_effect_speed_and_ui_preferences() {
         let dir = tmp("settings-speed");
-        let mut settings = Settings { speed: 175, bass_sens: 210, minimize_to_tray: false, ui_scale: 125, sidebar_width: 285, sidebar_open: false, ..Settings::default() };
+        let mut settings = Settings { speed: 175, bass_sens: 210, minimize_to_tray: false, ui_scale: 125, sidebar_width: 285, sidebar_open: false, ignored_keys: vec!["Esc".into(), "F1".into()], ..Settings::default() };
         settings.set_per_preset(true);
         settings.preset_options.insert("pulso".into(), PresetOptions { speed: 65, ..PresetOptions::default() });
         save_settings(&dir, &settings).unwrap();
@@ -581,7 +585,18 @@ mod tests {
         assert_eq!(loaded.sidebar_width, 230);
         assert!(!loaded.per_preset);
         assert!(loaded.preset_options.is_empty());
+        assert!(loaded.ignored_keys.is_empty());
         assert!(loaded.minimize_to_tray);
+    }
+
+    #[test]
+    fn ignored_keys_are_blacked_out_without_affecting_other_keys() {
+        let engine = Engine::new().unwrap();
+        let mut frame = vec![180u8; 378];
+        apply_key_exclusions(&mut frame, engine.keys(), &["Esc".into(), "F1".into()]);
+        assert_eq!(&frame[0..3], &[0, 0, 0]);
+        assert_eq!(&frame[36..39], &[0, 0, 0]);
+        assert_eq!(&frame[54..57], &[180, 180, 180]);
     }
 
     #[test]
