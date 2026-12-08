@@ -111,7 +111,7 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
    - abrir y cambiar presets sin iniciar modo en vivo;
    - iniciar/detener y confirmar restauración;
    - probar Pulso radial con la velocidad preferida;
-   - probar Anillos de graves con bombo, bajo y música con pocos graves;
+   - probar Pulso de graves, Voces, Agudos y Cascada espectral con música que tenga contenido claro en cada banda;
    - cerrar con X y confirmar icono junto al reloj;
    - reabrir desde el icono;
    - usar Detener y restaurar teclado;
@@ -143,12 +143,12 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 - La consulta, descarga y aplicación usan PowerShell como proceso auxiliar en Windows. Todos los procesos se lanzan con `CREATE_NO_WINDOW` (y el instalador también con `-WindowStyle Hidden`) para que no aparezca una consola al usuario.
 - `releases/latest` devuelve HTTP 404 cuando todavía no existe ninguna release publicada. Ese caso se traduce al estado `CheckResult::NoRelease` y se muestra como información normal, no como error. Un 404 no equivale a que el usuario ya tenga la última versión.
 - Una release existente sin `k673-live.exe` se informa como error de empaquetado separado. Los errores HTTP distintos de 404 siguen mostrándose como errores de actualización.
-- La versión base de esta iteración es 0.1.1. Para publicar una actualización posterior hay que incrementar `package.version` en Cargo.toml, actualizar Cargo.lock y crear/push un tag coincidente `vX.Y.Z`.
+- La versión de esta iteración es 0.1.2. Para publicar una actualización posterior hay que incrementar `package.version` en Cargo.toml, actualizar Cargo.lock y crear/push un tag coincidente `vX.Y.Z`.
 - La UI mantiene las operaciones de red fuera del hilo de egui. El usuario confirma la instalación antes de cerrar y reiniciar.
-- La primera release estable ya está publicada como `v0.1.1`, con el asset `k673-live.exe`. El tag apunta al commit `919309ab3cd89cb62f6c6843f18b23a56ab4ecf7`. La ejecución de publicación pasó `cargo test --release`, `cargo build --release --locked` y el paso `Publicar primera release estable`.
+- La release estable anterior es `v0.1.1`, con el asset `k673-live.exe`. La versión actualizada se publica como `v0.1.2` solo después de que la ejecución de Windows Actions pase las pruebas, compile el ejecutable y adjunte el asset.
 - Los artefactos de Actions siguen siendo builds de prueba y no forman parte del canal de actualizaciones.
 - La primera instalación de un binario con el actualizador integrado sigue siendo manual, las versiones anteriores no pueden autoactualizarse porque no contienen este código.
-- La app solo ofrece una actualización cuando la versión de GitHub Releases es numéricamente superior a `CARGO_PKG_VERSION`. Por lo tanto, una instalación `0.1.1` que consulte la release `v0.1.1` debe informar que ya está actualizada. Para probar el mecanismo de actualización desde `0.1.1`, publicar una siguiente versión como `v0.1.2` después de incrementar `Cargo.toml` y `Cargo.lock`.
+- La app solo ofrece una actualización cuando la versión de GitHub Releases es numéricamente superior a `CARGO_PKG_VERSION`. Por lo tanto, una instalación `0.1.1` que consulte la release `v0.1.1` debe informar que ya está actualizada. La actualización `v0.1.2` debe detectarse desde una instalación `0.1.1` porque la comparación de versiones es numérica.
 - La biblioteca de efectos se presenta como galerías horizontales dentro de la pantalla Estudio. No hay un sidebar animado.
 - Los eventos de la bandeja deben procesarse desde `eframe::App::logic`, no desde `ui`: eframe no ejecuta la interfaz cuando la ventana está oculta. La aplicación usa eframe 0.34, cuyo hook `logic` sigue activo en ese estado y recibe las solicitudes de repintado de los callbacks de `tray-icon`. El borde es redimensionable y la zona interactiva se amplía con `style.interaction.resize_grab_radius_side`.
 - **Importante para que el ancho no vuelva a autoajustarse:** llamar `ui.take_available_width()` al principio del closure del `SidePanel`. Egui autoencoge los paneles al tamaño del contenido; `take_available_width()` fuerza al UI hijo a ocupar el ancho disponible y permite que el cambio de tamaño persista al soltar el borde.
