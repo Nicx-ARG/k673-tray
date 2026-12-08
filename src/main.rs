@@ -593,6 +593,10 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0, 0.0, 0.0, 0.0]
+    }
+
     // eframe 0.34 ejecuta logic() aunque la ventana esté oculta. La bandeja se procesa aquí
     // para que los clics sigan llegando cuando no existe un pase visual.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
