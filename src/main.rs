@@ -106,13 +106,14 @@ extern "system" {
     fn EnumWindows(callback: Option<unsafe extern "system" fn(*mut std::ffi::c_void, isize) -> i32>, data: isize) -> i32;
     fn GetWindowThreadProcessId(hwnd: *mut std::ffi::c_void, pid: *mut u32) -> u32;
     fn IsWindowVisible(hwnd: *mut std::ffi::c_void) -> i32;
-    fn SetWindowCompositionAttribute(hwnd: *mut std::ffi::c_void, data: *mut WindowCompositionAttributeData) -> i32;
 }
 
 #[cfg(target_os = "windows")]
 #[link(name = "kernel32")]
 extern "system" {
     fn GetCurrentProcessId() -> u32;
+    fn GetModuleHandleW(name: *const u16) -> *mut std::ffi::c_void;
+    fn GetProcAddress(module: *mut std::ffi::c_void, name: *const u8) -> *mut std::ffi::c_void;
 }
 
 #[cfg(target_os = "windows")]
@@ -147,7 +148,16 @@ fn apply_acrylic_backdrop(opacity: u8) -> bool {
         data: &mut policy as *mut _ as *mut std::ffi::c_void,
         size: std::mem::size_of::<AccentPolicy>(),
     };
-    unsafe { SetWindowCompositionAttribute(search.hwnd, &mut data) != 0 }
+    unsafe {
+        let user32_name: Vec<u16> = "user32.dll".encode_utf16().chain(Some(0)).collect();
+        let module = GetModuleHandleW(user32_name.as_ptr());
+        if module.is_null() { return false; }
+        let symbol = GetProcAddress(module, b"SetWindowCompositionAttribute\\0".as_ptr());
+        if symbol.is_null() { return false; }
+        let set_attribute: unsafe extern "system" fn(*mut std::ffi::c_void, *mut WindowCompositionAttributeData) -> i32 =
+            std::mem::transmute(symbol);
+        set_attribute(search.hwnd, &mut data) != 0
+    }
 }
 
 fn configure_theme(ctx: &egui::Context) {
