@@ -132,7 +132,8 @@ mod tests {
             let mut f = Vec::new();
             for i in 0..8 {
                 let bytes = if i % 2 == 0 { loud.clone() } else { vec![0u8; 2048] };
-                f = e.frame(i as f32 * 0.05, 0.05, bytes, &opts()).unwrap();
+                f = e.frame(i as f32 * 0.05, 0.05, bytes, &opts())
+                    .unwrap_or_else(|err| panic!("el preset '{}' fallo en el cuadro {}: {}", p.id, i, err));
             }
             assert_eq!(f.len(), 378, "{}", p.id);
         }
