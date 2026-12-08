@@ -704,11 +704,6 @@ impl eframe::App for App {
         let audio=self.presets.iter().any(|p|p.id==self.s.preset&&p.audio);
         let preset_name=self.presets.iter().find(|p|p.id==self.s.preset)
             .map(|p|p.name.replace(" (audio)","")).unwrap_or_else(||"Sin preset".into());
-        let status_color=if running {ACCENT}
-            else if status.to_lowercase().contains("error")||status.to_lowercase().contains("no se pudo") {
-                Color32::from_rgb(230,112,119)
-            } else {MUTED};
-
         egui::TopBottomPanel::top("top")
             .frame(
                 egui::Frame::new()
@@ -825,6 +820,8 @@ impl eframe::App for App {
                     .inner_margin(egui::Margin::same(14)),
             )
             .show_animated(ctx, self.s.sidebar_open, |ui| {
+                // Mantener el ancho del panel padre evita que SidePanel lo reduzca al contenido.
+                ui.take_available_width();
                 let progress = fade.clamp(0.0, 1.0);
                 let eased = progress * progress * (3.0 - 2.0 * progress);
                 let inner_rect = ui.max_rect();
@@ -892,8 +889,9 @@ impl eframe::App for App {
                         } else {
                             Stroke::new(1.0, Color32::TRANSPARENT)
                         };
+                        let row_width = content.available_width();
                         let response = content.add_sized(
-                            [content.available_width(), 32.0],
+                            [row_width, 32.0],
                             Button::new(
                                 RichText::new(label)
                                     .size(12.5)
