@@ -544,7 +544,7 @@ impl App {
                 ui.add_space(12.0);
                 card(ui,|ui|{
                     ui.label(RichText::new("Fondo de vidrio").size(15.0).strong());
-                    ui.add(Slider::new(&mut self.s.glass_opacity, 45..=90).suffix(" %").trailing_fill(true));
+                    ui.add(Slider::new(&mut self.s.glass_opacity, 20..=90).suffix(" %").trailing_fill(true));
                     ui.label(RichText::new("Ajusta la intensidad del tinte translúcido. El desenfoque lo aplica Windows.").size(11.0).color(MUTED));
                 });
                 ui.add_space(12.0);
