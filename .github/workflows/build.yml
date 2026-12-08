@@ -19,8 +19,19 @@ jobs:
         run: cargo test --release
       - name: Compilar
         run: cargo build --release --locked
-      - name: Publicar release
-        if: startsWith(github.ref, 'refs/tags/v')
+      # One-time bootstrap: this exact commit message publishes the first
+      # stable release and creates the v0.1.1 tag at this branch revision.
+      - name: Publicar primera release estable
+        if: github.ref == 'refs/heads/feature/audio-visualizers-curated' && github.event.head_commit.message == 'Publish initial v0.1.1 release'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.1
+          target_commitish: feature/audio-visualizers-curated
+          name: K673 en vivo v0.1.1
+          generate_release_notes: true
+          files: target/release/k673-live.exe
+      - name: Publicar release por tag
+        if: startsWith(github.ref, 'refs/tags/v') && github.ref != 'refs/tags/v0.1.1'
         uses: softprops/action-gh-release@v2
         with:
           files: target/release/k673-live.exe
