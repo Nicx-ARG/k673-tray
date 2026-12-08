@@ -247,14 +247,15 @@ impl App {
 }
 
 impl eframe::App for App {
-    // eframe llama a logic() incluso cuando la ventana está oculta. update() no se ejecuta
-    // en ese estado, por lo que los eventos de la bandeja deben procesarse aquí.
+    // eframe 0.34 ejecuta logic() aunque la ventana esté oculta. La bandeja se procesa aquí
+    // para que los clics sigan llegando cuando no existe un pase visual.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         #[cfg(target_os = "windows")]
         self.process_tray(ctx);
     }
 
-    fn update(&mut self,ctx:&egui::Context,_:&mut eframe::Frame) {
+    fn ui(&mut self, root_ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = root_ui.ctx();
         while let Ok(message) = self.update_rx.try_recv() {
             self.update_busy = false;
             match message {
