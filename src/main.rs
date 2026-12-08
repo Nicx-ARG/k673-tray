@@ -708,217 +708,136 @@ impl eframe::App for App {
         let audio=self.presets.iter().any(|p|p.id==self.s.preset&&p.audio);
         let preset_name=self.presets.iter().find(|p|p.id==self.s.preset)
             .map(|p|p.name.replace(" (audio)","")).unwrap_or_else(||"Sin preset".into());
-        // Barra superior: marca, estado del dispositivo y acciones globales.
+        // Navegación global. Estudio y Preferencias son pantallas distintas,
+        // no paneles superpuestos sobre el contenido de trabajo.
         egui::TopBottomPanel::top("top")
             .frame(
                 egui::Frame::new()
                     .fill(SIDEBAR)
                     .stroke(Stroke::new(1.0, BORDER))
-                    .inner_margin(egui::Margin::symmetric(18, 10)),
+                    .inner_margin(egui::Margin::symmetric(22, 12)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    if ui
-                        .add(Button::new("☰").fill(SELECTED).min_size(Vec2::splat(36.0)))
-                        .on_hover_text(if self.s.sidebar_open { "Ocultar biblioteca" } else { "Mostrar biblioteca" })
-                        .clicked()
-                    {
-                        self.s.sidebar_open = !self.s.sidebar_open;
-                    }
-
-                    ui.add_space(5.0);
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("K673").size(19.0).strong().color(TEXT));
+                            ui.label(RichText::new("K673").size(20.0).strong().color(TEXT));
                             ui.label(RichText::new("STUDIO").size(9.0).strong().color(MUTED));
                         });
                         ui.label(RichText::new("Control de iluminación").size(10.5).color(MUTED));
                     });
-
-                    ui.add_space(16.0);
+                    ui.add_space(26.0);
                     ui.separator();
-                    let (dot, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
-                    ui.painter().circle_filled(dot.center(), 4.0, if running { SUCCESS } else { MUTED });
-                    ui.label(
-                        RichText::new(if status.is_empty() { "Iniciando..." } else { &status })
-                            .size(10.5)
-                            .color(MUTED),
-                    );
-
+                    let nav_fill = SELECTED;
+                    if ui.add(Button::new(RichText::new("Estudio").strong()).fill(if !self.settings_open { nav_fill } else { Color32::TRANSPARENT }).min_size(Vec2::new(86.0, 34.0))).clicked() {
+                        self.settings_open = false;
+                    }
+                    if ui.add(Button::new("Preferencias").fill(if self.settings_open { nav_fill } else { Color32::TRANSPARENT }).min_size(Vec2::new(112.0, 34.0))).clicked() {
+                        self.settings_open = true;
+                    }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let settings_label = if self.settings_open { "Volver al efecto" } else { "Configuración" };
-                        if ui.add(Button::new(settings_label).fill(SELECTED).stroke(Stroke::new(1.0, BORDER)).min_size(Vec2::new(112.0, 34.0))).clicked() {
-                            self.settings_open = !self.settings_open;
-                        }
-
                         let label = if running { "Detener y restaurar" } else { "Iniciar en el teclado" };
                         let fill = if running { DANGER } else { SUCCESS };
-                        if ui
-                            .add(
-                                Button::new(RichText::new(label).strong().size(11.5))
-                                    .fill(fill)
-                                    .stroke(Stroke::new(1.0, fill))
-                                    .min_size(Vec2::new(178.0, 34.0)),
-                            )
-                            .clicked()
-                        {
+                        if ui.add(Button::new(RichText::new(label).strong().size(11.5)).fill(fill).stroke(Stroke::new(1.0, fill)).min_size(Vec2::new(178.0, 36.0))).clicked() {
                             let _ = self.tx.send(if running { Cmd::Stop } else { Cmd::Start });
                         }
+                        let (dot, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 4.0, if running { SUCCESS } else { MUTED });
+                        ui.label(RichText::new(if status.is_empty() { "Iniciando..." } else { &status }).size(10.5).color(MUTED));
                     });
                 });
             });
 
-        // Inspector derecho persistente: controles del efecto o preferencias de la app.
-        // La composición ya no cambia de columnas según el ancho de la ventana.
-        egui::SidePanel::right("inspector")
-            .resizable(true)
-            .default_width(306.0)
-            .width_range(250.0..=390.0)
-            .frame(
-                egui::Frame::new()
-                    .fill(SIDEBAR)
-                    .stroke(Stroke::new(1.0, BORDER))
-                    .inner_margin(egui::Margin::same(14)),
-            )
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt("inspector_scroll")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.label(RichText::new("CONTROLES").size(9.0).strong().color(MUTED));
-                        ui.add_space(4.0);
-                        self.settings_panel(ui, audio);
-                    });
-            });
-
-        // Biblioteca izquierda. Se elimina el desplazamiento manual del contenido:
-        // el panel y todos sus hijos comparten la animación y el recorte de egui.
-        let sidebar_response = egui::SidePanel::left("presets")
-            .resizable(true)
-            .show_separator_line(false)
-            .default_width(self.s.sidebar_width as f32)
-            .width_range(160.0..=420.0)
-            .frame(
-                egui::Frame::new()
-                    .fill(SIDEBAR)
-                    .stroke(Stroke::new(1.0, BORDER))
-                    .inner_margin(egui::Margin::same(12)),
-            )
-            .show_animated(ctx, self.s.sidebar_open, |ui| {
-                ui.take_available_width();
-                egui::ScrollArea::vertical()
-                    .id_salt("preset_library_scroll")
-                    .auto_shrink([false, false])
-                    .show(ui, |content| {
-                        // Reservar un pequeño carril interno para que el thumb nunca
-                        // se superponga con los contadores de categoría ni con los nombres.
-                        content.set_width((content.available_width() - 18.0).max(120.0));
-                        content.label(RichText::new("BIBLIOTECA").size(9.0).strong().color(MUTED));
-                        content.add_space(5.0);
-                        content.heading(RichText::new("Efectos").size(22.0));
-                        content.add_space(10.0);
-                        content.add(
-                            TextEdit::singleline(&mut self.preset_filter)
-                                .desired_width(f32::INFINITY)
-                                .hint_text("Buscar efecto"),
-                        );
-                        content.add_space(15.0);
-
-                        let query = self.preset_filter.trim().to_lowercase();
-                        for (title, want_audio) in [("AUDIO", true), ("RGB", false)] {
-                            let count = self.presets.iter()
-                                .filter(|p| p.audio == want_audio && p.name.to_lowercase().contains(&query))
-                                .count();
-
-                            content.horizontal(|ui| {
-                                ui.label(RichText::new(title).size(9.0).strong().color(MUTED));
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    ui.label(RichText::new(format!("{count:02}")).size(9.0).strong().color(TEXT));
-                                });
-                            });
-                            content.add_space(5.0);
-
-                            for p in self.presets.iter().filter(|p| p.audio == want_audio && p.name.to_lowercase().contains(&query)) {
-                                let label = p.name.replace(" (audio)", "");
-                                let selected = self.s.preset == p.id;
-                                let row_width = content.available_width();
-                                let response = content.add_sized(
-                                    [row_width, 31.0],
-                                    Button::new(if selected {
-                                        RichText::new(label).size(12.0).strong().color(TEXT)
-                                    } else {
-                                        RichText::new(label).size(12.0).color(MUTED)
-                                    })
-                                    .fill(if selected { SELECTED } else { Color32::TRANSPARENT })
-                                    .stroke(Stroke::new(1.0, if selected { BORDER } else { Color32::TRANSPARENT })),
-                                );
-                                if response.clicked() {
-                                    self.s.select_preset(&p.id);
-                                }
-                            }
-                            content.add_space(14.0);
-                        }
-
-                        if self.presets.iter().all(|p| !p.name.to_lowercase().contains(&query)) {
-                            content.label(RichText::new("No se encontraron efectos.").size(11.0).color(MUTED));
-                        }
-
-                        content.separator();
-                        content.add_space(9.0);
-                        content.label(RichText::new("REDRAGON K673SP").size(9.0).strong().color(MUTED));
-                        content.label(RichText::new("Conexión USB por cable").size(10.5).color(MUTED));
-                    });
-            });
-
-        if self.s.sidebar_open {
-            if let Some(panel) = sidebar_response {
-                let width = panel.response.rect.width();
-                if (160.0..=420.0).contains(&width) {
-                    self.s.sidebar_width = width.round() as u32;
-                }
-            }
-        }
-
-        // Escenario central: el teclado domina la pantalla y la información queda subordinada.
+        // Una sola superficie principal a pantalla completa. La biblioteca deja
+        // de ocupar una columna fija y pasa a ser un selector horizontal por grupos.
         egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(BACKGROUND)
-                    .inner_margin(egui::Margin::symmetric(26, 22)),
-            )
+            .frame(egui::Frame::new().fill(BACKGROUND).inner_margin(egui::Margin::symmetric(28, 22)))
             .show(ctx, |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt("stage_scroll")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
+                if self.settings_open {
+                    // Preferencias como página opaca e independiente: no hay contenido
+                    // del estudio visible detrás ni mezcla de textos por transparencia.
+                    egui::Frame::new()
+                        .fill(BACKGROUND)
+                        .inner_margin(egui::Margin::symmetric(18, 12))
+                        .show(ui, |ui| {
+                            ui.set_max_width(920.0);
+                            ui.label(RichText::new("K673 STUDIO  /  APLICACIÓN").size(9.0).strong().color(MUTED));
+                            ui.add_space(5.0);
+                            ui.heading(RichText::new("Preferencias").size(29.0).strong());
+                            ui.label(RichText::new("Comportamiento, apariencia y mantenimiento de la aplicación.").size(12.0).color(MUTED));
+                            ui.add_space(18.0);
+                            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                                self.app_settings_panel(ui, ctx, running);
+                            });
+                        });
+                } else {
+                    egui::ScrollArea::vertical().id_salt("studio_workspace").auto_shrink([false, false]).show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
                                 ui.label(RichText::new(if audio { "VISUALIZADOR DE AUDIO" } else { "EFECTO RGB" }).size(9.0).strong().color(MUTED));
-                                ui.add_space(5.0);
+                                ui.add_space(3.0);
                                 ui.heading(RichText::new(&preset_name).size(27.0).strong());
-                                ui.label(
-                                    RichText::new(if audio { "Respuesta visual en tiempo real" } else { "Iluminación del teclado" })
-                                        .size(11.5)
-                                        .color(MUTED),
-                                );
+                                ui.label(RichText::new(if audio { "Respuesta visual en tiempo real" } else { "Iluminación del teclado" }).size(11.5).color(MUTED));
                             });
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if running {
-                                    ui.horizontal(|ui| {
-                                        let (dot, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
-                                        ui.painter().circle_filled(dot.center(), 4.0, SUCCESS);
-                                        ui.label(RichText::new("EN FUNCIONAMIENTO").size(9.0).strong().color(TEXT));
-                                    });
-                                }
+                                ui.label(RichText::new(if running { "EN EL TECLADO" } else { "VISTA PREVIA" }).size(9.0).strong().color(if running { SUCCESS } else { MUTED }));
                             });
                         });
 
-                        ui.add_space(22.0);
-                        ui.separator();
-                        ui.add_space(20.0);
-                        self.preview(ui, &colors);
                         ui.add_space(16.0);
                         ui.separator();
+                        ui.add_space(14.0);
+                        ui.label(RichText::new("BIBLIOTECA DE EFECTOS").size(9.0).strong().color(MUTED));
+                        ui.add_space(8.0);
+                        ui.add_sized([ui.available_width().min(420.0), 34.0],
+                            TextEdit::singleline(&mut self.preset_filter).hint_text("Buscar un efecto por nombre"));
+                        let query = self.preset_filter.trim().to_lowercase();
+
+                        for (title, want_audio) in [("AUDIO", true), ("RGB", false)] {
+                            let matching: Vec<_> = self.presets.iter()
+                                .filter(|p| p.audio == want_audio && p.name.to_lowercase().contains(&query))
+                                .cloned().collect();
+                            ui.add_space(12.0);
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(title).size(10.0).strong().color(TEXT));
+                                ui.label(RichText::new(format!("{:02} efectos", matching.len())).size(9.0).color(MUTED));
+                            });
+                            ui.add_space(6.0);
+                            if matching.is_empty() {
+                                ui.label(RichText::new("No hay efectos que coincidan con la búsqueda.").size(11.0).color(MUTED));
+                            } else {
+                                egui::ScrollArea::horizontal().id_salt(if want_audio { "audio_effect_gallery" } else { "rgb_effect_gallery" }).show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        for p in &matching {
+                                            let label = p.name.replace(" (audio)", "");
+                                            let selected = self.s.preset == p.id;
+                                            let fill = if selected { SELECTED } else { CARD };
+                                            let stroke = if selected { ACCENT } else { BORDER };
+                                            let response = ui.add_sized(
+                                                [164.0, 58.0],
+                                                Button::new(
+                                                    egui::RichText::new(label).size(12.0).strong()
+                                                        .color(if selected { TEXT } else { MUTED })
+                                                ).fill(fill).stroke(Stroke::new(if selected { 1.4 } else { 0.8 }, stroke))
+                                            );
+                                            if response.clicked() {
+                                                self.s.select_preset(&p.id);
+                                            }
+                                        }
+                                    });
+                                });
+                            }
+                        }
+
+                        ui.add_space(18.0);
+                        ui.separator();
+                        ui.add_space(15.0);
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("ESCENARIO").size(9.0).strong().color(MUTED));
+                            ui.label(RichText::new("Vista del teclado en tiempo real").size(10.0).color(MUTED));
+                        });
+                        ui.add_space(12.0);
+                        self.preview(ui, &colors);
                         ui.add_space(10.0);
                         ui.horizontal_wrapped(|ui| {
                             ui.label(RichText::new(format!("{} FPS", self.s.fps)).size(10.0).color(MUTED));
@@ -928,54 +847,25 @@ impl eframe::App for App {
                             if audio {
                                 ui.label(RichText::new("REACTIVO AL AUDIO").size(9.0).strong().color(MUTED));
                             }
-                            if !running {
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    ui.label(RichText::new("VISTA LOCAL").size(9.0).color(MUTED));
-                                });
-                            }
+                            ui.label(RichText::new(if running { "MODO EN VIVO" } else { "SOLO VISTA PREVIA" }).size(9.0).color(MUTED));
                         });
+
+                        ui.add_space(18.0);
+                        ui.separator();
+                        ui.add_space(8.0);
+                        egui::CollapsingHeader::new(RichText::new("Controles del efecto").size(14.0).strong())
+                            .default_open(true)
+                            .show(ui, |ui| {
+                                ui.label(RichText::new("Estos parámetros pertenecen al efecto seleccionado.").size(11.0).color(MUTED));
+                                self.settings_panel(ui, audio);
+                            });
                     });
+                }
             });
 
-        // La configuración general entra como una hoja lateral superpuesta.
-        // El contenedor completo se desplaza desde fuera de la ventana, sin animar
-        // la opacidad de los textos por separado.
-        let settings_progress = ctx.animate_bool(egui::Id::new("app_settings_sheet"), self.settings_open);
-        if settings_progress > 0.001 {
-            let screen_rect = ctx.input(|i| i.screen_rect());
-            let sheet_width = 350.0;
-            let top_offset = 54.0;
-            let sheet_height = (screen_rect.height() - top_offset).max(240.0);
-            let sheet_x = screen_rect.right() - sheet_width * settings_progress;
-            egui::Area::new(egui::Id::new("app_settings_sheet_area"))
-                .order(egui::Order::Foreground)
-                .fixed_pos(Pos2::new(sheet_x, screen_rect.top() + top_offset))
-                .show(ctx, |ui| {
-                    ui.set_min_size(Vec2::new(sheet_width, sheet_height));
-                    ui.set_max_size(Vec2::new(sheet_width, sheet_height));
-                    egui::Frame::new()
-                        .fill(SIDEBAR)
-                        .stroke(Stroke::new(1.0, BORDER))
-                        .inner_margin(egui::Margin::same(14))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new("PREFERENCIAS").size(9.0).strong().color(MUTED));
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if ui.small_button("Cerrar").clicked() {
-                                        self.settings_open = false;
-                                    }
-                                });
-                            });
-                            ui.separator();
-                            egui::ScrollArea::vertical()
-                                .id_salt("app_settings_sheet_scroll")
-                                .auto_shrink([false, false])
-                                .show(ui, |ui| self.app_settings_panel(ui, ctx, running));
-                        });
-                });
-        }
-
         self.s.ui_scale = self.s.ui_scale.clamp(75, 150);
+        self.s.sidebar_width = self.s.sidebar_width.clamp(160, 420);
+
         self.s.sidebar_width = self.s.sidebar_width.clamp(160, 420);
         self.s.sync_active_preset();
         let target_zoom = self.s.ui_scale as f32 / 100.0;
