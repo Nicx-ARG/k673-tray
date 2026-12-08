@@ -26,7 +26,6 @@ const BACKGROUND: Color32 = Color32::from_rgba_premultiplied(12, 12, 14, 158);
 const SIDEBAR: Color32 = Color32::from_rgba_premultiplied(20, 20, 23, 184);
 const CARD: Color32 = Color32::from_rgba_premultiplied(29, 29, 33, 196);
 const BORDER: Color32 = Color32::from_rgb(62, 62, 68);
-const ACTIVE_DARK: Color32 = Color32::from_rgb(48, 48, 53);
 const SELECTED: Color32 = Color32::from_rgb(53, 53, 59);
 const SUCCESS: Color32 = Color32::from_rgb(42, 145, 82);
 const DANGER: Color32 = Color32::from_rgb(176, 58, 58);
@@ -331,7 +330,7 @@ impl App {
         }
     }
 
-    fn settings_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, audio: bool, running: bool) {
+    fn settings_panel(&mut self, ui: &mut egui::Ui, audio: bool) {
                 ui.add_space(12.0);
                 card(ui,|ui|{
                     ui.label(RichText::new("Ajustes del efecto").size(15.0).strong());
@@ -788,7 +787,7 @@ impl eframe::App for App {
                     .show(ui, |ui| {
                         ui.label(RichText::new("CONTROLES").size(9.0).strong().color(MUTED));
                         ui.add_space(4.0);
-                        self.settings_panel(ui, ctx, audio, running);
+                        self.settings_panel(ui, audio);
                     });
             });
 
@@ -960,7 +959,7 @@ impl eframe::App for App {
                         .inner_margin(egui::Margin::same(14))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new("CONFIGURACIÓN").size(9.0).strong().color(MUTED));
+                                ui.label(RichText::new("PREFERENCIAS").size(9.0).strong().color(MUTED));
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if ui.small_button("Cerrar").clicked() {
                                         self.settings_open = false;
