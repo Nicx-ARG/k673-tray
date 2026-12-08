@@ -99,7 +99,7 @@ fn configure_theme(ctx: &egui::Context) {
     style.spacing.item_spacing = Vec2::new(12.0, 11.0);
     style.spacing.button_padding = Vec2::new(11.0, 7.0);
     style.spacing.slider_width = 180.0;
-    style.animation_time = 0.30;
+    style.animation_time = 0.45;
     style.interaction.resize_grab_radius_side = 12.0;
     style.spacing.scroll.bar_inner_margin = 15.0;
     style.visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(5);
@@ -610,7 +610,7 @@ impl eframe::App for App {
             .width_range(160.0..=420.0)
             .frame(egui::Frame::new().fill(SIDEBAR).stroke(Stroke::new(1.0, BORDER)).inner_margin(egui::Margin::same(14)))
             .show_animated(ctx, self.s.sidebar_open, |ui| {
-                let opacity = fade * fade * (3.0 - 2.0 * fade);
+                let opacity = (fade * fade * (3.0 - 2.0 * fade)).powf(1.35);
                 ui.set_opacity(opacity);
                 // SidePanel auto-shrinks to its content unless the child UI
                 // explicitly takes the available width. Without this, dragging
