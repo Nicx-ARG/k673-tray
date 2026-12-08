@@ -312,8 +312,8 @@ impl App {
         let w=ui.available_width().min(1240.0);
         let (rect,_)=ui.allocate_exact_size(Vec2::new(w,w/2.615),Sense::hover());
         let painter=ui.painter_at(rect);
-        painter.rect_filled(rect,3.0,Color32::from_rgb(16,17,16));
-        painter.rect_stroke(rect,3.0,Stroke::new(1.0,Color32::from_rgb(48,45,40)),StrokeKind::Inside);
+        painter.rect_filled(rect,3.0,Color32::from_rgb(15,15,17));
+        painter.rect_stroke(rect,3.0,Stroke::new(1.0,Color32::from_rgb(48,48,53)),StrokeKind::Inside);
         // Un margen pequeño evita recortar las teclas exteriores sin exagerar la separación.
         let board=rect.shrink(5.5);
         for (i,k) in self.keys.iter().enumerate() {
@@ -849,12 +849,11 @@ impl eframe::App for App {
                                 let row_width = content.available_width();
                                 let response = content.add_sized(
                                     [row_width, 31.0],
-                                    Button::new(
-                                        RichText::new(label)
-                                            .size(12.0)
-                                            .strong_if(selected)
-                                            .color(if selected { TEXT } else { MUTED }),
-                                    )
+                                    Button::new(if selected {
+                                        RichText::new(label).size(12.0).strong().color(TEXT)
+                                    } else {
+                                        RichText::new(label).size(12.0).color(MUTED)
+                                    })
                                     .fill(if selected { SELECTED } else { Color32::TRANSPARENT })
                                     .stroke(Stroke::new(1.0, if selected { BORDER } else { Color32::TRANSPARENT })),
                                 );
