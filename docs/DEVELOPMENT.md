@@ -74,7 +74,7 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 
 ## Interfaz y rendimiento
 
-- Tema oscuro de grafito con acento verde agua, contraste alto y controles agrupados en tarjetas.
+- Tema oscuro de grafito con acento arena cálida, contraste alto y controles agrupados en tarjetas.
 - La escala global usa `egui::Context::set_zoom_factor` y se persiste en `Settings.ui_scale`. Rango permitido: 75% a 150%.
 - Ctrl + rueda del mouse se lee mediante `InputState::zoom_delta`. El zoom debe actualizarse en pasos globales, no reconstruyendo tamaños de fuente o widgets individualmente.
 - `Settings.per_preset` activa la configuración independiente. `preset_options` almacena un `PresetOptions` por ID de preset. Los ajustes compartidos siguen siendo el modo predeterminado para mantener compatibilidad con archivos anteriores.
@@ -113,6 +113,8 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 5. Probar Ctrl + rueda y el control de escala, comprobar los límites 75%-150%, restablecer al 100% y confirmar que el valor persiste al reiniciar.
 6. Activar los ajustes independientes, configurar dos presets con velocidades o colores distintos, alternar entre ellos y confirmar que cada uno recupera sus valores. Desactivar la opción y verificar que vuelven a compartir los ajustes.
 7. Comparar RAM y CPU en reposo, con vista previa y en modo en vivo. La referencia anterior del usuario era aproximadamente 38 MB.
+8. Probar el panel lateral: arrastrar el borde varias veces, confirmar el rango de 160 a 420 px, ocultar/mostrar con el botón superior, comprobar la animación y reiniciar para verificar que el ancho se conserva. Comprobar que la barra de desplazamiento no invade visualmente los nombres.
+9. Probar el actualizador en dos escenarios distintos: sin releases (debe mostrar el estado informativo de que todavía no hay versión publicada, sin PowerShell visible) y con una release nueva que incluya `k673-live.exe` (comprobar descarga, aplicación, reemplazo y reinicio). La CI solo verifica compilación y tests, no el flujo real de actualización en una PC Windows.
 
 ## Reglas para cambios futuros
 
@@ -129,8 +131,11 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 - La app consulta únicamente la API de GitHub Releases del repositorio oficial `Nicx-ARG/k673-tray`.
 - Las releases publicadas con tags `vX.Y.Z` adjuntan `k673-live.exe` al terminar los tests y la compilación de Windows.
 - El actualizador descarga el asset de esa release por HTTPS y valida el host/ruta esperados antes de guardarlo en un directorio temporal.
-- En Windows no se sobrescribe un ejecutable que está en uso: se inicia un proceso PowerShell auxiliar que espera el PID de la app, reemplaza el archivo y vuelve a iniciar la aplicación.
+- La consulta, descarga y aplicación usan PowerShell como proceso auxiliar en Windows. Todos los procesos se lanzan con `CREATE_NO_WINDOW` (y el instalador también con `-WindowStyle Hidden`) para que no aparezca una consola al usuario.
+- `releases/latest` devuelve HTTP 404 cuando todavía no existe ninguna release publicada. Ese caso se traduce al estado `CheckResult::NoRelease` y se muestra como información normal, no como error. Un 404 no equivale a que el usuario ya tenga la última versión.
+- Una release existente sin `k673-live.exe` se informa como error de empaquetado separado. Los errores HTTP distintos de 404 siguen mostrándose como errores de actualización.
 - La versión base de esta iteración es 0.1.1. Para publicar una actualización posterior hay que incrementar `package.version` en Cargo.toml, actualizar Cargo.lock y crear/push un tag coincidente `vX.Y.Z`.
 - La UI mantiene las operaciones de red fuera del hilo de egui. El usuario confirma la instalación antes de cerrar y reiniciar.
-- La primera versión del actualizador requiere una release publicada. Los artefactos de Actions no son un canal estable de actualizaciones.
-- La biblioteca lateral se puede ocultar desde el botón superior y redimensionar arrastrando su borde. El ancho se guarda en Settings.
+- La primera versión del actualizador requiere una release publicada. Los artefactos de Actions no son un canal estable de actualizaciones. La primera instalación de un binario con el actualizador integrado sigue siendo manual, las versiones anteriores no pueden autoactualizarse porque no contienen este código.
+- La biblioteca lateral usa `SidePanel::show_animated` para desplegarse/plegarse con transición. El borde es redimensionable y la zona interactiva se amplía con `style.interaction.resize_grab_radius_side`; el ancho real del rectángulo de panel se guarda en `Settings.sidebar_width` después de cada frame. No calcularlo con `ui.available_width()`, porque ese valor excluye márgenes internos.
+- El estilo de desplazamiento aumenta `bar_inner_margin` para que el thumb no quede pegado a los nombres de los presets. Si se modifica el tema, conservar una separación visible entre ambos.
