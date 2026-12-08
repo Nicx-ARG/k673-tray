@@ -52,7 +52,7 @@ Los presets siguen en JavaScript para compartir motor con otras interfaces. Engi
 - Medios y agudos se resumen con RMS. Graves combinan RMS y pico para evitar diluir notas estrechas entre los bins de la banda, y usan una referencia adaptativa independiente.
 - La detección de golpes usa una envolvente de ataque rápido, baseline lento, subida entre cuadros e intervalo mínimo entre eventos. Los umbrales deben validarse con audio real, ya que los tests sintéticos no predicen la mezcla ni el volumen de cada canción.
 - bass_sens va del 50% al 300%, con 140% por defecto. Se aplica solo a graves, no a la sensibilidad general.
-- Anillos de graves depende de a.beat y a.bassS. No agregar más efectos de graves hasta que el usuario valide la detección con música real.
+- Los visualizadores de audio nuevos separan la respuesta por bandas. Pulso de graves depende de `a.bassS`, Voces de `a.mid`, Agudos de `a.treble` y Cascada espectral de `a.bars`. Las pruebas sintéticas cubren esas cuatro entradas; la calibración final todavía requiere música real.
 - Pulso radial es el preset favorito actual. RADIAL_INTENSITY = 0.5 es ganancia de respuesta del audio, no un límite de brillo. No cambiarla sin comparar visualmente.
 - Pulso radial debe producir un cuadro completamente negro durante el silencio sostenido. Su estado no debe conservar un radio mínimo que ilumine las teclas centrales.
 
