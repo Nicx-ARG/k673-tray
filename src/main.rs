@@ -182,7 +182,7 @@ fn configure_system_font(ctx: &egui::Context) {
     {
         let windows_dir = std::env::var_os("WINDIR")
             .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(r"C:\\Windows"));
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
         let font_path = windows_dir.join("Fonts").join("segoeui.ttf");
         if let Ok(bytes) = std::fs::read(font_path) {
             let mut fonts = egui::FontDefinitions::default();
