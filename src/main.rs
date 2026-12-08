@@ -208,12 +208,13 @@ fn configure_theme(ctx: &egui::Context) {
 }
 
 fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    // Agrupación editorial plana: separar secciones sin convertir cada ajuste en una tarjeta.
     egui::Frame::new()
-        .fill(CARD)
-        .stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(egui::CornerRadius::same(4))
-        .inner_margin(14)
+        .fill(Color32::TRANSPARENT)
+        .stroke(Stroke::NONE)
+        .inner_margin(egui::Margin::symmetric(0, 10))
         .show(ui, add);
+    ui.separator();
 }
 
 #[cfg(target_os = "windows")]
@@ -306,8 +307,8 @@ impl App {
         let w=ui.available_width().min(1240.0);
         let (rect,_)=ui.allocate_exact_size(Vec2::new(w,w/2.615),Sense::hover());
         let painter=ui.painter_at(rect);
-        painter.rect_filled(rect,7.0,Color32::from_rgb(16,17,16));
-        painter.rect_stroke(rect,7.0,Stroke::new(1.0,Color32::from_rgb(48,45,40)),StrokeKind::Inside);
+        painter.rect_filled(rect,3.0,Color32::from_rgb(16,17,16));
+        painter.rect_stroke(rect,3.0,Stroke::new(1.0,Color32::from_rgb(48,45,40)),StrokeKind::Inside);
         // Un margen pequeño evita recortar las teclas exteriores sin exagerar la separación.
         let board=rect.shrink(5.5);
         for (i,k) in self.keys.iter().enumerate() {
