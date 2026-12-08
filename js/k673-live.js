@@ -45,13 +45,17 @@ const LIVE = (() => {
     const shiftRow = rows.find(row => row.some(p => p.off === 12));
     const pgUp = down.find(p => p.off === 279);
     const pgDn = down.find(p => p.off === 282);
-    const upperRows = rows.slice(0, 4).reverse().flatMap((row, i) =>
-      row.slice().sort((a,b) => (i % 2 ? a.x - b.x : b.x - a.x)));
+    const upperRows = rows.slice(0, 4).reverse().flatMap((row, i) => {
+      const ordered = row.slice().sort((a,b) => (i % 2 ? a.x - b.x : b.x - a.x));
+      return i === 0 ? ordered.filter(p => p.off !== 279) : ordered;
+    });
+    const topReturn = rows[0].slice().sort((a,b) => b.x - a.x);
     const repeatedSpace = space ? [space, space] : [];
     const returnPath = [
       ...(bottomLeft && shiftRow ? [bottomLeft, ...shiftRow] : []),
       ...(pgDn && pgUp ? [pgUp] : []),
-      ...upperRows
+      ...upperRows,
+      ...topReturn
     ];
     return [...down.flatMap(p => p === space ? [p, ...repeatedSpace] : [p]), ...returnPath];
   })();
