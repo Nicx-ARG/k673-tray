@@ -92,7 +92,7 @@ impl Audio {
             f => return Err(format!("formato de audio no soportado: {f:?}")),
         }.map_err(|e| e.to_string())?;
         stream.play().map_err(|e| e.to_string())?;
-        Ok(Audio { _stream: stream, shared, left_spec: Spectrum::new(), right_spec: Spectrum::new(), samples_l: Vec::with_capacity(N), samples_r: Vec::with_capacity(N), rate, last_restart: Instant::now() })
+        Ok(Audio { _stream: stream, shared, left_spec: Spectrum::new(), right_spec: Spectrum::new(), samples_l: Vec::with_capacity(N), samples_r: Vec::with_capacity(N), rate, last_restart: Instant::now() - Duration::from_secs(10) })
     }
     /// Detecta si WASAPI dejó de entregar callbacks mientras el stream sigue activo.
     /// El worker puede reconstruir el stream sin exigir pausar y reanudar la música.
