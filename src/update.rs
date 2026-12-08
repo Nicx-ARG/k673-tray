@@ -59,8 +59,12 @@ pub fn check_latest() -> Result<CheckResult, String> {
         API
     );
     let raw = powershell(&script)?;
+    parse_check_response(&raw)
+}
+
+fn parse_check_response(raw: &str) -> Result<CheckResult, String> {
     let json: Value =
-        serde_json::from_str(&raw).map_err(|e| format!("respuesta de GitHub inválida: {e}"))?;
+        serde_json::from_str(raw).map_err(|e| format!("respuesta de GitHub inválida: {e}"))?;
 
     match json["state"].as_str() {
         Some("no_release") => Ok(CheckResult::NoRelease),
@@ -184,8 +188,14 @@ mod tests {
     }
 
     #[test]
-    fn no_release_is_a_distinct_state() {
-        let result: CheckResult = CheckResult::NoRelease;
+    fn parses_missing_release_as_an_informational_state() {
+        let result = super::parse_check_response(r#"{"state":"no_release"}"#).unwrap();
         assert!(matches!(result, CheckResult::NoRelease));
+    }
+
+    #[test]
+    fn missing_release_asset_is_reported_separately() {
+        let result = super::parse_check_response(r#"{"state":"missing_asset"}"#);
+        assert!(result.unwrap_err().contains("no contiene"));
     }
 }
