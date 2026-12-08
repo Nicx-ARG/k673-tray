@@ -19,9 +19,9 @@ const ACCENT: Color32 = Color32::from_rgb(203, 166, 112);
 const TEXT: Color32 = Color32::from_rgb(239, 235, 226);
 const MUTED: Color32 = Color32::from_rgb(157, 158, 155);
 const BACKGROUND: Color32 = Color32::from_rgb(20, 22, 24);
-const SIDEBAR: Color32 = Color32::from_rgb(25, 27, 29);
-const CARD: Color32 = Color32::from_rgb(29, 31, 33);
-const BORDER: Color32 = Color32::from_rgb(54, 55, 54);
+const SIDEBAR: Color32 = Color32::from_rgb(26, 27, 26);
+const CARD: Color32 = Color32::from_rgb(32, 31, 29);
+const BORDER: Color32 = Color32::from_rgb(65, 60, 52);
 
 const SWATCHES: [(&str, [u8; 3]); 10] = [
     ("Blanco", [255, 255, 255]), ("Blanco cálido", [255, 214, 170]),
@@ -81,17 +81,17 @@ fn configure_theme(ctx: &egui::Context) {
     visuals.panel_fill = BACKGROUND;
     visuals.window_fill = CARD;
     visuals.extreme_bg_color = Color32::from_rgb(12, 15, 20);
-    visuals.faint_bg_color = Color32::from_rgb(31, 38, 49);
+    visuals.faint_bg_color = Color32::from_rgb(36, 33, 29);
     visuals.window_stroke = Stroke::new(1.0, BORDER);
-    visuals.selection.bg_fill = Color32::from_rgb(33, 72, 69);
+    visuals.selection.bg_fill = Color32::from_rgb(71, 55, 38);
     visuals.selection.stroke = Stroke::new(1.0, ACCENT);
     visuals.widgets.noninteractive.bg_fill = CARD;
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
-    visuals.widgets.inactive.bg_fill = Color32::from_rgb(34, 42, 54);
+    visuals.widgets.inactive.bg_fill = Color32::from_rgb(39, 37, 33);
     visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER);
-    visuals.widgets.hovered.bg_fill = Color32::from_rgb(43, 58, 69);
+    visuals.widgets.hovered.bg_fill = Color32::from_rgb(53, 47, 39);
     visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT);
-    visuals.widgets.active.bg_fill = Color32::from_rgb(33, 72, 69);
+    visuals.widgets.active.bg_fill = Color32::from_rgb(70, 55, 39);
     visuals.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
     visuals.slider_trailing_fill = true;
     ctx.set_visuals(visuals);
@@ -196,7 +196,7 @@ impl App {
     }
 
     fn preview(&self, ui: &mut egui::Ui, colors: &[[u8;3]]) {
-        let w=ui.available_width().min(940.0);
+        let w=ui.available_width().min(1240.0);
         let (rect,_)=ui.allocate_exact_size(Vec2::new(w,w/2.615),Sense::hover());
         let painter=ui.painter_at(rect);
         painter.rect_filled(rect,4.0,Color32::from_rgb(11,14,19));
