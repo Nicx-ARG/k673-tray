@@ -734,7 +734,7 @@ impl eframe::App for App {
             .show_animated(ctx, self.s.sidebar_open, |ui| {
                 // El texto termina de desvanecerse antes de que el panel lo recorte.
                 // En apertura, vuelve a aparecer cuando ya hay espacio suficiente.
-                let opacity = (fade * 2.5).clamp(0.0, 1.0);
+                let opacity = ((fade - 0.65) / 0.35).clamp(0.0, 1.0);
                 let fade_color = |color: Color32| Color32::from_rgba_unmultiplied(
                     color.r(), color.g(), color.b(),
                     (color.a() as f32 * opacity).round() as u8
