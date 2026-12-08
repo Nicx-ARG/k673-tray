@@ -6,6 +6,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     fs,
     io::Write,
     path::{Path, PathBuf},
@@ -13,6 +14,24 @@ use std::{
     thread::sleep,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct PresetOptions {
+    pub fps: u32,
+    pub speed: u32,
+    pub bass_sens: u32,
+    pub bright: u32,
+    pub sens: u32,
+    pub floor: u32,
+    pub use_color: bool,
+    pub color: [u8; 3],
+}
+impl Default for PresetOptions {
+    fn default() -> Self {
+        Self { fps: 30, speed: 100, bass_sens: 140, bright: 80, sens: 100, floor: 6, use_color: false, color: [255, 255, 255] }
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -27,13 +46,70 @@ pub struct Settings {
     pub floor: u32,
     pub use_color: bool,
     pub color: [u8; 3],
+    pub ui_scale: u32,
+    pub per_preset: bool,
+    pub preset_options: BTreeMap<String, PresetOptions>,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { preset: "arcoiris".into(), fps: 30, speed: 100, bass_sens: 140, minimize_to_tray: true, bright: 80, sens: 100, floor: 6, use_color: false, color: [255, 255, 255] }
+        Settings {
+            preset: "arcoiris".into(), fps: 30, speed: 100, bass_sens: 140,
+            minimize_to_tray: true, bright: 80, sens: 100, floor: 6,
+            use_color: false, color: [255, 255, 255], ui_scale: 100,
+            per_preset: false, preset_options: BTreeMap::new(),
+        }
     }
 }
 impl Settings {
+    fn effect_options(&self) -> PresetOptions {
+        PresetOptions {
+            fps: self.fps, speed: self.speed, bass_sens: self.bass_sens,
+            bright: self.bright, sens: self.sens, floor: self.floor,
+            use_color: self.use_color, color: self.color,
+        }
+    }
+
+    fn apply_effect_options(&mut self, options: PresetOptions) {
+        self.fps = options.fps;
+        self.speed = options.speed;
+        self.bass_sens = options.bass_sens;
+        self.bright = options.bright;
+        self.sens = options.sens;
+        self.floor = options.floor;
+        self.use_color = options.use_color;
+        self.color = options.color;
+    }
+
+    /// Switches preset while keeping an independent settings snapshot when enabled.
+    pub fn select_preset(&mut self, preset: &str) {
+        if self.preset == preset {
+            return;
+        }
+        if self.per_preset {
+            let current = self.effect_options();
+            self.preset_options.insert(self.preset.clone(), current.clone());
+            self.preset = preset.to_owned();
+            let next = self.preset_options.get(preset).cloned().unwrap_or(current);
+            self.apply_effect_options(next.clone());
+            self.preset_options.entry(preset.to_owned()).or_insert(next);
+        } else {
+            self.preset = preset.to_owned();
+        }
+    }
+
+    pub fn set_per_preset(&mut self, enabled: bool) {
+        if enabled && !self.per_preset {
+            self.preset_options.insert(self.preset.clone(), self.effect_options());
+        }
+        self.per_preset = enabled;
+    }
+
+    pub fn sync_active_preset(&mut self) {
+        if self.per_preset {
+            self.preset_options.insert(self.preset.clone(), self.effect_options());
+        }
+    }
+
     fn opts(&self) -> Opts {
         Opts {
             sens: self.sens as f32 / 100.0,
@@ -437,11 +513,35 @@ mod tests {
     }
 
     #[test]
-    fn settings_roundtrip_preserves_effect_speed() {
+    fn settings_roundtrip_preserves_effect_speed_and_ui_preferences() {
         let dir = tmp("settings-speed");
-        let settings = Settings { speed: 175, bass_sens: 210, minimize_to_tray: false, ..Settings::default() };
+        let mut settings = Settings { speed: 175, bass_sens: 210, minimize_to_tray: false, ui_scale: 125, ..Settings::default() };
+        settings.set_per_preset(true);
+        settings.preset_options.insert("pulso".into(), PresetOptions { speed: 65, ..PresetOptions::default() });
         save_settings(&dir, &settings).unwrap();
         assert_eq!(load_settings(&dir), settings);
+    }
+
+    #[test]
+    fn each_preset_keeps_its_own_effect_settings() {
+        let mut settings = Settings::default();
+        settings.set_per_preset(true);
+        settings.speed = 175;
+        settings.bright = 65;
+
+        settings.select_preset("radial");
+        assert_eq!(settings.speed, 175, "un preset nuevo hereda los valores actuales");
+        settings.speed = 55;
+        settings.bass_sens = 230;
+
+        settings.select_preset("arcoiris");
+        assert_eq!(settings.speed, 175);
+        assert_eq!(settings.bright, 65);
+        assert_eq!(settings.bass_sens, 140);
+
+        settings.select_preset("radial");
+        assert_eq!(settings.speed, 55);
+        assert_eq!(settings.bass_sens, 230);
     }
 
     #[test]
@@ -464,6 +564,9 @@ mod tests {
         let loaded = load_settings(&dir);
         assert_eq!(loaded.speed, 100);
         assert_eq!(loaded.bass_sens, 140);
+        assert_eq!(loaded.ui_scale, 100);
+        assert!(!loaded.per_preset);
+        assert!(loaded.preset_options.is_empty());
         assert!(loaded.minimize_to_tray);
     }
 
