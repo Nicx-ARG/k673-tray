@@ -745,7 +745,6 @@ impl eframe::App for App {
         }
 
         let fade = ctx.animate_bool(egui::Id::new("sidebar_content_opacity"), self.s.sidebar_open);
-        // Curva smoothstep: entrada y salida del texto más progresivas que la animación lineal.
         let sidebar_response = egui::SidePanel::left("presets")
             .resizable(true)
             .show_separator_line(false)
