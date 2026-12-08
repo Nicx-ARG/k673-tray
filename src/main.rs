@@ -748,117 +748,132 @@ impl eframe::App for App {
                 });
             });
 
-        // Una sola superficie principal a pantalla completa. La biblioteca deja
-        // de ocupar una columna fija y pasa a ser un selector horizontal por grupos.
+        // El estudio se divide en dos zonas persistentes: biblioteca a la izquierda
+        // y escenario + controles a la derecha. La vista previa nunca comparte scroll
+        // con la biblioteca ni desaparece al cambiar de preset.
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(BACKGROUND).inner_margin(egui::Margin::symmetric(28, 22)))
+            .frame(egui::Frame::new().fill(BACKGROUND).inner_margin(egui::Margin::symmetric(22, 16)))
             .show(ctx, |ui| {
                 if self.settings_open {
-                    // Preferencias como página opaca e independiente: no hay contenido
-                    // del estudio visible detrás ni mezcla de textos por transparencia.
-                    egui::Frame::new()
-                        .fill(BACKGROUND)
-                        .inner_margin(egui::Margin::symmetric(18, 12))
-                        .show(ui, |ui| {
-                            ui.set_max_width(920.0);
-                            ui.label(RichText::new("K673 STUDIO  /  APLICACIÓN").size(9.0).strong().color(MUTED));
-                            ui.add_space(5.0);
-                            ui.heading(RichText::new("Preferencias").size(29.0).strong());
-                            ui.label(RichText::new("Comportamiento, apariencia y mantenimiento de la aplicación.").size(12.0).color(MUTED));
-                            ui.add_space(18.0);
-                            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                                self.app_settings_panel(ui, ctx, running);
-                            });
-                        });
+                    ui.label(RichText::new("K673 STUDIO  /  APLICACIÓN").size(9.0).strong().color(MUTED));
+                    ui.add_space(5.0);
+                    ui.heading(RichText::new("Preferencias").size(29.0).strong());
+                    ui.label(RichText::new("Comportamiento, apariencia y mantenimiento de la aplicación.").size(12.0).color(MUTED));
+                    ui.add_space(16.0);
+                    // El contenido usa todo el ancho disponible, sin una tarjeta angosta
+                    // ni un max_width que deje la mayor parte de la ventana vacía.
+                    egui::ScrollArea::vertical().id_salt("preferences_workspace").auto_shrink([false, false]).show(ui, |ui| {
+                        self.app_settings_panel(ui, ctx, running);
+                    });
                 } else {
-                    egui::ScrollArea::vertical().id_salt("studio_workspace").auto_shrink([false, false]).show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
-                                ui.label(RichText::new(if audio { "VISUALIZADOR DE AUDIO" } else { "EFECTO RGB" }).size(9.0).strong().color(MUTED));
-                                ui.add_space(3.0);
-                                ui.heading(RichText::new(&preset_name).size(27.0).strong());
-                                ui.label(RichText::new(if audio { "Respuesta visual en tiempo real" } else { "Iluminación del teclado" }).size(11.5).color(MUTED));
-                            });
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(RichText::new(if running { "EN EL TECLADO" } else { "VISTA PREVIA" }).size(9.0).strong().color(if running { SUCCESS } else { MUTED }));
-                            });
-                        });
-
-                        ui.add_space(16.0);
-                        ui.separator();
-                        ui.add_space(14.0);
-                        ui.label(RichText::new("BIBLIOTECA DE EFECTOS").size(9.0).strong().color(MUTED));
-                        ui.add_space(8.0);
-                        ui.add_sized([ui.available_width().min(420.0), 34.0],
-                            TextEdit::singleline(&mut self.preset_filter).hint_text("Buscar un efecto por nombre"));
-                        let query = self.preset_filter.trim().to_lowercase();
-
-                        for (title, want_audio) in [("AUDIO", true), ("RGB", false)] {
-                            let matching: Vec<_> = self.presets.iter()
-                                .filter(|p| p.audio == want_audio && p.name.to_lowercase().contains(&query))
-                                .cloned().collect();
-                            ui.add_space(12.0);
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(title).size(10.0).strong().color(TEXT));
-                                ui.label(RichText::new(format!("{:02} efectos", matching.len())).size(9.0).color(MUTED));
-                            });
-                            ui.add_space(6.0);
-                            if matching.is_empty() {
-                                ui.label(RichText::new("No hay efectos que coincidan con la búsqueda.").size(11.0).color(MUTED));
-                            } else {
-                                egui::ScrollArea::horizontal().id_salt(if want_audio { "audio_effect_gallery" } else { "rgb_effect_gallery" }).show(ui, |ui| {
-                                    ui.horizontal(|ui| {
-                                        for p in &matching {
-                                            let label = p.name.replace(" (audio)", "");
-                                            let selected = self.s.preset == p.id;
-                                            let fill = if selected { SELECTED } else { CARD };
-                                            let stroke = if selected { ACCENT } else { BORDER };
-                                            let response = ui.add_sized(
-                                                [164.0, 58.0],
-                                                Button::new(
-                                                    egui::RichText::new(label).size(12.0).strong()
-                                                        .color(if selected { TEXT } else { MUTED })
-                                                ).fill(fill).stroke(Stroke::new(if selected { 1.4 } else { 0.8 }, stroke))
-                                            );
-                                            if response.clicked() {
-                                                self.s.select_preset(&p.id);
+                    let workspace_height = ui.available_height();
+                    ui.horizontal(|ui| {
+                        // Biblioteca independiente: cambiar de efecto no mueve el escenario.
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(252.0, workspace_height),
+                            Layout::top_down(Align::Min),
+                            |library| {
+                                library.label(RichText::new("BIBLIOTECA").size(9.0).strong().color(MUTED));
+                                library.add_space(8.0);
+                                library.add_sized(
+                                    [library.available_width(), 34.0],
+                                    TextEdit::singleline(&mut self.preset_filter)
+                                        .hint_text("Buscar un efecto"),
+                                );
+                                let query = self.preset_filter.trim().to_lowercase();
+                                library.add_space(10.0);
+                                egui::ScrollArea::vertical().id_salt("preset_library").auto_shrink([false, false]).show(library, |library| {
+                                    for (title, want_audio) in [("AUDIO", true), ("RGB", false)] {
+                                        let matching: Vec<_> = self.presets.iter()
+                                            .filter(|p| p.audio == want_audio && p.name.to_lowercase().contains(&query))
+                                            .cloned().collect();
+                                        library.horizontal(|ui| {
+                                            ui.label(RichText::new(title).size(10.0).strong().color(TEXT));
+                                            ui.label(RichText::new(format!("{:02}", matching.len())).size(9.0).color(MUTED));
+                                        });
+                                        library.add_space(5.0);
+                                        if matching.is_empty() {
+                                            library.label(RichText::new("Sin resultados").size(10.0).color(MUTED));
+                                        } else {
+                                            for p in matching {
+                                                let selected = self.s.preset == p.id;
+                                                let label = p.name.replace(" (audio)", "");
+                                                let fill = if selected { SELECTED } else { CARD };
+                                                let stroke = if selected { ACCENT } else { BORDER };
+                                                let response = library.add_sized(
+                                                    [library.available_width(), 38.0],
+                                                    Button::new(
+                                                        RichText::new(label)
+                                                            .size(11.5)
+                                                            .strong()
+                                                            .color(if selected { TEXT } else { MUTED })
+                                                    )
+                                                    .fill(fill)
+                                                    .stroke(Stroke::new(if selected { 1.4 } else { 0.7 }, stroke)),
+                                                );
+                                                if response.clicked() {
+                                                    self.s.select_preset(&p.id);
+                                                }
                                             }
                                         }
+                                        library.add_space(13.0);
+                                    }
+                                });
+                            },
+                        );
+                        ui.add_space(14.0);
+                        ui.separator();
+                        ui.add_space(14.0);
+
+                        let right_width = ui.available_width();
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(right_width, workspace_height),
+                            Layout::top_down(Align::Min),
+                            |stage| {
+                                stage.horizontal(|ui| {
+                                    ui.vertical(|ui| {
+                                        ui.label(RichText::new(if audio { "VISUALIZADOR DE AUDIO" } else { "EFECTO RGB" }).size(9.0).strong().color(MUTED));
+                                        ui.heading(RichText::new(&preset_name).size(24.0).strong());
+                                    });
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        ui.label(RichText::new(if running { "EN EL TECLADO" } else { "VISTA PREVIA" })
+                                            .size(9.0).strong().color(if running { SUCCESS } else { MUTED }));
                                     });
                                 });
-                            }
-                        }
-
-                        ui.add_space(18.0);
-                        ui.separator();
-                        ui.add_space(15.0);
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("ESCENARIO").size(9.0).strong().color(MUTED));
-                            ui.label(RichText::new("Vista del teclado en tiempo real").size(10.0).color(MUTED));
-                        });
-                        ui.add_space(12.0);
-                        self.preview(ui, &colors);
-                        ui.add_space(10.0);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(format!("{} FPS", self.s.fps)).size(10.0).color(MUTED));
-                            if !self.s.ignored_keys.is_empty() {
-                                ui.label(RichText::new(format!("{} teclas excluidas", self.s.ignored_keys.len())).size(10.0).color(MUTED));
-                            }
-                            if audio {
-                                ui.label(RichText::new("REACTIVO AL AUDIO").size(9.0).strong().color(MUTED));
-                            }
-                            ui.label(RichText::new(if running { "MODO EN VIVO" } else { "SOLO VISTA PREVIA" }).size(9.0).color(MUTED));
-                        });
-
-                        ui.add_space(18.0);
-                        ui.separator();
-                        ui.add_space(8.0);
-                        egui::CollapsingHeader::new(RichText::new("Controles del efecto").size(14.0).strong())
-                            .default_open(true)
-                            .show(ui, |ui| {
-                                ui.label(RichText::new("Estos parámetros pertenecen al efecto seleccionado.").size(11.0).color(MUTED));
-                                self.settings_panel(ui, audio);
-                            });
+                                stage.add_space(8.0);
+                                stage.separator();
+                                stage.add_space(8.0);
+                                stage.horizontal(|ui| {
+                                    ui.label(RichText::new("ESCENARIO").size(9.0).strong().color(MUTED));
+                                    ui.label(RichText::new("Vista del teclado en tiempo real").size(10.0).color(MUTED));
+                                });
+                                stage.add_space(8.0);
+                                self.preview(stage, &colors);
+                                stage.add_space(7.0);
+                                stage.horizontal_wrapped(|ui| {
+                                    ui.label(RichText::new(format!("{} FPS", self.s.fps)).size(10.0).color(MUTED));
+                                    if !self.s.ignored_keys.is_empty() {
+                                        ui.label(RichText::new(format!("{} teclas excluidas", self.s.ignored_keys.len())).size(10.0).color(MUTED));
+                                    }
+                                    if audio {
+                                        ui.label(RichText::new("REACTIVO AL AUDIO").size(9.0).strong().color(MUTED));
+                                    }
+                                    ui.label(RichText::new(if running { "MODO EN VIVO" } else { "SOLO VISTA PREVIA" }).size(9.0).color(MUTED));
+                                });
+                                stage.add_space(8.0);
+                                stage.separator();
+                                stage.add_space(5.0);
+                                stage.horizontal(|ui| {
+                                    ui.label(RichText::new("CONTROLES").size(9.0).strong().color(MUTED));
+                                    ui.label(RichText::new("Los cambios se reflejan en el escenario").size(10.0).color(MUTED));
+                                });
+                                // Solo los controles tienen scroll. El teclado y la selección
+                                // permanecen visibles mientras se ajusta velocidad, brillo o color.
+                                egui::ScrollArea::vertical().id_salt("effect_controls").auto_shrink([false, false]).show(stage, |controls| {
+                                    self.settings_panel(controls, audio);
+                                });
+                            },
+                        );
                     });
                 }
             });
