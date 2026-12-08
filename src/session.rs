@@ -358,7 +358,7 @@ impl Worker {
         }
         let recover_audio = self.audio.as_mut().map(|a| a.should_restart()).unwrap_or(false);
         if recover_audio {
-            self.say("La captura de audio se quedó sin datos, reiniciando el stream...".into());
+            self.say("La captura de audio se quedó sin datos, reiniciando el stream...");
             self.audio = None;
             self.start_audio();
         }
