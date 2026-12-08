@@ -481,7 +481,11 @@ impl eframe::App for App {
                         if let Some(path) = self.update_downloaded.clone() {
                             if ui.button("Aplicar y reiniciar").clicked() {
                                 match update::launch_installer(path) {
-                                    Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                                    Ok(()) => {
+                                        #[cfg(target_os = "windows")]
+                                        { self.exit_requested = true; }
+                                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                                    },
                                     Err(error) => self.update_status = format!("No se pudo iniciar el instalador: {error}"),
                                 }
                             }
@@ -542,7 +546,7 @@ fn icon()->egui::IconData{
     for y in 0..n{for x in 0..n{
         let dx=x as f32-15.5;let dy=y as f32-15.5;let r=(dx*dx+dy*dy).sqrt();
         if (8.0..=15.0).contains(&r)||r<3.0{
-            let i=(y*n+x)*4;px[i..i+4].copy_from_slice(&[111,220,203,255]);
+            let i=(y*n+x)*4;px[i..i+4].copy_from_slice(&[203,166,112,255]);
         }
     }}
     egui::IconData{rgba:px,width:n as u32,height:n as u32}
