@@ -30,20 +30,19 @@ La lista de efectos de audio está deliberadamente enfocada en visualizadores, n
 - **Espectro**: representa las 18 bandas de frecuencia.
 - **Espectro espejo**: distribuye las bandas de forma simétrica desde el centro.
 - **Pulso radial**: expande una forma circular desde el centro del teclado según la energía del audio, con variación moderada por frecuencia. La ganancia de respuesta está al 50%.
-- **Anillos de graves**: lanza ondas circulares desde el centro del teclado cuando detecta golpes en las frecuencias graves. Usa una paleta fija, sin destellos multicolor.
 - **Impacto**: expande un pulso de color cálido con cada golpe detectado.
 
 También están **Nácar**, **Hielo**, **Brasa** y **Retro Snake**, que recorre el teclado en un circuito continuo con una cola de brillo degradado.
 
 En **Teclas ignoradas** podés seleccionar teclas individuales en una representación ordenada por filas del teclado físico. El mapa muestra **Ñ** en la distribución española. para que reciban negro durante el modo en vivo y en la vista previa. Esto no desactiva eléctricamente sus LED, envía RGB negro en cada cuadro.
 
-La selección actual tiene 25 presets: 19 efectos que no usan audio y seis visualizadores de audio. Se retiraron los otros 17 presets de audio que no encajaban con esta selección.
+La selección actual tiene 24 presets: 19 efectos que no usan audio y cinco visualizadores de audio. Se retiraron los otros 17 presets de audio que no encajaban con esta selección.
 
 ## Si algo falla
 El registro está en `%APPDATA%\k673-tray\k673-tray.log` (también guarda ahí tus ajustes). Pasámelo.
 
 ## Qué está probado y qué no
-La suite de Windows CI comprueba que los 25 presets generan cuadros válidos, que los visualizadores de audio reaccionan a señales sintéticas, que la velocidad cambia la animación, que los ajustes por preset se aíslan correctamente, que el zoom y las preferencias se serializan y que se conservan los ajustes antiguos con valores predeterminados para los campos nuevos. En Linux se probaron el protocolo con un teclado simulado, la vista previa sin escrituras, el modo en vivo con restauración, la recuperación, el color único y el nivel de negro. El usuario confirmó el funcionamiento del ejecutable y de los visualizadores existentes en Windows. Los nuevos Anillos de graves y el control de velocidad todavía necesitan una prueba física; tampoco se midió el rendimiento sostenido a 45 o 60 FPS.
+La suite de Windows CI comprueba que los 24 presets generan cuadros válidos, que los visualizadores de audio reaccionan a señales sintéticas, que la velocidad cambia la animación, que los ajustes por preset se aíslan correctamente, que el zoom y las preferencias se serializan y que se conservan los ajustes antiguos con valores predeterminados para los campos nuevos. En Linux se probaron el protocolo con un teclado simulado, la vista previa sin escrituras, el modo en vivo con restauración, la recuperación, el color único y el nivel de negro. El usuario confirmó el funcionamiento del ejecutable y de los visualizadores existentes en Windows. El control de velocidad todavía necesita una prueba física; tampoco se midió el rendimiento sostenido a 45 o 60 FPS.
 
 ## Cómo está armado
 `proto.rs` (protocolo), `hidio.rs` (hidapi), `audio.rs` (captura y espectro), `engine.rs` (presets en JavaScript con QuickJS: los mismos archivos de la página), `session.rs` (vista previa, modo en vivo y restauración), `main.rs` (ventana con egui). Fuente del protocolo: HIDra (GPL-3.0). Código propio.
