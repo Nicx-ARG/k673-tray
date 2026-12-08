@@ -128,6 +128,12 @@ impl Settings {
     }
 }
 
+fn normalize_preset(settings: &mut Settings, engine: &Engine) {
+    if !engine.list().iter().any(|preset| preset.id == settings.preset) {
+        settings.preset = Settings::default().preset;
+    }
+}
+
 fn apply_key_exclusions(data: &mut [u8], keys: &[crate::engine::KeyInfo], ignored: &[String]) {
     for key in keys {
         if ignored.iter().any(|label| label == &key.label) && key.off + 3 <= data.len() {
@@ -467,9 +473,7 @@ pub fn run(rx: Receiver<Cmd>, opener: Opener, dir: PathBuf, shared: Arc<Mutex<Sh
         }
     };
     let mut s = load_settings(&dir);
-    if !engine.list().iter().any(|p| p.id == s.preset) {
-        s.preset = Settings::default().preset;
-    }
+    normalize_preset(&mut s, &engine);
     let now = Instant::now();
     let mut w = Worker { rx, opener, dir, shared, wake, s, engine, live: None, audio: None, audio_retry: now, preview_until: now, t0: now, last: now, next: now, stat_t: now, stat_n: 0, frames: 0 };
     w.apply_preset();
@@ -537,11 +541,20 @@ mod tests {
     }
 
     #[test]
+    fn removed_preset_ids_migrate_to_a_retained_default() {
+        let engine = Engine::new().unwrap();
+        let mut settings = Settings { preset: "arcoiris".into(), ..Settings::default() };
+        normalize_preset(&mut settings, &engine);
+        assert_eq!(settings.preset, "bruma");
+        assert!(engine.list().iter().any(|preset| preset.id == settings.preset));
+    }
+
+    #[test]
     fn settings_roundtrip_preserves_effect_speed_and_ui_preferences() {
         let dir = tmp("settings-speed");
         let mut settings = Settings { speed: 175, bass_sens: 210, minimize_to_tray: false, ui_scale: 125, sidebar_width: 285, sidebar_open: false, ignored_keys: vec!["Esc".into(), "F1".into()], glass_opacity: 71, ..Settings::default() };
         settings.set_per_preset(true);
-        settings.preset_options.insert("pulso".into(), PresetOptions { speed: 65, ..PresetOptions::default() });
+        settings.preset_options.insert("radial".into(), PresetOptions { speed: 65, ..PresetOptions::default() });
         save_settings(&dir, &settings).unwrap();
         assert_eq!(load_settings(&dir), settings);
     }
@@ -558,7 +571,7 @@ mod tests {
         settings.speed = 55;
         settings.bass_sens = 230;
 
-        settings.select_preset("arcoiris");
+        settings.select_preset("oceano");
         assert_eq!(settings.speed, 175);
         assert_eq!(settings.bright, 65);
         assert_eq!(settings.bass_sens, 140);
@@ -664,7 +677,7 @@ mod tests {
         let dir = tmp("color");
         let kb = FakeKb::new();
         let (tx, h, _) = spawn(&kb, &dir);
-        let s = Settings { preset: "arcoiris".into(), use_color: true, color: [255, 255, 255], floor: 6, ..Settings::default() };
+        let s = Settings { preset: "bruma".into(), use_color: true, color: [255, 255, 255], floor: 6, ..Settings::default() };
         tx.send(Cmd::Settings(s)).unwrap();
         tx.send(Cmd::Start).unwrap();
         sleep(Duration::from_millis(1000));
