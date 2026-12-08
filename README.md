@@ -52,3 +52,8 @@ La captura de audio ahora conserva los canales izquierdo y derecho para evitar c
 ## Guía técnica para continuar
 
 Las decisiones de arquitectura, restricciones del protocolo, lógica del analizador, migración de ajustes, comportamiento de la bandeja y pruebas pendientes están documentadas en [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
+
+## Actualizaciones desde la aplicación
+
+La sección **Actualizaciones** permite consultar la última versión estable de GitHub Releases, descargarla y aplicarla al reiniciar. La actualización se instala después de cerrar el proceso actual, sin sobrescribir el ejecutable mientras está en uso. El canal de actualización se habilita cuando existe una release estable publicada con el asset `k673-live.exe`.
