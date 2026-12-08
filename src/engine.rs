@@ -156,6 +156,14 @@ mod tests {
 
 
     #[test]
+    fn marquesina_keeps_animating_after_a_minute() {
+        let mut e = Engine::new().unwrap();
+        e.set_preset("marquesina", 48000).unwrap();
+        let frame = e.frame(60.0, 0.033, vec![0u8; 2048], &Opts { master: 1.0, floor: 0.0, ..opts() }).unwrap();
+        assert!(frame.iter().any(|&value| value > 0), "la secuencia cíclica no debe apagarse con el tiempo");
+    }
+
+    #[test]
     fn new_audio_presets_react_to_their_frequency_ranges() {
         let mut e = Engine::new().unwrap();
         let mut bass = vec![0u8; 2048];
