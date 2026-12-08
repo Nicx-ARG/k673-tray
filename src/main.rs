@@ -468,7 +468,7 @@ impl App {
                         } else {
                             "Desactivado: todos los presets comparten los mismos ajustes."
                         }
-                    ).size(11.0).color(MUTED));
+                    ).size(11.0).color(self.palette().muted));
                     ui.add_space(8.0);
                     let compact = ui.available_width() < 390.0;
                     if compact {
@@ -542,9 +542,9 @@ impl App {
     }
 
     fn app_settings_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, running: bool) {
-        ui.label(RichText::new("CONFIGURACIÓN").size(10.0).strong().color(ACCENT));
+        ui.label(RichText::new("CONFIGURACIÓN").size(10.0).strong().color(self.palette().accent));
         ui.heading("Preferencias de la aplicación");
-        ui.label(RichText::new("Ajustes generales, apariencia y comportamiento.").size(12.0).color(MUTED));
+        ui.label(RichText::new("Ajustes generales, apariencia y comportamiento.").size(12.0).color(self.palette().muted));
                 ui.add_space(12.0);
                 card(ui,|ui|{
                     ui.label(RichText::new("Escala de interfaz").size(15.0).strong());
@@ -555,7 +555,21 @@ impl App {
                             self.s.ui_scale = 100;
                         }
                     });
-                    ui.label(RichText::new("También podés mantener Ctrl y mover la rueda del mouse.").size(11.0).color(MUTED));
+                    ui.label(RichText::new("También podés mantener Ctrl y mover la rueda del mouse.").size(11.0).color(self.palette().muted));
+                });
+                ui.add_space(12.0);
+                card(ui,|ui|{
+                    ui.label(RichText::new("Tema visual").size(15.0).strong());
+                    egui::ComboBox::from_id_salt("app_theme")
+                        .selected_text(match self.s.theme.as_str() { "carbon"=>"Carbón", "marfil"=>"Marfil", "pizarra"=>"Pizarra", "calido"=>"Cálido", _=>"Grafito" })
+                        .show_ui(ui,|ui|{
+                            ui.selectable_value(&mut self.s.theme,"grafito".into(),"Grafito");
+                            ui.selectable_value(&mut self.s.theme,"carbon".into(),"Carbón");
+                            ui.selectable_value(&mut self.s.theme,"marfil".into(),"Marfil");
+                            ui.selectable_value(&mut self.s.theme,"pizarra".into(),"Pizarra");
+                            ui.selectable_value(&mut self.s.theme,"calido".into(),"Cálido");
+                        });
+                    ui.label(RichText::new("Paletas completas con fondos opacos o translúcidos.").size(11.0).color(self.palette().muted));
                 });
                 ui.add_space(12.0);
                 card(ui,|ui|{
@@ -568,7 +582,7 @@ impl App {
                 card(ui,|ui|{
                     ui.label(RichText::new("Actualizaciones").size(15.0).strong());
                     ui.horizontal(|ui|{
-                        ui.label(RichText::new(format!("Versión instalada: {}", env!("CARGO_PKG_VERSION"))).size(11.0).color(MUTED));
+                        ui.label(RichText::new(format!("Versión instalada: {}", env!("CARGO_PKG_VERSION"))).size(11.0).color(self.palette().muted));
                         if ui.add_enabled(!self.update_busy, Button::new(if self.update_busy {"Buscando..."} else {"Buscar actualizaciones"})).clicked() {
                             self.update_busy = true;
                             self.update_status = "Consultando GitHub Releases...".into();
@@ -580,7 +594,7 @@ impl App {
                         }
                     });
                     if let Some(info) = self.update_available.clone() {
-                        ui.label(RichText::new(format!("Versión {} disponible", info.version)).color(ACCENT));
+                        ui.label(RichText::new(format!("Versión {} disponible", info.version)).color(self.palette().accent));
                         if ui.add_enabled(!self.update_busy, Button::new("Descargar actualización")).clicked() {
                             self.update_busy = true;
                             self.update_status = "Descargando actualización...".into();
@@ -604,7 +618,7 @@ impl App {
                         }
                     }
                     if !self.update_status.is_empty() {
-                        ui.label(RichText::new(&self.update_status).size(11.0).color(MUTED));
+                        ui.label(RichText::new(&self.update_status).size(11.0).color(self.palette().muted));
                     }
                 });
                 ui.add_space(12.0);
@@ -621,7 +635,7 @@ impl App {
                     } else {
                         "La integración con el área de notificación no está disponible en esta compilación."
                     };
-                    ui.label(RichText::new(description).size(11.0).color(MUTED));
+                    ui.label(RichText::new(description).size(11.0).color(self.palette().muted));
                 });
                 ui.add_space(12.0);
                 let keyboard_keys = self.keys.clone();
@@ -630,7 +644,7 @@ impl App {
                     ui.horizontal(|ui|{
                         ui.vertical(|ui|{
                             ui.label(RichText::new("Teclas ignoradas").size(15.0).strong());
-                            ui.label(RichText::new(format!("{ignored_count} de {}",keyboard_keys.len())).size(11.0).color(MUTED));
+                            ui.label(RichText::new(format!("{ignored_count} de {}",keyboard_keys.len())).size(11.0).color(self.palette().muted));
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
                             if ui.small_button("Limpiar").clicked(){self.s.ignored_keys.clear();}
@@ -640,7 +654,7 @@ impl App {
                     egui::CollapsingHeader::new("Distribución del teclado")
                         .default_open(false)
                         .show(ui,|ui|{
-                        ui.label(RichText::new("Seleccioná las teclas que querés mantener apagadas. El diseño sigue la distribución física del teclado.").size(11.0).color(MUTED));
+                        ui.label(RichText::new("Seleccioná las teclas que querés mantener apagadas. El diseño sigue la distribución física del teclado.").size(11.0).color(self.palette().muted));
                         ui.add_space(8.0);
                         let rows = [
                             (0.0, "F1–F12"),
@@ -651,7 +665,7 @@ impl App {
                             (84.956, "Modificadoras y FN"),
                         ];
                         for (row_y, caption) in rows {
-                            ui.label(RichText::new(caption).size(10.0).strong().color(ACCENT));
+                            ui.label(RichText::new(caption).size(10.0).strong().color(self.palette().accent));
                             ui.add_space(3.0);
                             let mut row_keys: Vec<_> = keyboard_keys.iter()
                                 .filter(|key| (key.y-row_y).abs() < 2.0)
@@ -669,7 +683,7 @@ impl App {
                                     let fill=if ignored {Color32::from_rgb(91,43,45)} else {Color32::from_rgb(48,48,53)};
                                     let response=ui.add_sized([width,27.0],egui::Button::new(
                                         RichText::new(&key.label).size(10.0).strong()
-                                    ).fill(fill).stroke(Stroke::new(1.0,if ignored {DANGER} else {BORDER})));
+                                    ).fill(fill).stroke(Stroke::new(1.0,if ignored {DANGER} else {self.palette().border})));
                                     if response.clicked(){
                                         if ignored {self.s.ignored_keys.retain(|label|label!=&key.label);}
                                         else if !self.s.ignored_keys.iter().any(|label|label==&key.label){self.s.ignored_keys.push(key.label.clone());}
@@ -680,7 +694,7 @@ impl App {
                         }
     
                         });
-                    ui.label(RichText::new("Rojo oscuro: ignorada. Gris: activa.").size(10.0).color(MUTED));
+                    ui.label(RichText::new("Rojo oscuro: ignorada. Gris: activa.").size(10.0).color(self.palette().muted));
                 });
                 if self.pending&&!running {
                     ui.add_space(12.0);
@@ -690,7 +704,7 @@ impl App {
                     });
                 }
                 ui.add_space(10.0);
-        ui.label(RichText::new("Usá el teclado por USB y cerrá la web de Redragon antes de iniciar. El audio se toma de la salida predeterminada de Windows.").small().color(MUTED));
+        ui.label(RichText::new("Usá el teclado por USB y cerrá la web de Redragon antes de iniciar. El audio se toma de la salida predeterminada de Windows.").small().color(self.palette().muted));
     }
 
     #[cfg(target_os = "windows")]
@@ -843,22 +857,22 @@ impl eframe::App for App {
         egui::TopBottomPanel::top("top")
             .frame(
                 egui::Frame::new()
-                    .fill(SIDEBAR)
-                    .stroke(Stroke::new(1.0, BORDER))
+                    .fill(self.palette().sidebar)
+                    .stroke(Stroke::new(1.0, self.palette().border))
                     .inner_margin(egui::Margin::symmetric(22, 12)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("K673").size(20.0).strong().color(TEXT));
-                            ui.label(RichText::new("STUDIO").size(9.0).strong().color(MUTED));
+                            ui.label(RichText::new("K673").size(20.0).strong().color(self.palette().text));
+                            ui.label(RichText::new("STUDIO").size(9.0).strong().color(self.palette().muted));
                         });
-                        ui.label(RichText::new("Control de iluminación").size(10.5).color(MUTED));
+                        ui.label(RichText::new("Control de iluminación").size(10.5).color(self.palette().muted));
                     });
                     ui.add_space(26.0);
                     ui.separator();
-                    let nav_fill = SELECTED;
+                    let nav_fill = self.palette().selected;
                     if ui.add(Button::new(RichText::new("Estudio").strong()).fill(if !self.settings_open { nav_fill } else { Color32::TRANSPARENT }).min_size(Vec2::new(86.0, 34.0))).clicked() {
                         self.settings_open = false;
                     }
@@ -872,8 +886,8 @@ impl eframe::App for App {
                             let _ = self.tx.send(if running { Cmd::Stop } else { Cmd::Start });
                         }
                         let (dot, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
-                        ui.painter().circle_filled(dot.center(), 4.0, if running { SUCCESS } else { MUTED });
-                        ui.label(RichText::new(if status.is_empty() { "Iniciando..." } else { &status }).size(10.5).color(MUTED));
+                        ui.painter().circle_filled(dot.center(), 4.0, if running { SUCCESS } else { self.palette().muted });
+                        ui.label(RichText::new(if status.is_empty() { "Iniciando..." } else { &status }).size(10.5).color(self.palette().muted));
                     });
                 });
             });
@@ -882,13 +896,13 @@ impl eframe::App for App {
         // y escenario + controles a la derecha. La vista previa nunca comparte scroll
         // con la biblioteca ni desaparece al cambiar de preset.
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(BACKGROUND).inner_margin(egui::Margin::symmetric(22, 16)))
+            .frame(egui::Frame::new().fill(self.palette().background).inner_margin(egui::Margin::symmetric(22, 16)))
             .show(ctx, |ui| {
                 if self.settings_open {
-                    ui.label(RichText::new("K673 STUDIO  /  APLICACIÓN").size(9.0).strong().color(MUTED));
+                    ui.label(RichText::new("K673 STUDIO  /  APLICACIÓN").size(9.0).strong().color(self.palette().muted));
                     ui.add_space(5.0);
                     ui.heading(RichText::new("Preferencias").size(29.0).strong());
-                    ui.label(RichText::new("Comportamiento, apariencia y mantenimiento de la aplicación.").size(12.0).color(MUTED));
+                    ui.label(RichText::new("Comportamiento, apariencia y mantenimiento de la aplicación.").size(12.0).color(self.palette().muted));
                     ui.add_space(16.0);
                     // El contenido usa todo el ancho disponible, sin una tarjeta angosta
                     // ni un max_width que deje la mayor parte de la ventana vacía.
@@ -906,7 +920,7 @@ impl eframe::App for App {
                             Vec2::new(252.0, workspace_height),
                             Layout::top_down(Align::Min),
                             |library| {
-                                library.label(RichText::new("BIBLIOTECA").size(9.0).strong().color(MUTED));
+                                library.label(RichText::new("BIBLIOTECA").size(9.0).strong().color(self.palette().muted));
                                 library.add_space(8.0);
                                 library.add_sized(
                                     [library.available_width(), 38.0],
@@ -927,12 +941,12 @@ impl eframe::App for App {
                                             .filter(|p| p.audio == want_audio && p.name.to_lowercase().contains(&query))
                                             .cloned().collect();
                                         library.horizontal(|ui| {
-                                            ui.label(RichText::new(title).size(10.0).strong().color(TEXT));
-                                            ui.label(RichText::new(format!("{:02}", matching.len())).size(9.0).color(MUTED));
+                                            ui.label(RichText::new(title).size(10.0).strong().color(self.palette().text));
+                                            ui.label(RichText::new(format!("{:02}", matching.len())).size(9.0).color(self.palette().muted));
                                         });
                                         library.add_space(5.0);
                                         if matching.is_empty() {
-                                            library.label(RichText::new("Sin resultados").size(10.0).color(MUTED));
+                                            library.label(RichText::new("Sin resultados").size(10.0).color(self.palette().muted));
                                         } else {
                                             for p in matching {
                                                 let selected = self.s.preset == p.id;
@@ -956,7 +970,7 @@ impl eframe::App for App {
                                                         RichText::new(label)
                                                             .size(11.5)
                                                             .strong()
-                                                            .color(if selected { TEXT } else { MUTED })
+                                                            .color(if selected { self.palette().text } else { self.palette().muted })
                                                     )
                                                     .fill(fill)
                                                     .stroke(Stroke::new(if selected { 1.4 } else { 0.7 }, stroke)),
@@ -982,20 +996,20 @@ impl eframe::App for App {
                             |stage| {
                                 stage.horizontal(|ui| {
                                     ui.vertical(|ui| {
-                                        ui.label(RichText::new(if audio { "VISUALIZADOR DE AUDIO" } else { "EFECTO RGB" }).size(9.0).strong().color(MUTED));
+                                        ui.label(RichText::new(if audio { "VISUALIZADOR DE AUDIO" } else { "EFECTO RGB" }).size(9.0).strong().color(self.palette().muted));
                                         ui.heading(RichText::new(&preset_name).size(24.0).strong());
                                     });
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                         ui.label(RichText::new(if running { "EN EL TECLADO" } else { "VISTA PREVIA" })
-                                            .size(9.0).strong().color(if running { SUCCESS } else { MUTED }));
+                                            .size(9.0).strong().color(if running { SUCCESS } else { self.palette().muted }));
                                     });
                                 });
                                 stage.add_space(8.0);
                                 stage.separator();
                                 stage.add_space(8.0);
                                 stage.horizontal(|ui| {
-                                    ui.label(RichText::new("ESCENARIO").size(9.0).strong().color(MUTED));
-                                    ui.label(RichText::new("Vista del teclado en tiempo real").size(10.0).color(MUTED));
+                                    ui.label(RichText::new("ESCENARIO").size(9.0).strong().color(self.palette().muted));
+                                    ui.label(RichText::new("Vista del teclado en tiempo real").size(10.0).color(self.palette().muted));
                                 });
                                 stage.add_space(8.0);
                                 let preview_height = self
@@ -1052,7 +1066,7 @@ impl eframe::App for App {
                                 stage.painter().rect_filled(
                                     track,
                                     2.5,
-                                    if active { ACCENT } else { Color32::from_gray(78) },
+                                    if active { self.palette().accent } else { Color32::from_gray(78) },
                                 );
                                 splitter_response.on_hover_text(
                                     "Arrastrá para cambiar el tamaño. Doble clic para restablecer.",
