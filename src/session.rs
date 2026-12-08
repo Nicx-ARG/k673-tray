@@ -58,7 +58,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            preset: "arcoiris".into(), fps: 30, speed: 100, bass_sens: 140,
+            preset: "bruma".into(), fps: 30, speed: 100, bass_sens: 140,
             minimize_to_tray: true, bright: 80, sens: 100, floor: 6,
             use_color: false, color: [255, 255, 255], ui_scale: 100,
             per_preset: false, preset_options: BTreeMap::new(),
