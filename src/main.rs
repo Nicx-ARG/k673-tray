@@ -375,35 +375,57 @@ impl App {
                 });
                 ui.add_space(12.0);
                 let keyboard_keys = self.keys.clone();
-                let ignored_count = self.s.ignored_keys.len();
                 card(ui,|ui|{
+                    let ignored_count = self.s.ignored_keys.len();
                     ui.horizontal(|ui|{
-                        ui.label(RichText::new("Teclas ignoradas").size(15.0).strong());
+                        ui.vertical(|ui|{
+                            ui.label(RichText::new("Teclas ignoradas").size(15.0).strong());
+                            ui.label(RichText::new(format!("{ignored_count} de {}",keyboard_keys.len())).size(11.0).color(MUTED));
+                        });
                         ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
-                            ui.label(RichText::new(format!("{ignored_count} / {}",keyboard_keys.len())).size(11.0).color(MUTED));
+                            if ui.small_button("Limpiar").clicked(){self.s.ignored_keys.clear();}
+                            if ui.small_button("Todas").clicked(){self.s.ignored_keys=keyboard_keys.iter().map(|k|k.label.clone()).collect();}
                         });
                     });
-                    ui.label(RichText::new("Las teclas seleccionadas reciben negro durante los efectos en vivo y en la vista previa.").size(11.0).color(MUTED));
-                    ui.add_space(5.0);
-                    ui.horizontal(|ui|{
-                        if ui.small_button("Ninguna").clicked(){self.s.ignored_keys.clear();}
-                        if ui.small_button("Todas").clicked(){self.s.ignored_keys=keyboard_keys.iter().map(|k|k.label.clone()).collect();}
-                    });
-                    egui::CollapsingHeader::new("Elegir teclas").default_open(false).show(ui,|ui|{
-                        egui::Grid::new("ignored-keys-grid").num_columns(7).spacing([9.0,6.0]).show(ui,|ui|{
-                            for (i,key) in keyboard_keys.iter().enumerate(){
-                                let mut ignored=self.s.ignored_keys.iter().any(|label|label==&key.label);
-                                if ui.checkbox(&mut ignored,&key.label).changed(){
-                                    if ignored {
-                                        if !self.s.ignored_keys.iter().any(|label|label==&key.label){self.s.ignored_keys.push(key.label.clone());}
-                                    } else {
-                                        self.s.ignored_keys.retain(|label|label!=&key.label);
-                                    }
+                    ui.label(RichText::new("Seleccioná las teclas que querés mantener apagadas. El diseño sigue la distribución física del teclado.").size(11.0).color(MUTED));
+                    ui.add_space(8.0);
+                    let rows = [
+                        (0.0, "F1–F12"),
+                        (19.027, "Números"),
+                        (35.398, "QWERTY"),
+                        (52.212, "ASDF"),
+                        (68.584, "ZXCV"),
+                        (84.956, "Modificadoras y FN"),
+                    ];
+                    for (row_y, caption) in rows {
+                        ui.label(RichText::new(caption).size(10.0).strong().color(ACCENT));
+                        ui.add_space(3.0);
+                        let mut row_keys: Vec<_> = keyboard_keys.iter()
+                            .filter(|key| (key.y-row_y).abs() < 2.0)
+                            .collect();
+                        row_keys.sort_by(|a,b|a.x.partial_cmp(&b.x).unwrap_or(std::cmp::Ordering::Equal));
+                        ui.horizontal_wrapped(|ui|{
+                            for key in row_keys {
+                                let ignored=self.s.ignored_keys.iter().any(|label|label==&key.label);
+                                let width=match key.label.as_str(){
+                                    "Backspace"|"CapsLock"|"Enter"|"LShift"|"RShift"|"Space" => 58.0,
+                                    "FN"|"LCtrl"|"RCtrl"|"LWin"|"LAlt"|"RAlt" => 39.0,
+                                    "Delete"|"Insert"|"PgUp"|"PgDn" => 43.0,
+                                    _ => 31.0,
+                                };
+                                let fill=if ignored {Color32::from_rgb(112,67,56)} else {Color32::from_rgb(48,50,50)};
+                                let response=ui.add_sized([width,27.0],egui::Button::new(
+                                    RichText::new(&key.label).size(10.0).strong()
+                                ).fill(fill).stroke(Stroke::new(1.0,if ignored {ACCENT} else {BORDER})));
+                                if response.clicked(){
+                                    if ignored {self.s.ignored_keys.retain(|label|label!=&key.label);}
+                                    else if !self.s.ignored_keys.iter().any(|label|label==&key.label){self.s.ignored_keys.push(key.label.clone());}
                                 }
-                                if (i+1)%7==0{ui.end_row();}
                             }
                         });
-                    });
+                        ui.add_space(5.0);
+                    }
+                    ui.label(RichText::new("Marrón: ignorada. Gris: activa.").size(10.0).color(MUTED));
                 });
                 if self.pending&&!running {
                     ui.add_space(12.0);
