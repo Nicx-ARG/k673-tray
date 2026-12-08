@@ -68,6 +68,7 @@ struct App {
     scale_dragging: bool,
     preset_filter: String,
     preview_drag_origin: Option<u32>,
+    preview_height_drag: Option<u32>,
 
 
     #[cfg(target_os = "windows")]
@@ -292,7 +293,7 @@ impl App {
         let glass_start = Instant::now();
         Ok(App {
             sent:s.clone(), s, shared, tx, handle:Some(handle), presets, keys, dir,
-            pending, last_status:String::new(), window_hidden:false, settings_open:false, scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None,
+            pending, last_status:String::new(), window_hidden:false, settings_open:false, scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None, preview_height_drag:None,
             update_tx, update_rx, update_busy:false, update_status:String::new(),
             update_available:None, update_downloaded:None,
             #[cfg(target_os = "windows")] tray_icon:None,
@@ -968,7 +969,8 @@ impl eframe::App for App {
                                     ui.label(RichText::new("Vista del teclado en tiempo real").size(10.0).color(MUTED));
                                 });
                                 stage.add_space(8.0);
-                                self.preview(stage, &colors, self.s.preview_height as f32);
+                                let preview_height = self.preview_height_drag.unwrap_or(self.s.preview_height);
+                                self.preview(stage, &colors, preview_height as f32);
 
                                 // Separador arrastrable: subirlo da más espacio a los controles,
                                 // bajarlo agranda el escenario. El ajuste queda guardado.
@@ -979,13 +981,20 @@ impl eframe::App for App {
                                 );
                                 if splitter_response.drag_started() {
                                     self.preview_drag_origin = Some(self.s.preview_height);
+                                    self.preview_height_drag = Some(self.s.preview_height);
                                 }
                                 if splitter_response.dragged() {
                                     let origin = self.preview_drag_origin.unwrap_or(self.s.preview_height);
-                                    self.s.preview_height = ((origin as f32 + splitter_response.drag_delta().y).round() as u32)
-                                        .clamp(150, 360);
+                                    self.preview_height_drag = Some(
+                                        ((origin as f32 + splitter_response.drag_delta().y).round() as u32)
+                                            .clamp(150, 360),
+                                    );
                                 }
                                 if splitter_response.drag_stopped() {
+                                    // Persistir una sola vez al soltar el separador, no en cada frame.
+                                    if let Some(height) = self.preview_height_drag.take() {
+                                        self.s.preview_height = height;
+                                    }
                                     self.preview_drag_origin = None;
                                 }
                                 if splitter_response.hovered() || splitter_response.dragged() {
