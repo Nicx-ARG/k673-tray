@@ -15,59 +15,76 @@ fn rgb_from_hue(h: f32) -> [u8; 3] {
 }
 
 fn make_icon() -> Vec<u8> {
-    const N: usize = 64;
-    let mut pixels = vec![0u8; N * N * 4];
-    for y in 0..N {
-        for x in 0..N {
-            let fx = x as f32 + 0.5;
-            let fy = y as f32 + 0.5;
-            let dx = fx - 31.5;
-            let dy = fy - 31.5;
-            let radius = (dx * dx + dy * dy).sqrt();
-            let angle = dy.atan2(dx) / (2.0 * std::f32::consts::PI);
-            let ring_alpha = ((1.0 - (radius - 22.0).abs() / 5.0).clamp(0.0, 1.0) * 255.0) as u8;
-            let core_alpha = ((5.0 - radius).clamp(0.0, 1.0) * 255.0) as u8;
-            let (color, alpha) = if ring_alpha > 0 {
-                (rgb_from_hue(angle + 0.02), ring_alpha)
-            } else if core_alpha > 0 {
-                ([245, 239, 226], core_alpha)
-            } else {
-                ([0, 0, 0], 0)
-            };
-            let i = ((N - 1 - y) * N + x) * 4;
-            pixels[i..i + 4].copy_from_slice(&[color[2], color[1], color[0], alpha]);
+    const SIZES: [usize; 7] = [16, 24, 32, 48, 64, 128, 256];
+
+    fn make_image(size: usize) -> Vec<u8> {
+        let mut pixels = vec![0u8; size * size * 4];
+        for y in 0..size {
+            for x in 0..size {
+                // Mismo círculo RGB y centro blanco que el icono visible de la app.
+                let dx = x as f32 + 0.5 - (size as f32 - 1.0) / 2.0;
+                let dy = y as f32 + 0.5 - (size as f32 - 1.0) / 2.0;
+                let scale = size as f32 / 64.0;
+                let radius = (dx * dx + dy * dy).sqrt() / scale;
+                let angle = dy.atan2(dx) / (2.0 * std::f32::consts::PI);
+                let ring_alpha = ((1.0 - (radius - 22.0).abs() / 5.0).clamp(0.0, 1.0) * 255.0) as u8;
+                let core_alpha = ((5.0 - radius).clamp(0.0, 1.0) * 255.0) as u8;
+                let (color, alpha) = if ring_alpha > 0 {
+                    (rgb_from_hue(angle), ring_alpha)
+                } else if core_alpha > 0 {
+                    ([245, 239, 226], core_alpha)
+                } else {
+                    ([0, 0, 0], 0)
+                };
+
+                // DIB de Windows: BGRA y filas de abajo hacia arriba.
+                let index = ((size - 1 - y) * size + x) * 4;
+                pixels[index..index + 4].copy_from_slice(&[color[2], color[1], color[0], alpha]);
+            }
         }
+
+        let mask_stride = (size + 31) / 32 * 4;
+        let mut dib = Vec::with_capacity(40 + pixels.len() + mask_stride * size);
+        dib.extend_from_slice(&40u32.to_le_bytes());
+        dib.extend_from_slice(&(size as i32).to_le_bytes());
+        dib.extend_from_slice(&((size * 2) as i32).to_le_bytes());
+        dib.extend_from_slice(&1u16.to_le_bytes());
+        dib.extend_from_slice(&32u16.to_le_bytes());
+        dib.extend_from_slice(&0u32.to_le_bytes());
+        dib.extend_from_slice(&(pixels.len() as u32).to_le_bytes());
+        dib.extend_from_slice(&0i32.to_le_bytes());
+        dib.extend_from_slice(&0i32.to_le_bytes());
+        dib.extend_from_slice(&0u32.to_le_bytes());
+        dib.extend_from_slice(&0u32.to_le_bytes());
+        dib.extend_from_slice(&pixels);
+        // Máscara AND sin recortes: la transparencia ya está definida por el alfa.
+        dib.extend(std::iter::repeat(0u8).take(mask_stride * size));
+        dib
     }
 
-    let mask_stride = (N + 31) / 32 * 4;
-    let mut dib = Vec::with_capacity(40 + pixels.len() + mask_stride * N);
-    dib.extend_from_slice(&40u32.to_le_bytes());
-    dib.extend_from_slice(&(N as i32).to_le_bytes());
-    dib.extend_from_slice(&((N * 2) as i32).to_le_bytes());
-    dib.extend_from_slice(&1u16.to_le_bytes());
-    dib.extend_from_slice(&32u16.to_le_bytes());
-    dib.extend_from_slice(&0u32.to_le_bytes());
-    dib.extend_from_slice(&(pixels.len() as u32).to_le_bytes());
-    dib.extend_from_slice(&0i32.to_le_bytes());
-    dib.extend_from_slice(&0i32.to_le_bytes());
-    dib.extend_from_slice(&0u32.to_le_bytes());
-    dib.extend_from_slice(&0u32.to_le_bytes());
-    dib.extend_from_slice(&pixels);
-    dib.extend(std::iter::repeat(0u8).take(mask_stride * N));
-
-    let mut ico = Vec::with_capacity(22 + dib.len());
+    let images: Vec<Vec<u8>> = SIZES.iter().map(|&size| make_image(size)).collect();
+    let directory_size = 6 + 16 * images.len();
+    let total_size = directory_size + images.iter().map(Vec::len).sum::<usize>();
+    let mut ico = Vec::with_capacity(total_size);
     ico.extend_from_slice(&0u16.to_le_bytes());
     ico.extend_from_slice(&1u16.to_le_bytes());
-    ico.extend_from_slice(&1u16.to_le_bytes());
-    ico.extend_from_slice(&[N as u8, N as u8, 0, 0]);
-    ico.extend_from_slice(&1u16.to_le_bytes());
-    ico.extend_from_slice(&32u16.to_le_bytes());
-    ico.extend_from_slice(&(dib.len() as u32).to_le_bytes());
-    ico.extend_from_slice(&22u32.to_le_bytes());
-    ico.extend_from_slice(&dib);
+    ico.extend_from_slice(&(images.len() as u16).to_le_bytes());
+
+    let mut offset = directory_size as u32;
+    for (size, image) in SIZES.iter().zip(&images) {
+        let dimension = if *size == 256 { 0 } else { *size as u8 };
+        ico.extend_from_slice(&[dimension, dimension, 0, 0]);
+        ico.extend_from_slice(&1u16.to_le_bytes());
+        ico.extend_from_slice(&32u16.to_le_bytes());
+        ico.extend_from_slice(&(image.len() as u32).to_le_bytes());
+        ico.extend_from_slice(&offset.to_le_bytes());
+        offset += image.len() as u32;
+    }
+    for image in images {
+        ico.extend_from_slice(&image);
+    }
     ico
 }
-
 fn find_rc() -> PathBuf {
     if let Ok(output) = Command::new("where.exe").arg("rc.exe").output() {
         if output.status.success() {
