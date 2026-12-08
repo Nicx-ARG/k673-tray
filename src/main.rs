@@ -177,6 +177,29 @@ fn apply_acrylic_backdrop(opacity: u8) -> bool {
     }
 }
 
+fn configure_system_font(ctx: &egui::Context) {
+    #[cfg(target_os = "windows")]
+    {
+        let windows_dir = std::env::var_os("WINDIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\\Windows"));
+        let font_path = windows_dir.join("Fonts").join("segoeui.ttf");
+        if let Ok(bytes) = std::fs::read(font_path) {
+            let mut fonts = egui::FontDefinitions::default();
+            fonts.font_data.insert(
+                "k673-system-ui".to_owned(),
+                Arc::new(egui::FontData::from_owned(bytes)),
+            );
+            fonts
+                .families
+                .entry(egui::FontFamily::Proportional)
+                .or_default()
+                .insert(0, "k673-system-ui".to_owned());
+            ctx.set_fonts(fonts);
+        }
+    }
+}
+
 fn configure_theme(ctx: &egui::Context) {
     let mut visuals = egui::Visuals::dark();
     visuals.override_text_color = Some(TEXT);
@@ -269,6 +292,7 @@ fn build_tray(ctx: &egui::Context, action_tx: mpsc::Sender<TrayAction>) -> Resul
 impl App {
     fn new(cc: &eframe::CreationContext<'_>, dir: PathBuf) -> Result<App, String> {
         configure_theme(&cc.egui_ctx);
+        configure_system_font(&cc.egui_ctx);
         let eng = Engine::new()?;
         let (presets, keys) = (eng.list().to_vec(), eng.keys().to_vec());
         drop(eng);
@@ -311,69 +335,37 @@ impl App {
 
     fn preview(&self, ui: &mut egui::Ui, colors: &[[u8;3]], requested_height: f32) {
         let width = ui.available_width().min(1240.0);
-        let height = requested_height.clamp(150.0, 360.0);
+        let height = requested_height.clamp(140.0, 290.0);
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
         let painter = ui.painter_at(rect);
 
-        // Fondo de escenario, separado visualmente del resto de la interfaz.
-        painter.rect_filled(rect, 7.0, Color32::from_rgb(15, 16, 19));
+        // Vista limpia y plana: prioriza la distribución y la lectura de las teclas.
+        painter.rect_filled(rect, 4.0, Color32::from_rgb(15, 16, 18));
         painter.rect_stroke(
             rect,
-            7.0,
-            Stroke::new(1.0, Color32::from_rgb(48, 49, 55)),
+            4.0,
+            Stroke::new(1.0, Color32::from_rgb(48, 49, 54)),
             StrokeKind::Inside,
         );
-        painter.line_segment(
-            [rect.left_top() + Vec2::new(12.0, 1.0), rect.right_top() + Vec2::new(-12.0, 1.0)],
-            Stroke::new(1.0, Color32::from_rgb(65, 66, 73)),
-        );
 
-        // Mantener la proporción física del teclado aunque el área se redimensione.
-        let max_board_width = (rect.width() - 46.0).max(100.0);
-        let max_board_height = (rect.height() - 34.0).max(55.0);
-        let board_width = max_board_width.min(max_board_height * 2.615);
+        // El teclado conserva siempre su proporción. El área puede crecer o reducirse
+        // sin estirar las teclas ni alterar sus coordenadas.
+        let available_width = (rect.width() - 28.0).max(100.0);
+        let available_height = (rect.height() - 18.0).max(50.0);
+        let board_width = available_width.min(available_height * 2.615);
         let board_height = board_width / 2.615;
-        let board = Rect::from_center_size(
-            rect.center() + Vec2::new(-1.5, -1.0),
-            Vec2::new(board_width, board_height),
-        );
-        let case = board.expand(6.0);
+        let board = Rect::from_center_size(rect.center(), Vec2::new(board_width, board_height));
+        let board = board.shrink(0.0);
 
-        // Carcasa inferior, sombra y placa superior.
-        painter.rect_filled(
-            case.translate(Vec2::new(2.0, 7.0)),
-            8.0,
-            Color32::from_rgba_unmultiplied(0, 0, 0, 150),
-        );
-        painter.rect_filled(
-            case.translate(Vec2::new(0.0, 4.0)),
-            8.0,
-            Color32::from_rgb(12, 13, 16),
-        );
-        painter.rect_filled(case, 8.0, Color32::from_rgb(42, 43, 49));
-        painter.rect_stroke(
-            case,
-            8.0,
-            Stroke::new(1.1, Color32::from_rgb(83, 85, 94)),
-            StrokeKind::Inside,
-        );
-        painter.rect_filled(board, 4.0, Color32::from_rgb(17, 18, 21));
+        painter.rect_filled(board, 2.0, Color32::from_rgb(12, 13, 15));
         painter.rect_stroke(
             board,
-            4.0,
-            Stroke::new(1.0, Color32::from_rgb(8, 9, 11)),
+            2.0,
+            Stroke::new(0.8, Color32::from_rgb(39, 40, 45)),
             StrokeKind::Inside,
         );
 
         let key_area = board.shrink(3.0);
-        let shade = |rgb: [u8; 3], factor: f32| -> Color32 {
-            Color32::from_rgb(
-                (rgb[0] as f32 * factor).clamp(0.0, 255.0) as u8,
-                (rgb[1] as f32 * factor).clamp(0.0, 255.0) as u8,
-                (rgb[2] as f32 * factor).clamp(0.0, 255.0) as u8,
-            )
-        };
-
         for (index, key) in self.keys.iter().enumerate() {
             let min = Pos2::new(
                 key_area.left() + key.x / 100.0 * key_area.width(),
@@ -386,55 +378,36 @@ impl App {
                     key.h / 100.0 * key_area.height(),
                 ),
             )
-            .shrink(0.65);
+            .shrink(0.3);
 
             let rgb = colors.get(index).copied().unwrap_or([0, 0, 0]);
-            let top = key_rect;
-            let extrusion = Vec2::new(1.0, 3.5);
-            let tl = top.left_top();
-            let tr = top.right_top();
-            let br = top.right_bottom();
-            let bl = top.left_bottom();
+            let key_color = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+            painter.rect_filled(key_rect, 2.0, key_color);
 
-            // Dos caras laterales dan volumen a cada tecla sin usar un motor 3D.
-            painter.add(egui::Shape::convex_polygon(
-                vec![bl, br, br + extrusion, bl + extrusion],
-                shade(rgb, 0.43),
-                Stroke::NONE,
-            ));
-            painter.add(egui::Shape::convex_polygon(
-                vec![tr, br, br + extrusion, tr + extrusion],
-                shade(rgb, 0.60),
-                Stroke::NONE,
-            ));
-
-            painter.rect_filled(top, 2.2, Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
+            let edge = if rgb[0].max(rgb[1]).max(rgb[2]) > 80 {
+                Color32::from_gray(55)
+            } else {
+                Color32::from_gray(38)
+            };
             painter.rect_stroke(
-                top,
-                2.2,
-                Stroke::new(0.75, shade(rgb, 0.72)),
+                key_rect,
+                2.0,
+                Stroke::new(0.8, edge),
                 StrokeKind::Inside,
-            );
-            painter.line_segment(
-                [tl + Vec2::new(2.0, 1.0), tr - Vec2::new(2.0, -1.0)],
-                Stroke::new(
-                    0.7,
-                    Color32::from_rgba_unmultiplied(255, 255, 255, 42),
-                ),
             );
 
             let luminance =
                 0.299 * rgb[0] as f32 + 0.587 * rgb[1] as f32 + 0.114 * rgb[2] as f32;
-            let ink = if luminance > 142.0 {
-                Color32::from_rgb(23, 24, 27)
+            let ink = if luminance > 140.0 {
+                Color32::from_gray(20)
             } else {
-                Color32::from_rgb(202, 203, 209)
+                Color32::from_gray(165)
             };
             painter.text(
-                top.center() - Vec2::new(0.0, 0.7),
+                key_rect.center(),
                 egui::Align2::CENTER_CENTER,
                 &key.label,
-                egui::FontId::proportional((top.width() * 0.36).clamp(7.0, 13.0)),
+                egui::FontId::proportional((key_rect.width() * 0.37).clamp(7.5, 14.0)),
                 ink,
             );
         }
@@ -886,9 +859,12 @@ impl eframe::App for App {
                                 library.label(RichText::new("BIBLIOTECA").size(9.0).strong().color(MUTED));
                                 library.add_space(8.0);
                                 library.add_sized(
-                                    [library.available_width(), 34.0],
+                                    [library.available_width(), 38.0],
                                     TextEdit::singleline(&mut self.preset_filter)
-                                        .hint_text("Buscar un efecto"),
+                                        .font(egui::FontId::proportional(14.0))
+                                        .vertical_align(Align::Center)
+                                        .margin(Vec2::new(12.0, 7.0))
+                                        .hint_text("Buscar efectos"),
                                 );
                                 let query = self.preset_filter.trim().to_lowercase();
                                 library.add_space(10.0);
@@ -976,8 +952,8 @@ impl eframe::App for App {
                                 // bajarlo agranda el escenario. El ajuste queda guardado.
                                 let splitter_width = stage.available_width();
                                 let (splitter_rect, splitter_response) = stage.allocate_exact_size(
-                                    Vec2::new(splitter_width, 14.0),
-                                    Sense::drag(),
+                                    Vec2::new(splitter_width, 28.0),
+                                    Sense::click_and_drag(),
                                 );
                                 if splitter_response.drag_started() {
                                     self.preview_drag_origin = Some(self.s.preview_height);
@@ -987,34 +963,36 @@ impl eframe::App for App {
                                     let origin = self.preview_drag_origin.unwrap_or(self.s.preview_height);
                                     self.preview_height_drag = Some(
                                         ((origin as f32 + splitter_response.drag_delta().y).round() as u32)
-                                            .clamp(150, 360),
+                                            .clamp(140, 290),
                                     );
                                 }
                                 if splitter_response.drag_stopped() {
-                                    // Persistir una sola vez al soltar el separador, no en cada frame.
                                     if let Some(height) = self.preview_height_drag.take() {
                                         self.s.preview_height = height;
                                     }
                                     self.preview_drag_origin = None;
                                 }
-                                if splitter_response.hovered() || splitter_response.dragged() {
+                                if splitter_response.double_clicked() {
+                                    self.preview_height_drag = None;
+                                    self.preview_drag_origin = None;
+                                    self.s.preview_height = 200;
+                                }
+                                let active = splitter_response.hovered() || splitter_response.dragged();
+                                if active {
                                     stage.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
                                 }
-                                let handle_color = if splitter_response.hovered() || splitter_response.dragged() {
-                                    ACCENT
-                                } else {
-                                    BORDER
-                                };
-                                let handle_center = splitter_rect.center();
-                                for offset in [-7.0_f32, 0.0, 7.0] {
-                                    stage.painter().line_segment(
-                                        [
-                                            Pos2::new(handle_center.x + offset - 2.0, handle_center.y),
-                                            Pos2::new(handle_center.x + offset + 2.0, handle_center.y),
-                                        ],
-                                        Stroke::new(2.0, handle_color),
-                                    );
-                                }
+                                let track = Rect::from_center_size(
+                                    splitter_rect.center(),
+                                    Vec2::new(72.0, 5.0),
+                                );
+                                stage.painter().rect_filled(
+                                    track,
+                                    2.5,
+                                    if active { ACCENT } else { Color32::from_gray(78) },
+                                );
+                                splitter_response.on_hover_text(
+                                    "Arrastrá para cambiar el tamaño. Doble clic para restablecer.",
+                                );
 
                                 // El panel de ajustes tiene su propio scroll, independiente
                                 // de la biblioteca y del escenario.
@@ -1029,7 +1007,7 @@ impl eframe::App for App {
 
         self.s.ui_scale = self.s.ui_scale.clamp(75, 150);
         self.s.sidebar_width = self.s.sidebar_width.clamp(160, 420);
-        self.s.preview_height = self.s.preview_height.clamp(150, 360);
+        self.s.preview_height = self.s.preview_height.clamp(140, 290);
 
         self.s.sidebar_width = self.s.sidebar_width.clamp(160, 420);
         self.s.sync_active_preset();
