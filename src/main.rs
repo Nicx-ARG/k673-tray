@@ -718,7 +718,9 @@ impl eframe::App for App {
             .width_range(160.0..=420.0)
             .frame(egui::Frame::new().fill(SIDEBAR).stroke(Stroke::new(1.0, BORDER)).inner_margin(egui::Margin::same(14)))
             .show_animated(ctx, self.s.sidebar_open, |ui| {
-                let opacity = fade * fade * (3.0 - 2.0 * fade);
+                // El texto termina de desvanecerse antes de que el panel lo recorte.
+                // En apertura, vuelve a aparecer cuando ya hay espacio suficiente.
+                let opacity = (fade * 2.5).clamp(0.0, 1.0);
                 let fade_color = |color: Color32| Color32::from_rgba_unmultiplied(
                     color.r(), color.g(), color.b(),
                     (color.a() as f32 * opacity).round() as u8
@@ -823,12 +825,22 @@ impl eframe::App for App {
 }
 
 fn icon()->egui::IconData{
-    let n=32usize;let mut px=vec![0u8;n*n*4];
+    let n=64usize;let mut px=vec![0u8;n*n*4];
     for y in 0..n{for x in 0..n{
-        let dx=x as f32-15.5;let dy=y as f32-15.5;let r=(dx*dx+dy*dy).sqrt();
-        if (8.0..=15.0).contains(&r)||r<3.0{
-            let i=(y*n+x)*4;px[i..i+4].copy_from_slice(&[203,166,112,255]);
-        }
+        let dx=x as f32+0.5-31.5;let dy=y as f32+0.5-31.5;
+        let radius=(dx*dx+dy*dy).sqrt();
+        let hue=dy.atan2(dx)/(2.0*std::f32::consts::PI);
+        let h=hue.rem_euclid(1.0)*6.0;
+        let v=(1.0-(h.rem_euclid(2.0)-1.0).abs())*255.0;
+        let rgb=match h as u32{
+            0=>[255.0,v,0.0],1=>[v,255.0,0.0],2=>[0.0,255.0,v],
+            3=>[0.0,v,255.0],4=>[v,0.0,255.0],_=>[255.0,0.0,v]
+        };
+        let ring=((1.0-(radius-22.0).abs()/5.0).clamp(0.0,1.0)*255.0) as u8;
+        let core=((5.0-radius).clamp(0.0,1.0)*255.0) as u8;
+        let (color,alpha)=if ring>0{([rgb[0] as u8,rgb[1] as u8,rgb[2] as u8],ring)}
+            else if core>0{([245,239,226],core)}else{([0,0,0],0)};
+        let i=(y*n+x)*4;px[i..i+4].copy_from_slice(&[color[0],color[1],color[2],alpha]);
     }}
     egui::IconData{rgba:px,width:n as u32,height:n as u32}
 }
