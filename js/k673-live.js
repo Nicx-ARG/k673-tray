@@ -116,7 +116,7 @@ const LIVE = (() => {
       } },
     { id: "marquesina", name: "Marquesina", audio: false,
       px: (s, p, t) => {
-        const phase = (p.i - t * 10 + PTS.length * 4) % PTS.length;
+        const phase = ((p.i - t * 10) % PTS.length + PTS.length) % PTS.length;
         const d = Math.min(phase, PTS.length - phase);
         const light = Math.exp(-d * d / 5.5);
         return hsv(0.105, 0.24, 0.025 + light * 0.72);
