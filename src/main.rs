@@ -94,6 +94,7 @@ fn configure_theme(ctx: &egui::Context) {
     style.spacing.item_spacing = Vec2::new(12.0, 11.0);
     style.spacing.button_padding = Vec2::new(11.0, 7.0);
     style.spacing.slider_width = 180.0;
+    style.animation_time = 0.30;
     style.interaction.resize_grab_radius_side = 12.0;
     style.spacing.scroll.bar_inner_margin = 9.0;
     style.visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(5);
@@ -338,6 +339,10 @@ impl eframe::App for App {
             .width_range(160.0..=420.0)
             .frame(egui::Frame::new().fill(SIDEBAR).inner_margin(egui::Margin::same(14)))
             .show_animated(ctx, self.s.sidebar_open, |ui| {
+                // SidePanel auto-shrinks to its content unless the child UI
+                // explicitly takes the available width. Without this, dragging
+                // the resize edge can appear to work and then snap back.
+                ui.take_available_width();
                 ui.label(RichText::new("COLECCIÓN").size(10.0).strong().color(ACCENT));
                 ui.add_space(7.0);
                 ui.heading(RichText::new("Iluminación").size(19.0));
