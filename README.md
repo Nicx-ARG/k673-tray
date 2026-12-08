@@ -56,4 +56,4 @@ Las decisiones de arquitectura, restricciones del protocolo, lógica del analiza
 
 ## Actualizaciones desde la aplicación
 
-La sección **Actualizaciones** permite consultar la última versión estable de GitHub Releases, descargarla y aplicarla al reiniciar. La actualización se instala después de cerrar el proceso actual, sin sobrescribir el ejecutable mientras está en uso. El canal de actualización se habilita cuando existe una release estable publicada con el asset `k673-live.exe`.
+La sección **Actualizaciones** consulta GitHub Releases, descarga la versión estable y la aplica al reiniciar. Las comprobaciones y descargas se ejecutan en segundo plano, sin abrir una ventana de PowerShell. Si todavía no hay ninguna release publicada, la app lo informa como tal, no como un error ni como que ya tenés la última versión. Para que el canal funcione tiene que existir una release estable con el asset `k673-live.exe`. La primera instalación de esta función requiere instalar manualmente una versión que ya incluya el actualizador.
