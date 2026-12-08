@@ -242,6 +242,30 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self,ctx:&egui::Context,_:&mut eframe::Frame) {
+        while let Ok(message) = self.update_rx.try_recv() {
+            self.update_busy = false;
+            match message {
+                UpdateMessage::Checked(Ok(Some(info))) => {
+                    self.update_status = format!("Nueva versión disponible: {}", info.version);
+                    self.update_available = Some(info);
+                    self.update_downloaded = None;
+                }
+                UpdateMessage::Checked(Ok(None)) => {
+                    self.update_status = format!("Ya tenés la última versión ({})", env!("CARGO_PKG_VERSION"));
+                    self.update_available = None;
+                    self.update_downloaded = None;
+                }
+                UpdateMessage::Checked(Err(error)) | UpdateMessage::Downloaded(Err(error)) => {
+                    self.update_status = format!("No se pudo actualizar: {error}");
+                    self.update_available = None;
+                    self.update_downloaded = None;
+                }
+                UpdateMessage::Downloaded(Ok(path)) => {
+                    self.update_status = "Descarga lista. Cerrá la app para aplicar la actualización.".into();
+                    self.update_downloaded = Some(path);
+                }
+            }
+        }
         // Ctrl + rueda cambia el zoom global de egui, incluidos texto, controles y paneles.
         let zoom_delta = ctx.input(|input| input.zoom_delta());
         if zoom_delta.is_finite() && (zoom_delta - 1.0).abs() > 0.001 {
