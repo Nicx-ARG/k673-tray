@@ -370,6 +370,38 @@ impl App {
                     };
                     ui.label(RichText::new(description).size(11.0).color(MUTED));
                 });
+                ui.add_space(12.0);
+                let keyboard_keys = self.keys.clone();
+                let ignored_count = self.s.ignored_keys.len();
+                card(ui,|ui|{
+                    ui.horizontal(|ui|{
+                        ui.label(RichText::new("Teclas ignoradas").size(15.0).strong());
+                        ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
+                            ui.label(RichText::new(format!("{ignored_count} / {}",keyboard_keys.len())).size(11.0).color(MUTED));
+                        });
+                    });
+                    ui.label(RichText::new("Las teclas seleccionadas reciben negro durante los efectos en vivo y en la vista previa.").size(11.0).color(MUTED));
+                    ui.add_space(5.0);
+                    ui.horizontal(|ui|{
+                        if ui.small_button("Ninguna").clicked(){self.s.ignored_keys.clear();}
+                        if ui.small_button("Todas").clicked(){self.s.ignored_keys=keyboard_keys.iter().map(|k|k.label.clone()).collect();}
+                    });
+                    egui::CollapsingHeader::new("Elegir teclas").default_open(false).show(ui,|ui|{
+                        egui::Grid::new("ignored-keys-grid").num_columns(7).spacing([9.0,6.0]).show(ui,|ui|{
+                            for (i,key) in keyboard_keys.iter().enumerate(){
+                                let mut ignored=self.s.ignored_keys.iter().any(|label|label==&key.label);
+                                if ui.checkbox(&mut ignored,&key.label).changed(){
+                                    if ignored {
+                                        if !self.s.ignored_keys.iter().any(|label|label==&key.label){self.s.ignored_keys.push(key.label.clone());}
+                                    } else {
+                                        self.s.ignored_keys.retain(|label|label!=&key.label);
+                                    }
+                                }
+                                if (i+1)%7==0{ui.end_row();}
+                            }
+                        });
+                    });
+                });
                 if self.pending&&!running {
                     ui.add_space(12.0);
                     ui.horizontal(|ui|{
