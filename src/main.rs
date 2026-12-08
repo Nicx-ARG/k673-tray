@@ -559,6 +559,7 @@ impl App {
                     ui.label(RichText::new("También podés mantener Ctrl y mover la rueda del mouse.").size(11.0).color(self.palette().muted));
                 });
                 ui.add_space(12.0);
+                let previous_theme = self.s.theme.clone();
                 card(ui,|ui|{
                     ui.label(RichText::new("Tema visual").size(15.0).strong());
                     egui::ComboBox::from_id_salt("app_theme")
@@ -572,6 +573,9 @@ impl App {
                         });
                     ui.label(RichText::new("Paletas completas con fondos opacos o translúcidos.").size(11.0).color(self.palette().muted));
                 });
+                if self.s.theme != previous_theme {
+                    self.s.glass_enabled = matches!(self.s.theme.as_str(), "grafito" | "pizarra" | "calido");
+                }
                 ui.add_space(12.0);
                 card(ui,|ui|{
                     ui.label(RichText::new("Fondo de vidrio").size(15.0).strong());
