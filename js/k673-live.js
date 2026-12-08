@@ -95,36 +95,53 @@ const LIVE = (() => {
     { id: "brasa", name: "Brasa", audio: false,
       px: (s, p, t) => { const v = 0.18 + 0.58 * Math.pow(sin01(t * 0.55 + p.col * 2.4 + p.row * 0.7), 2); return hsv(0.035 + 0.045 * p.row, 0.92, v); } },
     { id: "raindrop", name: "Raindrop", audio: false,
-      init: () => ({ drops: Array.from({ length: 9 }, () => ({ x: Math.random() * 100, y: Math.random() * H, speed: 7 + Math.random() * 8 })) }),
+      // Gotas deslizándose por un vidrio: recorrido vertical irregular, estela larga y sin impacto inferior.
+      init: () => ({ drops: Array.from({ length: 13 }, () => ({
+        x: 3 + Math.random() * 94,
+        y: Math.random() * (H + 12) - 6,
+        speed: 1.1 + Math.random() * 2.1,
+        length: 7 + Math.random() * 15,
+        width: 0.65 + Math.random() * 0.65
+      })) }),
       prep: (s, t, dt) => {
         for (const d of s.drops) {
           d.y += dt * d.speed;
-          if (d.y > H + 3) { d.y = -2 - Math.random() * 7; d.x = Math.random() * 100; d.speed = 7 + Math.random() * 8; }
+          if (d.y - d.length > H + 2) {
+            d.y = -2 - Math.random() * 10;
+            d.x = 3 + Math.random() * 94;
+            d.speed = 1.1 + Math.random() * 2.1;
+            d.length = 7 + Math.random() * 15;
+            d.width = 0.65 + Math.random() * 0.65;
+          }
         }
       },
       px: (s, p) => {
         let value = 0;
         for (const d of s.drops) {
-          const dx = (p.x - d.x) / 4.8;
-          const dy = (p.y - d.y) / 2.0;
-          const column = Math.exp(-dx * dx * 1.8);
-          const head = Math.exp(-dy * dy * 2.2) * column;
-          const trail = d.y > p.y ? Math.exp(-(d.y - p.y) / 5.5) * column * 0.22 : 0;
-          value = Math.max(value, head, trail);
+          const dx = (p.x - d.x) / d.width;
+          if (Math.abs(dx) > 4) continue;
+          const across = Math.exp(-dx * dx * 1.35);
+          const behind = d.y - p.y;
+          const trail = behind > 0 && behind < d.length
+            ? Math.pow(1 - behind / d.length, 1.7) * across * 0.34
+            : 0;
+          const bead = Math.exp(-Math.pow((p.y - d.y) / 1.25, 2)) * across * 0.62;
+          value = Math.max(value, trail, bead);
         }
-        return hsv(0.54, 0.38, value * 0.82);
+        return hsv(0.55, 0.30, value * 0.58);
       } },
     { id: "retro-snake", name: "Retro Snake", audio: false,
       init: () => ({ head: 0 }),
-      prep: (s, t, dt) => { s.head = (s.head + dt * 7.5) % SNAKE_PATH.length; },
+      // Avanza lentamente por el recorrido. El brillo se interpola entre teclas y
+      // la cola larga usa una curva continua para evitar saltos y parpadeos.
+      prep: (s, t, dt) => { s.head = (s.head + Math.min(Math.max(dt, 0), 0.1) * 3.0) % SNAKE_PATH.length; },
       px: (s, p) => {
         const index = SNAKE_INDEX.get(p.i);
         const age = (s.head - index + SNAKE_PATH.length) % SNAKE_PATH.length;
-        let value = 0;
-        if (age < 1) value = 1 - age * 0.35;
-        else if (age < 2.1) value = 0.58 * (1 - (age - 1) / 1.1);
-        else if (age < 3.2) value = 0.22 * (1 - (age - 2.1) / 1.1);
-        const hue = (0.02 + s.head / SNAKE_PATH.length * 0.72) % 1;
+        const tail = 7.5;
+        const fade = clamp(1 - age / tail);
+        const value = Math.pow(fade, 1.35);
+        const hue = (0.02 + (s.head - age * 0.72) / SNAKE_PATH.length * 0.72 + 1) % 1;
         return hsv(hue, 0.82, value);
       } },
     { id: "impacto", name: "Impacto (audio)", audio: true,
@@ -251,7 +268,7 @@ const LIVE = (() => {
       const trebleRaw = trebleBand.rms;
       const levelRaw = (bassBand.rms + midRaw + trebleRaw) / 3;
       st.ref = Math.max(levelRaw, st.ref * Math.exp(-step * 0.35), 0.045);
-      st.bassRef = Math.max(bassRaw, st.bassRef * Math.exp(-step * 0.16), 0.035);
+      st.bassRef = Math.max(bassRaw, st.bassRef * Math.exp(-step * 0.95), 0.035);
       const n = v => clamp((v / st.ref) * sens);
       const bass = clamp((bassRaw / st.bassRef) * sens * bassSens * 0.72);
       const mid = n(midRaw), treble = n(trebleRaw), level = n(levelRaw);
@@ -263,8 +280,8 @@ const LIVE = (() => {
       const release = 1 - Math.exp(-step * 2.6);
       st.bassS = Math.max(bass, st.bassS * (1 - release));
       const rise = Math.max(0, bass - st.previousBass);
-      const beat = bass > st.bassAvg * 1.16 + 0.035 && bass > 0.12 &&
-        rise > 0.025 && st.since > 0.12;
+      const beat = bass > st.bassAvg * 1.12 + 0.025 && bass > 0.10 &&
+        rise > 0.018 && st.since > 0.14;
       if (beat) st.since = 0;
       else st.since += step;
       const baselineRate = bass > st.bassAvg ? 0.38 : 1.5;
