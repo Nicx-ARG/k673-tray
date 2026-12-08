@@ -145,10 +145,10 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 - Una release existente sin `k673-live.exe` se informa como error de empaquetado separado. Los errores HTTP distintos de 404 siguen mostrándose como errores de actualización.
 - La versión de esta iteración es 0.1.2. Para publicar una actualización posterior hay que incrementar `package.version` en Cargo.toml, actualizar Cargo.lock y crear/push un tag coincidente `vX.Y.Z`.
 - La UI mantiene las operaciones de red fuera del hilo de egui. El usuario confirma la instalación antes de cerrar y reiniciar.
-- La release estable anterior es `v0.1.1`, con el asset `k673-live.exe`. La versión actualizada se publica como `v0.1.2` solo después de que la ejecución de Windows Actions pase las pruebas, compile el ejecutable y adjunte el asset.
+- La release estable actual es `v0.1.2`, publicada en https://github.com/Nicx-ARG/k673-tray/releases/tag/v0.1.2, con el asset `k673-live.exe` (6.3 MiB). El tag apunta al merge de `main` `ce4ca6b6a65a147745b574e4da1c708fa38372e5`. La ejecución de Windows Actions #177 pasó `cargo test --release`, `cargo build --release --locked` y `Publicar release`.
 - Los artefactos de Actions siguen siendo builds de prueba y no forman parte del canal de actualizaciones.
 - La primera instalación de un binario con el actualizador integrado sigue siendo manual, las versiones anteriores no pueden autoactualizarse porque no contienen este código.
-- La app solo ofrece una actualización cuando la versión de GitHub Releases es numéricamente superior a `CARGO_PKG_VERSION`. Por lo tanto, una instalación `0.1.1` que consulte la release `v0.1.1` debe informar que ya está actualizada. La actualización `v0.1.2` debe detectarse desde una instalación `0.1.1` porque la comparación de versiones es numérica.
+- La app solo ofrece una actualización cuando la versión de GitHub Releases es numéricamente superior a `CARGO_PKG_VERSION`. Por lo tanto, una instalación `0.1.1` que consulte la release `v0.1.1` debe informar que ya está actualizada. Una instalación `0.1.1` debe detectar `v0.1.2` desde Preferencias > Buscar actualizaciones porque la comparación de versiones es numérica.
 - La biblioteca de efectos se presenta como galerías horizontales dentro de la pantalla Estudio. No hay un sidebar animado.
 - Los eventos de la bandeja deben procesarse desde `eframe::App::logic`, no desde `ui`: eframe no ejecuta la interfaz cuando la ventana está oculta. La aplicación usa eframe 0.34, cuyo hook `logic` sigue activo en ese estado y recibe las solicitudes de repintado de los callbacks de `tray-icon`. El borde es redimensionable y la zona interactiva se amplía con `style.interaction.resize_grab_radius_side`.
 - **Importante para que el ancho no vuelva a autoajustarse:** llamar `ui.take_available_width()` al principio del closure del `SidePanel`. Egui autoencoge los paneles al tamaño del contenido; `take_available_width()` fuerza al UI hijo a ocupar el ancho disponible y permite que el cambio de tamaño persista al soltar el borde.
@@ -180,3 +180,6 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 - Los nuevos visualizadores tienen pruebas sintéticas de respuesta a sus bandas objetivo.
 - El mínimo de Fondo de vidrio se reduce de 45% a 20%. El control ajusta la intensidad del tinte Acrylic, no el radio de blur del sistema.
 - Los ajustes de instalaciones anteriores que apunten a presets retirados pasan automáticamente al preset predeterminado Bruma, evitando que un ID inexistente llegue al motor JavaScript.
+
+
+La publicación de `v0.1.2` se ejecutó desde la rama de versión `v0.1.2`. El workflow publica la release únicamente desde ramas `v*`, usa el nombre de la rama como tag y evita una segunda publicación cuando GitHub emite el evento del tag creado.
