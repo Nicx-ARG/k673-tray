@@ -5,6 +5,7 @@ mod engine;
 mod hidio;
 mod proto;
 mod session;
+mod update;
 
 use eframe::egui::{self, Align, Button, Color32, Layout, Pos2, Rect, RichText, Sense, Slider, Stroke, StrokeKind, Vec2};
 use engine::{Engine, KeyInfo, PresetInfo};
@@ -33,6 +34,11 @@ const SWATCHES: [(&str, [u8; 3]); 10] = [
 #[cfg(target_os = "windows")]
 enum TrayAction { Open, Stop, Quit }
 
+enum UpdateMessage {
+    Checked(Result<Option<update::UpdateInfo>, String>),
+    Downloaded(Result<PathBuf, String>),
+}
+
 struct App {
     s: Settings,
     sent: Settings,
@@ -44,6 +50,12 @@ struct App {
     dir: PathBuf,
     pending: bool,
     last_status: String,
+    update_tx: mpsc::Sender<UpdateMessage>,
+    update_rx: mpsc::Receiver<UpdateMessage>,
+    update_busy: bool,
+    update_status: String,
+    update_available: Option<update::UpdateInfo>,
+    update_downloaded: Option<PathBuf>,
     window_hidden: bool,
     #[cfg(target_os = "windows")]
     tray_icon: Option<TrayIcon>,
@@ -144,6 +156,7 @@ impl App {
         s.sync_active_preset();
         cc.egui_ctx.set_zoom_factor(s.ui_scale as f32 / 100.0);
 
+        let (update_tx, update_rx) = mpsc::channel();
         let shared = Arc::new(Mutex::new(Shared::default()));
         let (tx, rx) = mpsc::channel();
         let ctx = cc.egui_ctx.clone();
@@ -157,6 +170,8 @@ impl App {
         Ok(App {
             sent:s.clone(), s, shared, tx, handle:Some(handle), presets, keys, dir,
             pending, last_status:String::new(), window_hidden:false,
+            update_tx, update_rx, update_busy:false, update_status:String::new(),
+            update_available:None, update_downloaded:None,
             #[cfg(target_os = "windows")] tray_icon:None,
             #[cfg(target_os = "windows")] tray_tx:Some(tray_tx),
             #[cfg(target_os = "windows")] tray_rx,
@@ -257,6 +272,10 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(SIDEBAR).inner_margin(egui::Margin::symmetric(17,11)))
             .show(ctx,|ui|{
                 ui.horizontal(|ui|{
+                    if ui.add(Button::new(RichText::new("☰").size(17.0)).fill(CARD).min_size(Vec2::splat(34.0)))
+                        .on_hover_text(if self.s.sidebar_open {"Ocultar biblioteca"} else {"Mostrar biblioteca"}).clicked() {
+                        self.s.sidebar_open = !self.s.sidebar_open;
+                    }
                     ui.label(RichText::new("K673").size(23.0).strong().color(TEXT));
                     ui.vertical(|ui|{
                         ui.label(RichText::new("EN VIVO").size(10.0).strong().color(ACCENT));
@@ -276,9 +295,14 @@ impl eframe::App for App {
                 });
             });
 
-        egui::SidePanel::left("presets").resizable(false).default_width(226.0)
+        if self.s.sidebar_open {
+        egui::SidePanel::left("presets")
+            .resizable(true)
+            .default_width(self.s.sidebar_width as f32)
+            .width_range(160.0..=420.0)
             .frame(egui::Frame::new().fill(SIDEBAR).inner_margin(egui::Margin::same(14)))
             .show(ctx,|ui|{
+                self.s.sidebar_width = (ui.available_width() + 28.0).clamp(160.0, 420.0).round() as u32;
                 ui.label(RichText::new("BIBLIOTECA").size(10.0).strong().color(ACCENT));
                 ui.add_space(5.0);
                 ui.heading(RichText::new("Presets").size(20.0));
@@ -303,6 +327,7 @@ impl eframe::App for App {
                     ui.label(RichText::new("Conexión por cable USB").size(11.0).color(MUTED));
                 });
             });
+        }
 
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BACKGROUND).inner_margin(egui::Margin::same(17)))
@@ -399,6 +424,45 @@ impl eframe::App for App {
                     });
                     ui.add_space(12.0);
                     card(ui,|ui|{
+                        ui.label(RichText::new("Actualizaciones").size(15.0).strong());
+                        ui.horizontal(|ui|{
+                            ui.label(RichText::new(format!("Versión instalada: {}", env!("CARGO_PKG_VERSION"))).size(11.0).color(MUTED));
+                            if ui.add_enabled(!self.update_busy, Button::new(if self.update_busy {"Buscando..."} else {"Buscar actualizaciones"})).clicked() {
+                                self.update_busy = true;
+                                self.update_status = "Consultando GitHub Releases...".into();
+                                let tx = self.update_tx.clone();
+                                std::thread::spawn(move || {
+                                    let result = update::check_latest();
+                                    let _ = tx.send(UpdateMessage::Checked(result));
+                                });
+                            }
+                        });
+                        if let Some(info) = self.update_available.clone() {
+                            ui.label(RichText::new(format!("Versión {} disponible", info.version)).color(ACCENT));
+                            if ui.add_enabled(!self.update_busy, Button::new("Descargar actualización")).clicked() {
+                                self.update_busy = true;
+                                self.update_status = "Descargando actualización...".into();
+                                let tx = self.update_tx.clone();
+                                std::thread::spawn(move || {
+                                    let result = update::download(&info);
+                                    let _ = tx.send(UpdateMessage::Downloaded(result));
+                                });
+                            }
+                        }
+                        if let Some(path) = self.update_downloaded.clone() {
+                            if ui.button("Aplicar y reiniciar").clicked() {
+                                match update::launch_installer(path) {
+                                    Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                                    Err(error) => self.update_status = format!("No se pudo iniciar el instalador: {error}"),
+                                }
+                            }
+                        }
+                        if !self.update_status.is_empty() {
+                            ui.label(RichText::new(&self.update_status).size(11.0).color(MUTED));
+                        }
+                    });
+                    ui.add_space(12.0);
+                    card(ui,|ui|{
                         ui.label(RichText::new("Comportamiento de la ventana").size(15.0).strong());
                         #[cfg(target_os = "windows")]
                         let tray_available=self.tray_icon.is_some();
@@ -426,6 +490,7 @@ impl eframe::App for App {
             });
 
         self.s.ui_scale = self.s.ui_scale.clamp(75, 150);
+        self.s.sidebar_width = self.s.sidebar_width.clamp(160, 420);
         self.s.sync_active_preset();
         let target_zoom = self.s.ui_scale as f32 / 100.0;
         if (ctx.zoom_factor() - target_zoom).abs() > 0.005 {
