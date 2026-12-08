@@ -118,9 +118,9 @@ mod tests {
             "aurora", "fuego", "oceano", "arcoiris", "lluvia", "chispas", "pulso",
             "espectro", "escaner", "cometas", "rayo", "lava", "latido", "espejo",
             "vu", "respira", "atardecer", "luciernagas", "perla", "hielo", "brasa",
-            "retro-snake", "impacto", "radial", "anillos-graves",
+            "retro-snake", "impacto", "radial",
         ]);
-        assert_eq!(list.iter().filter(|p| p.audio).count(), 6);
+        assert_eq!(list.iter().filter(|p| p.audio).count(), 5);
         assert_eq!(e.keys().len(), 81);
         assert!(e.keys().iter().any(|k| k.label == "\\") && e.keys().iter().any(|k| k.label == "Q" && k.off == 24));
         let mut loud = vec![0u8; 2048];
@@ -182,31 +182,13 @@ mod tests {
         assert!(audible_energy > silent_energy, "Pulso radial no aumenta su respuesta ante audio: {silent_energy} vs {audible_energy}");
     }
     #[test]
-    fn low_frequency_rings_react_to_bass_beats() {
-        let mut e = Engine::new().unwrap();
-        e.set_preset("anillos-graves", 48000).unwrap();
-        let silent = e.frame(0.0, 0.05, vec![0u8; 2048], &Opts { master: 1.0, ..opts() }).unwrap();
-        let mut bass = vec![0u8; 2048];
-        for value in bass.iter_mut().take(16).skip(2) {
-            *value = 255;
-        }
-        let mut audible = silent.clone();
-        for i in 0..16 {
-            audible = e.frame(i as f32 * 0.05, 0.05, bass.clone(), &Opts { master: 1.0, ..opts() }).unwrap();
-        }
-        let quiet_energy: u32 = silent.iter().map(|&v| v as u32).sum();
-        let bass_energy: u32 = audible.iter().map(|&v| v as u32).sum();
-        assert!(bass_energy > quiet_energy, "los anillos no respondieron a los graves: {quiet_energy} vs {bass_energy}");
-    }
-
-    #[test]
     fn bass_visualizers_respond_to_a_bass_transient() {
         let mut e = Engine::new().unwrap();
         let mut bass = vec![0u8; 2048];
         for value in bass.iter_mut().take(16).skip(2) {
             *value = 255;
         }
-        for id in ["anillos-graves", "impacto"] {
+        for id in ["impacto"] {
             e.set_preset(id, 48000).unwrap();
             let _ = e.frame(0.0, 0.05, vec![0u8; 2048], &Opts { master: 1.0, ..opts() }).unwrap();
             let response = e.frame(0.05, 0.05, bass.clone(), &Opts { master: 1.0, ..opts() }).unwrap();
