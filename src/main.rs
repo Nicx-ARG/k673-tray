@@ -309,12 +309,12 @@ fn build_tray(ctx: &egui::Context, action_tx: mpsc::Sender<TrayAction>) -> Resul
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>, dir: PathBuf) -> Result<App, String> {
-        configure_theme(&cc.egui_ctx, &s.theme);
         configure_system_font(&cc.egui_ctx);
         let eng = Engine::new()?;
         let (presets, keys) = (eng.list().to_vec(), eng.keys().to_vec());
         drop(eng);
         let mut s = session::load_settings(&dir);
+        configure_theme(&cc.egui_ctx, &s.theme);
         if !presets.iter().any(|p| p.id == s.preset) { s.preset = Settings::default().preset; }
         s.ui_scale = s.ui_scale.clamp(75, 150);
         s.sync_active_preset();
