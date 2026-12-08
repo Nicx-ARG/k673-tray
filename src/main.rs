@@ -24,8 +24,7 @@ const BACKGROUND: Color32 = Color32::from_rgba_premultiplied(14, 12, 10, 158);
 const SIDEBAR: Color32 = Color32::from_rgba_premultiplied(21, 18, 15, 184);
 const CARD: Color32 = Color32::from_rgba_premultiplied(30, 25, 21, 196);
 const BORDER: Color32 = Color32::from_rgb(83, 68, 54);
-const SAGE: Color32 = Color32::from_rgb(157, 176, 145);
-const SAGE_DARK: Color32 = Color32::from_rgb(42, 58, 45);
+const ACTIVE_DARK: Color32 = Color32::from_rgb(54, 43, 36);
 const TERRACOTTA_DARK: Color32 = Color32::from_rgb(72, 48, 39);
 
 const SWATCHES: [(&str, [u8; 3]); 10] = [
@@ -195,16 +194,16 @@ fn configure_theme(ctx: &egui::Context) {
     ctx.set_visuals(visuals);
 
     let mut style = (*ctx.style()).clone();
-    style.spacing.item_spacing = Vec2::new(13.0, 12.0);
-    style.spacing.button_padding = Vec2::new(12.0, 8.0);
+    style.spacing.item_spacing = Vec2::new(11.0, 9.0);
+    style.spacing.button_padding = Vec2::new(10.0, 6.0);
     style.spacing.slider_width = 190.0;
-    style.animation_time = 0.28;
+    style.animation_time = 0.24;
     style.interaction.resize_grab_radius_side = 12.0;
     style.spacing.scroll.bar_inner_margin = 15.0;
-    style.visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(9);
-    style.visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(9);
-    style.visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(9);
-    style.visuals.widgets.active.corner_radius = egui::CornerRadius::same(9);
+    style.visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(4);
+    style.visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(4);
+    style.visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(4);
+    style.visuals.widgets.active.corner_radius = egui::CornerRadius::same(4);
     ctx.set_style(style);
 }
 
@@ -212,8 +211,8 @@ fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
         .fill(CARD)
         .stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(egui::CornerRadius::same(12))
-        .inner_margin(18)
+        .corner_radius(egui::CornerRadius::same(4))
+        .inner_margin(14)
         .show(ui, add);
 }
 
@@ -760,8 +759,9 @@ impl eframe::App for App {
                         if ui
                             .add(
                                 Button::new("⚙")
-                                    .fill(if self.settings_open { TERRACOTTA_DARK } else { CARD })
-                                    .min_size(Vec2::splat(36.0)),
+                                    .fill(if self.settings_open { TERRACOTTA_DARK } else { Color32::TRANSPARENT })
+                                    .stroke(Stroke::new(1.0, BORDER))
+                                    .min_size(Vec2::splat(34.0)),
                             )
                             .on_hover_text("Configuración")
                             .clicked()
@@ -774,12 +774,13 @@ impl eframe::App for App {
                         } else {
                             "Iniciar en el teclado"
                         };
-                        let fill = if running { TERRACOTTA_DARK } else { SAGE_DARK };
+                        let fill = if running { ACTIVE_DARK } else { Color32::from_rgb(69, 48, 38) };
                         if ui
                             .add(
                                 Button::new(RichText::new(label).strong().size(12.0))
                                     .fill(fill)
-                                    .min_size(Vec2::new(188.0, 36.0)),
+                                    .stroke(Stroke::new(1.0, ACCENT))
+                                    .min_size(Vec2::new(188.0, 34.0)),
                             )
                             .clicked()
                         {
@@ -805,9 +806,6 @@ impl eframe::App for App {
             egui::Id::new("sidebar_content_opacity"),
             self.s.sidebar_open,
         );
-        // El panel y su contenido se mueven como una sola pieza. El contenido conserva
-        // su ancho completo durante la transición, así no reacomoda ni recorta textos
-        // por cambios de layout mientras el panel se pliega.
         let sidebar_response = egui::SidePanel::left("presets")
             .resizable(true)
             .show_separator_line(false)
@@ -817,110 +815,108 @@ impl eframe::App for App {
                 egui::Frame::new()
                     .fill(SIDEBAR)
                     .stroke(Stroke::new(1.0, BORDER))
-                    .inner_margin(egui::Margin::same(14)),
+                    .inner_margin(egui::Margin::same(12)),
             )
             .show_animated(ctx, self.s.sidebar_open, |ui| {
-                // Mantener el ancho del panel padre evita que SidePanel lo reduzca al contenido.
                 ui.take_available_width();
                 let progress = fade.clamp(0.0, 1.0);
                 let eased = progress * progress * (3.0 - 2.0 * progress);
-                let inner_rect = ui.max_rect();
-                let panel_clip = ui.clip_rect();
-                let content_width = (self.s.sidebar_width as f32 - 28.0).max(132.0);
-                let slide = (1.0 - eased) * (content_width + 22.0);
+                let panel_rect = ui.max_rect();
+                let clip_rect = ui.clip_rect();
+                let content_width = (self.s.sidebar_width as f32 - 24.0).max(136.0);
+                let slide = (1.0 - eased) * (content_width + 16.0);
                 let content_rect = Rect::from_min_size(
-                    Pos2::new(inner_rect.left() - slide, inner_rect.top()),
-                    Vec2::new(content_width, inner_rect.height()),
+                    Pos2::new(panel_rect.left() - slide, panel_rect.top()),
+                    Vec2::new(content_width, panel_rect.height()),
                 );
 
                 let mut content = ui.new_child(egui::UiBuilder::new().max_rect(content_rect));
-                content.set_clip_rect(panel_clip);
-                content.set_opacity(eased);
+                content.set_clip_rect(clip_rect);
                 content.take_available_width();
 
-                content.label(
-                    RichText::new("BIBLIOTECA")
-                        .size(10.0)
-                        .strong()
-                        .color(ACCENT),
-                );
-                content.add_space(5.0);
-                content.heading(RichText::new("Efectos").size(22.0));
-                content.label(
-                    RichText::new(format!("{} presets disponibles", self.presets.len()))
-                        .size(11.0)
-                        .color(MUTED),
-                );
-                content.add_space(20.0);
-
-                for (title, want_audio) in [
-                    ("REACTIVOS AL AUDIO", true),
-                    ("EFECTOS RGB", false),
-                ] {
-                    let count = self.presets.iter().filter(|p| p.audio == want_audio).count();
-                    content.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(title)
+                egui::ScrollArea::vertical()
+                    .id_salt("preset_library_scroll")
+                    .auto_shrink([false, false])
+                    .show(&mut content, |content| {
+                        content.label(
+                            RichText::new("BIBLIOTECA")
                                 .size(9.0)
                                 .strong()
+                                .color(ACCENT),
+                        );
+                        content.add_space(4.0);
+                        content.heading(RichText::new("Efectos").size(20.0));
+                        content.label(
+                            RichText::new(format!("{} presets", self.presets.len()))
+                                .size(10.5)
                                 .color(MUTED),
                         );
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(
-                                RichText::new(format!("{count:02}"))
-                                    .size(9.0)
-                                    .color(ACCENT),
-                            );
-                        });
-                    });
-                    content.add_space(7.0);
+                        content.add_space(16.0);
 
-                    for p in self.presets.iter().filter(|p| p.audio == want_audio) {
-                        let label = p.name.replace(" (audio)", "");
-                        let selected = self.s.preset == p.id;
-                        let text_color = if selected { TEXT } else { MUTED };
-                        let fill = if selected {
-                            TERRACOTTA_DARK
-                        } else {
-                            Color32::TRANSPARENT
-                        };
-                        let stroke = if selected {
-                            Stroke::new(1.0, Color32::from_rgb(112, 78, 58))
-                        } else {
-                            Stroke::new(1.0, Color32::TRANSPARENT)
-                        };
-                        let row_width = content.available_width();
-                        let response = content.add_sized(
-                            [row_width, 32.0],
-                            Button::new(
-                                RichText::new(label)
-                                    .size(12.5)
-                                    .color(text_color),
-                            )
-                            .fill(fill)
-                            .stroke(stroke),
-                        );
-                        if response.clicked() {
-                            self.s.select_preset(&p.id);
+                        for (title, want_audio) in [
+                            ("AUDIO", true),
+                            ("RGB", false),
+                        ] {
+                            let count = self.presets.iter().filter(|p| p.audio == want_audio).count();
+                            content.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(title)
+                                        .size(9.0)
+                                        .strong()
+                                        .color(MUTED),
+                                );
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    ui.label(
+                                        RichText::new(format!("{count:02}"))
+                                            .size(9.0)
+                                            .color(ACCENT),
+                                    );
+                                });
+                            });
+                            content.add_space(5.0);
+
+                            for p in self.presets.iter().filter(|p| p.audio == want_audio) {
+                                let label = p.name.replace(" (audio)", "");
+                                let selected = self.s.preset == p.id;
+                                let response = content.add_sized(
+                                    [content.available_width(), 29.0],
+                                    Button::new(
+                                        RichText::new(label)
+                                            .size(12.0)
+                                            .color(if selected { TEXT } else { MUTED }),
+                                    )
+                                    .fill(if selected {
+                                        TERRACOTTA_DARK
+                                    } else {
+                                        Color32::TRANSPARENT
+                                    })
+                                    .stroke(if selected {
+                                        Stroke::new(1.0, Color32::from_rgb(112, 78, 58))
+                                    } else {
+                                        Stroke::new(1.0, Color32::TRANSPARENT)
+                                    }),
+                                );
+                                if response.clicked() {
+                                    self.s.select_preset(&p.id);
+                                }
+                            }
+                            content.add_space(13.0);
                         }
-                    }
-                    content.add_space(17.0);
-                }
 
-                content.add_space(4.0);
-                content.separator();
-                content.add_space(12.0);
-                content.label(
-                    RichText::new("REDRAGON K673SP")
-                        .size(9.0)
-                        .strong()
-                        .color(ACCENT),
-                );
-                content.label(
-                    RichText::new("Conexión por cable USB")
-                        .size(11.0)
-                        .color(MUTED),
-                );
+                        content.separator();
+                        content.add_space(9.0);
+                        content.label(
+                            RichText::new("REDRAGON K673SP")
+                                .size(9.0)
+                                .strong()
+                                .color(ACCENT),
+                        );
+                        content.label(
+                            RichText::new("Conexión USB por cable")
+                                .size(10.5)
+                                .color(MUTED),
+                        );
+                    });
             });
 
         if self.s.sidebar_open && fade >= 0.99 {
@@ -937,7 +933,7 @@ impl eframe::App for App {
             .frame(
                 egui::Frame::new()
                     .fill(BACKGROUND)
-                    .inner_margin(egui::Margin::symmetric(22, 20)),
+                    .inner_margin(egui::Margin::symmetric(24, 18)),
             )
             .show(ctx, |ui| {
                 if self.settings_open {
@@ -948,120 +944,92 @@ impl eframe::App for App {
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
                                 ui.label(
-                                    RichText::new("ESTUDIO / ILUMINACIÓN")
+                                    RichText::new("K673 STUDIO  /  ILUMINACIÓN")
                                         .size(9.0)
                                         .strong()
                                         .color(ACCENT),
                                 );
-                                ui.add_space(2.0);
-                                ui.heading(RichText::new(&preset_name).size(28.0));
+                                ui.add_space(5.0);
+                                ui.heading(RichText::new(&preset_name).size(27.0));
                                 ui.label(
                                     RichText::new(if audio {
-                                        "Respuesta visual en tiempo real al sonido"
+                                        "Visualizador reactivo al audio"
                                     } else {
-                                        "Animación y color para tu teclado"
+                                        "Efecto de iluminación"
                                     })
-                                    .size(12.0)
+                                    .size(11.5)
                                     .color(MUTED),
                                 );
                             });
-
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                let (state, state_color, state_fill) = if running {
-                                    ("EN EL TECLADO", SAGE, SAGE_DARK)
-                                } else {
-                                    ("VISTA PREVIA", MUTED, CARD)
-                                };
-                                egui::Frame::new()
-                                    .fill(state_fill)
-                                    .stroke(Stroke::new(1.0, BORDER))
-                                    .corner_radius(egui::CornerRadius::same(20))
-                                    .inner_margin(egui::Margin::symmetric(12, 7))
-                                    .show(ui, |ui| {
+                                if running {
+                                    ui.horizontal(|ui| {
+                                        let (dot, _) = ui.allocate_exact_size(
+                                            Vec2::splat(7.0),
+                                            Sense::hover(),
+                                        );
+                                        ui.painter().circle_filled(dot.center(), 3.5, ACCENT);
                                         ui.label(
-                                            RichText::new(state)
+                                            RichText::new("ACTIVO EN EL TECLADO")
                                                 .size(9.0)
                                                 .strong()
-                                                .color(state_color),
+                                                .color(TEXT),
                                         );
                                     });
+                                }
                             });
                         });
 
-                        ui.add_space(18.0);
-                        card(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.vertical(|ui| {
-                                    ui.label(
-                                        RichText::new("VISTA DEL TECLADO")
-                                            .size(9.0)
-                                            .strong()
-                                            .color(ACCENT),
-                                    );
-                                    ui.label(
-                                        RichText::new("Distribución K673SP")
-                                            .size(15.0)
-                                            .strong()
-                                            .color(TEXT),
-                                    );
-                                });
+                        ui.add_space(15.0);
+                        ui.separator();
+                        ui.add_space(16.0);
+
+                        // El teclado es el elemento principal de esta pantalla, no una tarjeta
+                        // decorativa dentro de otra tarjeta.
+                        self.preview(ui, &colors);
+
+                        ui.add_space(14.0);
+                        ui.separator();
+                        ui.add_space(9.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                RichText::new(format!("{} FPS", self.s.fps))
+                                    .size(10.0)
+                                    .color(MUTED),
+                            );
+                            ui.add_space(10.0);
+                            if !self.s.ignored_keys.is_empty() {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} teclas excluidas",
+                                        self.s.ignored_keys.len()
+                                    ))
+                                    .size(10.0)
+                                    .color(MUTED),
+                                );
+                            }
+                            if audio {
+                                ui.label(
+                                    RichText::new("REACTIVO AL AUDIO")
+                                        .size(9.0)
+                                        .strong()
+                                        .color(ACCENT),
+                                );
+                            }
+                            if !running {
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     ui.label(
-                                        RichText::new("81 TECLAS")
+                                        RichText::new("VISTA LOCAL")
                                             .size(9.0)
-                                            .strong()
                                             .color(MUTED),
                                     );
                                 });
-                            });
-
-                            ui.add_space(13.0);
-                            self.preview(ui, &colors);
-                            ui.add_space(12.0);
-                            ui.separator();
-                            ui.add_space(10.0);
-
-                            ui.horizontal_wrapped(|ui| {
-                                let (label, color) = if running {
-                                    ("ILUMINACIÓN ACTIVA", SAGE)
-                                } else {
-                                    ("SOLO VISTA PREVIA", MUTED)
-                                };
-                                ui.label(
-                                    RichText::new(label)
-                                        .size(9.0)
-                                        .strong()
-                                        .color(color),
-                                );
-                                ui.add_space(8.0);
-                                ui.label(
-                                    RichText::new(format!("{} FPS", self.s.fps))
-                                        .size(10.0)
-                                        .color(MUTED),
-                                );
-                                if !self.s.ignored_keys.is_empty() {
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "{} teclas excluidas",
-                                            self.s.ignored_keys.len()
-                                        ))
-                                        .size(10.0)
-                                        .color(MUTED),
-                                    );
-                                }
-                                if audio {
-                                    ui.label(
-                                        RichText::new("REACTIVO AL AUDIO")
-                                            .size(9.0)
-                                            .strong()
-                                            .color(ACCENT),
-                                    );
-                                }
-                            });
+                            }
                         });
 
-                        ui.add_space(17.0);
                         if !wide_layout {
+                            ui.add_space(18.0);
+                            ui.separator();
                             self.settings_panel(ui, ctx, audio, running);
                         }
                     });
