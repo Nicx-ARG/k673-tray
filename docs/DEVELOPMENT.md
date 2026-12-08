@@ -75,11 +75,11 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 
 ## Interfaz y rendimiento
 
-- Tema oscuro de grafito con acento arena cálida, contraste alto y controles agrupados en tarjetas. En paneles laterales estrechos, los controles pasan de dos columnas a una disposición vertical de ancho completo para evitar recortes.
+- Tema oscuro de grafito con acento arena cálida, contraste alto y controles agrupados en tarjetas. En Windows, la ventana usa el efecto Acrylic de DWM mediante `SetWindowCompositionAttribute`; la opción Fondo de vidrio ajusta la opacidad del tinte, no el radio de desenfoque. Esta API no está documentada por Microsoft y puede variar entre versiones o estados de ventana. Si no está disponible, la interfaz conserva el tema translúcido sin garantizar el blur. En paneles laterales estrechos, los controles pasan de dos columnas a una disposición vertical de ancho completo para evitar recortes.
 - La escala global usa `egui::Context::set_zoom_factor` y se persiste en `Settings.ui_scale`. Rango permitido: 75% a 150%.
 - El slider de escala no debe aplicar el nuevo zoom mientras está siendo arrastrado, porque el cambio de escala mueve el propio control bajo el cursor. Aplicar el zoom al soltar el slider; Ctrl + rueda puede seguir aplicándolo directamente.
 - En ventanas de 1280 puntos o más, los ajustes se muestran en un panel derecho redimensionable. Por debajo de ese ancho vuelven debajo de la vista previa para no comprimir el teclado. La biblioteca lateral coloca los visualizadores de audio antes de los efectos RGB y la información de conexión al final del contenido desplazable.
-- El contenido de la biblioteca lateral usa una transición de opacidad sincronizada con el plegado. La opacidad aplica una curva smoothstep para suavizar la entrada y salida del texto.
+- El contenido de la biblioteca lateral usa una transición de opacidad sincronizada con el plegado. La opacidad se aplica también a los colores explícitos de `RichText`, ya que `Ui::set_opacity` por sí solo no era suficiente para esos textos.
 - La vista previa usa una placa grafito cálida, teclas con menor separación visual y esquinas discretas. El pie de la tarjeta informa si el cuadro se está enviando al teclado, los FPS configurados y cuántas teclas están en negro. No sumar adornos que compitan con el teclado.
 - Ctrl + rueda del mouse se lee mediante `InputState::zoom_delta`. El zoom debe actualizarse en pasos globales, no reconstruyendo tamaños de fuente o widgets individualmente.
 - `Settings.per_preset` activa la configuración independiente. `preset_options` almacena un `PresetOptions` por ID de preset. Los ajustes compartidos siguen siendo el modo predeterminado para mantener compatibilidad con archivos anteriores.
@@ -162,6 +162,7 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 - El analizador de graves combina RMS y pico en la banda 30-180 Hz, usa normalización adaptativa independiente y umbrales de ataque menos restrictivos. La referencia de graves libera más rápido (0,95/s) para recuperarse después de transitorios fuertes. Esto es una hipótesis de calibración que necesita validación con música real, no una garantía de que detecte igual todos los temas.
 - El antiguo preset estático Luz perla pasa a llamarse Nácar y utiliza una variación lenta de tonos pastel perlados, en lugar de una única luz beige fija.
 - Retro Snake recorre el teclado en un circuito continuo a 9 teclas por segundo antes del multiplicador de velocidad, prolonga el paso por la barra espaciadora y vuelve desde LCtrl por LShift, PgDn y PgUp. Usa una cola interpolada de 7,5 pasos para evitar parpadeos entre slots.
+- Raindrop se retiró por falta de legibilidad en el teclado físico.
 - El panel Teclas ignoradas presenta las teclas por filas físicas, con controles tipo tecla. En la distribución española, el slot 189 se identifica como Ñ.
 - La animación de cierre de la biblioteca lateral todavía requiere una revisión visual: se reportó un rectángulo oscuro durante el último instante del plegado.
 
