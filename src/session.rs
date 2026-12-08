@@ -571,7 +571,7 @@ mod tests {
         settings.speed = 55;
         settings.bass_sens = 230;
 
-        settings.select_preset("oceano");
+        settings.select_preset("bruma");
         assert_eq!(settings.speed, 175);
         assert_eq!(settings.bright, 65);
         assert_eq!(settings.bass_sens, 140);
@@ -677,7 +677,7 @@ mod tests {
         let dir = tmp("color");
         let kb = FakeKb::new();
         let (tx, h, _) = spawn(&kb, &dir);
-        let s = Settings { preset: "oceano".into(), use_color: true, color: [255, 255, 255], floor: 6, ..Settings::default() };
+        let s = Settings { preset: "fuego".into(), use_color: true, color: [255, 255, 255], floor: 6, ..Settings::default() };
         tx.send(Cmd::Settings(s)).unwrap();
         tx.send(Cmd::Start).unwrap();
         sleep(Duration::from_millis(1000));
