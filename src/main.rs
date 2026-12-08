@@ -730,7 +730,7 @@ impl eframe::App for App {
                 ui.take_available_width();
                 ui.label(RichText::new("COLECCIÓN").size(10.0).strong().color(fade_color(ACCENT)));
                 ui.add_space(7.0);
-                ui.heading(RichText::new("Iluminación").size(19.0));
+                ui.heading(RichText::new("Iluminación").size(19.0).color(fade_color(TEXT)));
                 ui.label(RichText::new(format!("{} efectos",self.presets.len())).size(11.0).color(fade_color(MUTED)));
                 ui.add_space(15.0);
                 egui::ScrollArea::vertical().show(ui,|ui|{
@@ -740,7 +740,7 @@ impl eframe::App for App {
                         for p in self.presets.iter().filter(|p|p.audio==want_audio) {
                             let label=p.name.replace(" (audio)","");
                             let selected=self.s.preset==p.id;
-                            if ui.selectable_label(selected,RichText::new(label).size(13.0)).clicked() {
+                            if ui.selectable_label(selected,RichText::new(label).size(13.0).color(fade_color(TEXT))).clicked() {
                                 self.s.select_preset(&p.id);
                             }
                         }
