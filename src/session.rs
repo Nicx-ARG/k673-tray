@@ -53,6 +53,7 @@ pub struct Settings {
     pub sidebar_width: u32,
     pub ignored_keys: Vec<String>,
     pub glass_opacity: u32,
+    pub preview_height: u32,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -61,7 +62,7 @@ impl Default for Settings {
             minimize_to_tray: true, bright: 80, sens: 100, floor: 6,
             use_color: false, color: [255, 255, 255], ui_scale: 100,
             per_preset: false, preset_options: BTreeMap::new(),
-            sidebar_open: true, sidebar_width: 230, ignored_keys: Vec::new(), glass_opacity: 72,
+            sidebar_open: true, sidebar_width: 230, ignored_keys: Vec::new(), glass_opacity: 72, preview_height: 210,
         }
     }
 }
@@ -591,6 +592,7 @@ mod tests {
         assert!(loaded.sidebar_open);
         assert_eq!(loaded.sidebar_width, 230);
         assert_eq!(loaded.glass_opacity, 72);
+        assert_eq!(loaded.preview_height, 210);
         assert!(!loaded.per_preset);
         assert!(loaded.preset_options.is_empty());
         assert!(loaded.ignored_keys.is_empty());
