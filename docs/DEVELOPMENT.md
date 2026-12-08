@@ -159,8 +159,11 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 
 - El menú de la bandeja refleja el estado actual: mostrar/ocultar ventana e iniciar/detener modo en vivo. La acción de salir es permanente.
 - En el panel derecho, cuando el ancho disponible es inferior a 390 puntos, los controles se apilan verticalmente y ocupan el ancho disponible para evitar que sliders y opciones queden recortados al redimensionar.
-- El analizador de graves combina RMS y pico en la banda 30-180 Hz, usa normalización adaptativa independiente y umbrales de ataque menos restrictivos. Esto es una hipótesis de calibración que necesita validación con música real, no una garantía de que detecte igual todos los temas.
+- El analizador de graves combina RMS y pico en la banda 30-180 Hz, usa normalización adaptativa independiente y umbrales de ataque menos restrictivos. La referencia de graves libera más rápido (0,95/s) para recuperarse después de transitorios fuertes. Esto es una hipótesis de calibración que necesita validación con música real, no una garantía de que detecte igual todos los temas.
 - El antiguo preset estático Luz perla pasa a llamarse Nácar y utiliza una variación lenta de tonos pastel perlados, en lugar de una única luz beige fija.
+- Retro Snake recorre el mapa físico a 3 teclas por segundo y usa una cola interpolada de 7,5 teclas para evitar parpadeos entre slots.
+- Raindrop representa gotas que se deslizan por un vidrio: estelas verticales largas, movimiento lento y brillo reducido, sin animación de impacto contra una superficie.
+- El panel Teclas ignoradas presenta las teclas por filas físicas, con controles tipo tecla. En la distribución española, el slot 189 se identifica como Ñ.
 - La animación de cierre de la biblioteca lateral todavía requiere una revisión visual: se reportó un rectángulo oscuro durante el último instante del plegado.
 
 - La vista previa del teclado puede ocupar hasta 1240 puntos para aprovechar mejor el espacio central en pantallas grandes. La paleta de controles se ajustó hacia grafito cálido y tonos tierra para reducir el contraste azulado genérico.
