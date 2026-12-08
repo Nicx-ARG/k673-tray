@@ -213,25 +213,26 @@ fn configure_system_font(ctx: &egui::Context) {
     }
 }
 
-fn configure_theme(ctx: &egui::Context, theme:&str) {\n    let p=theme_palette(theme);
+fn configure_theme(ctx: &egui::Context, theme:&str) {
+    let p=theme_palette(theme);
     let mut visuals = egui::Visuals::dark();
-    visuals.override_text_color = Some(TEXT);
-    visuals.weak_text_color = Some(MUTED);
-    visuals.panel_fill = BACKGROUND;
-    visuals.window_fill = CARD;
+    visuals.override_text_color = Some(p.text);
+    visuals.weak_text_color = Some(p.muted);
+    visuals.panel_fill = p.background;
+    visuals.window_fill = p.card;
     visuals.extreme_bg_color = Color32::from_rgb(14, 14, 16);
     visuals.faint_bg_color = Color32::from_rgb(37, 37, 41);
-    visuals.window_stroke = Stroke::new(1.0, BORDER);
-    visuals.selection.bg_fill = SELECTED;
-    visuals.selection.stroke = Stroke::new(1.0, ACCENT);
-    visuals.widgets.noninteractive.bg_fill = CARD;
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
+    visuals.window_stroke = Stroke::new(1.0, p.border);
+    visuals.selection.bg_fill = p.selected;
+    visuals.selection.stroke = Stroke::new(1.0, p.accent);
+    visuals.widgets.noninteractive.bg_fill = p.card;
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.border);
     visuals.widgets.inactive.bg_fill = Color32::from_rgb(39, 39, 43);
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER);
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, p.border);
     visuals.widgets.hovered.bg_fill = Color32::from_rgb(53, 53, 59);
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, p.accent);
     visuals.widgets.active.bg_fill = Color32::from_rgb(67, 67, 74);
-    visuals.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0, p.accent);
     visuals.slider_trailing_fill = true;
     ctx.set_visuals(visuals);
 
@@ -350,7 +351,9 @@ impl App {
         })
     }
 
-    fn palette(&self)->ThemePalette { theme_palette(&self.s.theme) }\n\n    fn preview(&self, ui: &mut egui::Ui, colors: &[[u8;3]], requested_height: f32) {
+    fn palette(&self)->ThemePalette { theme_palette(&self.s.theme) }
+
+    fn preview(&self, ui: &mut egui::Ui, colors: &[[u8;3]], requested_height: f32) {
         let width = ui.available_width().min(1240.0);
         let height = requested_height.clamp(130.0, 520.0);
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
@@ -557,8 +560,9 @@ impl App {
                 ui.add_space(12.0);
                 card(ui,|ui|{
                     ui.label(RichText::new("Fondo de vidrio").size(15.0).strong());
-                    ui.checkbox(&mut self.s.glass_enabled,"Usar fondo translúcido Acrylic");\n                    ui.add_enabled(self.s.glass_enabled, Slider::new(&mut self.s.glass_opacity, 20..=90).suffix(" %").trailing_fill(true));
-                    ui.label(RichText::new("Ajusta la intensidad del tinte translúcido. El desenfoque lo aplica Windows.").size(11.0).color(MUTED));
+                    ui.checkbox(&mut self.s.glass_enabled,"Usar fondo translúcido Acrylic");
+                    ui.add_enabled(self.s.glass_enabled, Slider::new(&mut self.s.glass_opacity, 20..=90).suffix(" %").trailing_fill(true));
+                    ui.label(RichText::new(if self.s.glass_enabled {"Ajusta la intensidad del tinte translúcido. El desenfoque lo aplica Windows."} else {"Fondo opaco, sin desenfoque de Windows."}).size(11.0).color(self.palette().muted));
                 });
                 ui.add_space(12.0);
                 card(ui,|ui|{
@@ -793,10 +797,11 @@ impl eframe::App for App {
         {
             let now = Instant::now();
             let startup_retry = now < self.glass_retry_until;
-            let target_glass = if self.s.glass_enabled { self.s.glass_opacity } else { 0 };\n            let settings_changed = self.glass_applied != target_glass;
+            let target_glass = if self.s.glass_enabled { self.s.glass_opacity } else { 0 };
+            let settings_changed = self.glass_applied != target_glass;
             if (startup_retry || settings_changed) && now >= self.glass_next_attempt {
-                if apply_acrylic_backdrop(self.s.glass_opacity.clamp(20, 90) as u8) {
-                    self.glass_applied = self.s.glass_opacity;
+                if apply_acrylic_backdrop(if self.s.glass_enabled { self.s.glass_opacity.clamp(20, 90) as u8 } else { 0 }) {
+                    self.glass_applied = target_glass;
                 }
                 // Windows puede aceptar la política antes de que la ventana termine
                 // de inicializar DWM. Reaplicarla brevemente evita arrancar sin blur.
@@ -806,7 +811,11 @@ impl eframe::App for App {
                 ctx.request_repaint_after(Duration::from_millis(120));
             }
         }
-        if self.applied_theme != self.s.theme {\n            configure_theme(ctx, &self.s.theme);\n            self.applied_theme = self.s.theme.clone();\n        }\n        let zoom_delta = ctx.input(|input| input.zoom_delta());
+        if self.applied_theme != self.s.theme {
+            configure_theme(ctx, &self.s.theme);
+            self.applied_theme = self.s.theme.clone();
+        }
+        let zoom_delta = ctx.input(|input| input.zoom_delta());
         if zoom_delta.is_finite() && (zoom_delta - 1.0).abs() > 0.001 {
             let current = self.s.ui_scale as f32 / 100.0;
             self.s.ui_scale = ((current * zoom_delta).clamp(0.75, 1.50) * 100.0).round() as u32;
