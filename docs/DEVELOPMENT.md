@@ -122,3 +122,15 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 - Los cambios visuales no deben alterar el protocolo ni el ciclo de restauración.
 - No declarar un cambio terminado hasta revisar logs de Actions y probar el artefacto correspondiente.
 - Documentar decisiones, rangos de calibración y limitaciones nuevas aquí.
+
+
+## Actualizaciones automáticas y publicación
+
+- La app consulta únicamente la API de GitHub Releases del repositorio oficial `Nicx-ARG/k673-tray`.
+- Las releases publicadas con tags `vX.Y.Z` adjuntan `k673-live.exe` al terminar los tests y la compilación de Windows.
+- El actualizador descarga el asset de esa release por HTTPS y valida el host/ruta esperados antes de guardarlo en un directorio temporal.
+- En Windows no se sobrescribe un ejecutable que está en uso: se inicia un proceso PowerShell auxiliar que espera el PID de la app, reemplaza el archivo y vuelve a iniciar la aplicación.
+- Para publicar una actualización hay que incrementar `package.version` en Cargo.toml, actualizar Cargo.lock y crear/push un tag coincidente `vX.Y.Z`.
+- La UI mantiene las operaciones de red fuera del hilo de egui. El usuario confirma la instalación antes de cerrar y reiniciar.
+- La primera versión del actualizador requiere una release publicada. Los artefactos de Actions no son un canal estable de actualizaciones.
+- La biblioteca lateral se puede ocultar desde el botón superior y redimensionar arrastrando su borde. El ancho se guarda en Settings.
