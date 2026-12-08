@@ -532,7 +532,7 @@ mod tests {
     #[test]
     fn settings_roundtrip_preserves_effect_speed_and_ui_preferences() {
         let dir = tmp("settings-speed");
-        let mut settings = Settings { speed: 175, bass_sens: 210, minimize_to_tray: false, ui_scale: 125, sidebar_width: 285, sidebar_open: false, ignored_keys: vec!["Esc".into(), "F1".into()], ..Settings::default() };
+        let mut settings = Settings { speed: 175, bass_sens: 210, minimize_to_tray: false, ui_scale: 125, sidebar_width: 285, sidebar_open: false, ignored_keys: vec!["Esc".into(), "F1".into()], glass_opacity: 71, ..Settings::default() };
         settings.set_per_preset(true);
         settings.preset_options.insert("pulso".into(), PresetOptions { speed: 65, ..PresetOptions::default() });
         save_settings(&dir, &settings).unwrap();
@@ -584,6 +584,7 @@ mod tests {
         assert_eq!(loaded.ui_scale, 100);
         assert!(loaded.sidebar_open);
         assert_eq!(loaded.sidebar_width, 230);
+        assert_eq!(loaded.glass_opacity, 82);
         assert!(!loaded.per_preset);
         assert!(loaded.preset_options.is_empty());
         assert!(loaded.ignored_keys.is_empty());
