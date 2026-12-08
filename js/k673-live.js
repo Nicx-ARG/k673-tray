@@ -59,8 +59,13 @@ const LIVE = (() => {
     ];
     return [...down.flatMap(p => p === space ? [p, ...repeatedSpace] : [p]), ...returnPath];
   })();
+  // Algunas teclas aparecen en más de un tramo del recorrido. Guardamos
+  // todas sus posiciones para que el segundo tramo también pueda iluminarlas.
   const SNAKE_INDEX = new Map();
-  SNAKE_PATH.forEach((p, i) => { if (!SNAKE_INDEX.has(p.i)) SNAKE_INDEX.set(p.i, i); });
+  SNAKE_PATH.forEach((p, i) => {
+    if (!SNAKE_INDEX.has(p.i)) SNAKE_INDEX.set(p.i, []);
+    SNAKE_INDEX.get(p.i).push(i);
+  });
 
   // Cada preset devuelve [r,g,b] de 0 a 255. prep(...) se ejecuta una vez por cuadro.
   const PRESETS = [
@@ -121,12 +126,16 @@ const LIVE = (() => {
       // la cola larga usa una curva continua para evitar saltos y parpadeos.
       prep: (s, t, dt) => { s.head = (s.head + Math.min(Math.max(dt, 0), 0.1) * 9.0) % SNAKE_PATH.length; },
       px: (s, p) => {
-        const index = SNAKE_INDEX.get(p.i);
-        const age = (s.head - index + SNAKE_PATH.length) % SNAKE_PATH.length;
+        const indices = SNAKE_INDEX.get(p.i) || [];
         const tail = 7.5;
-        const fade = clamp(1 - age / tail);
-        const value = Math.pow(fade, 1.35);
-        const hue = (0.02 + (s.head - age * 0.72) / SNAKE_PATH.length * 0.72 + 1) % 1;
+        let bestAge = Infinity, value = 0;
+        for (const index of indices) {
+          const age = (s.head - index + SNAKE_PATH.length) % SNAKE_PATH.length;
+          const fade = clamp(1 - age / tail);
+          const candidate = Math.pow(fade, 1.35);
+          if (candidate > value) { value = candidate; bestAge = age; }
+        }
+        const hue = (0.02 + (s.head - bestAge * 0.72) / SNAKE_PATH.length * 0.72 + 1) % 1;
         return hsv(hue, 0.82, value);
       } },
     { id: "impacto", name: "Impacto (audio)", audio: true,
@@ -176,33 +185,6 @@ const LIVE = (() => {
         return hsv(0.57 - 0.055 * band, 0.88, value);
       }
     },
-    {
-      id: "anillos-graves", name: "Anillos de graves (audio)", audio: true,
-      init: () => ({ rings: [], bass: 0 }),
-      prep: (s, t, dt, a) => {
-        const step = Math.min(Math.max(dt, 0), 0.1);
-        s.bass += (a.bassS - s.bass) * (1 - Math.exp(-step * 10));
-        if (a.beat) {
-          s.rings.push({ radius: 0, strength: clamp(0.35 + a.bassS * 0.65), life: 1 });
-          if (s.rings.length > 4) s.rings.shift();
-        }
-        for (const ring of s.rings) {
-          ring.radius += step * 0.82;
-          ring.life *= Math.exp(-step * 1.3);
-        }
-        s.rings = s.rings.filter(ring => ring.radius < 1.15 && ring.life > 0.04);
-      },
-      px: (s, p) => {
-        const d = Math.hypot((p.x - 50) / 56.8, (p.y - H / 2) / 56.8);
-        let wave = 0;
-        for (const ring of s.rings) {
-          const edge = Math.exp(-Math.pow((d - ring.radius) / 0.055, 2));
-          wave = Math.max(wave, edge * ring.life * ring.strength);
-        }
-        const value = clamp(0.015 + s.bass * 0.07 + wave * 0.9);
-        return hsv(0.53, 0.86, value);
-      }
-    }
   ];
 
   // Devuelve los 378 bytes del cuadro (R,G,B en el offset de cada tecla) y los colores para la vista previa.
