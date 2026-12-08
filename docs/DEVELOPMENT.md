@@ -58,7 +58,7 @@ Los presets siguen en JavaScript para compartir motor con otras interfaces. Engi
 
 ### Tests y límites
 
-Los tests cubren tonos sintéticos de 55 Hz y 440 Hz, silencio, resolución de FFT y canales en contrafase. Los tests del motor también cubren la reactividad de los presets. Esto prueba propiedades matemáticas, no la calidad perceptual con música real.
+Los tests cubren tonos sintéticos de 55 Hz y 440 Hz, silencio, resolución de FFT y canales en contrafase. Los tests del motor también cubren la reactividad de los presets. Raindrop y Retro Snake se prueban en la suite general de renderizado. Esto prueba propiedades matemáticas, no la calidad perceptual con música real.
 La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sostenido y uno con predominio de medios/agudos. Registrar el resultado real antes de reajustar umbrales.
 
 ## Área de notificación de Windows
