@@ -140,6 +140,9 @@ impl App {
         drop(eng);
         let mut s = session::load_settings(&dir);
         if !presets.iter().any(|p| p.id == s.preset) { s.preset = Settings::default().preset; }
+        s.ui_scale = s.ui_scale.clamp(75, 150);
+        s.sync_active_preset();
+        cc.egui_ctx.set_zoom_factor(s.ui_scale as f32 / 100.0);
 
         let shared = Arc::new(Mutex::new(Shared::default()));
         let (tx, rx) = mpsc::channel();
@@ -219,6 +222,17 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self,ctx:&egui::Context,_:&mut eframe::Frame) {
+        // Ctrl + rueda cambia el zoom global de egui, incluidos texto, controles y paneles.
+        let zoom_delta = ctx.input(|input| input.zoom_delta());
+        if zoom_delta.is_finite() && (zoom_delta - 1.0).abs() > 0.001 {
+            let current = self.s.ui_scale as f32 / 100.0;
+            self.s.ui_scale = ((current * zoom_delta).clamp(0.75, 1.50) * 100.0).round() as u32;
+        }
+        let target_zoom = self.s.ui_scale.clamp(75, 150) as f32 / 100.0;
+        if (ctx.zoom_factor() - target_zoom).abs() > 0.005 {
+            ctx.set_zoom_factor(target_zoom);
+        }
+
         #[cfg(target_os = "windows")]
         self.process_tray(ctx);
         if !self.window_hidden {let _=self.tx.send(Cmd::Ping);}
@@ -278,7 +292,7 @@ impl eframe::App for App {
                             let label=p.name.replace(" (audio)","");
                             let selected=self.s.preset==p.id;
                             if ui.selectable_label(selected,RichText::new(label).size(13.0)).clicked() {
-                                self.s.preset=p.id.clone();
+                                self.s.select_preset(&p.id);
                             }
                         }
                         ui.add_space(13.0);
@@ -318,6 +332,17 @@ impl eframe::App for App {
                     ui.add_space(12.0);
                     card(ui,|ui|{
                         ui.label(RichText::new("Ajustes del efecto").size(15.0).strong());
+                        let mut independent = self.s.per_preset;
+                        if ui.checkbox(&mut independent, "Guardar ajustes independientes por preset").changed() {
+                            self.s.set_per_preset(independent);
+                        }
+                        ui.label(RichText::new(
+                            if self.s.per_preset {
+                                "Cada efecto recuerda sus FPS, velocidad, brillo, color y sensibilidad."
+                            } else {
+                                "Desactivado: todos los presets comparten los mismos ajustes."
+                            }
+                        ).size(11.0).color(MUTED));
                         ui.add_space(8.0);
                         egui::Grid::new("opts").num_columns(2).spacing([18.0,10.0]).show(ui,|ui|{
                             ui.label("Cuadros por segundo");
@@ -363,6 +388,17 @@ impl eframe::App for App {
                     });
                     ui.add_space(12.0);
                     card(ui,|ui|{
+                        ui.label(RichText::new("Escala de interfaz").size(15.0).strong());
+                        ui.horizontal(|ui|{
+                            ui.add(Slider::new(&mut self.s.ui_scale, 75..=150).suffix(" %").trailing_fill(true));
+                            if ui.button("100 %").on_hover_text("Restablecer el tamaño").clicked() {
+                                self.s.ui_scale = 100;
+                            }
+                        });
+                        ui.label(RichText::new("También podés mantener Ctrl y mover la rueda del mouse.").size(11.0).color(MUTED));
+                    });
+                    ui.add_space(12.0);
+                    card(ui,|ui|{
                         ui.label(RichText::new("Comportamiento de la ventana").size(15.0).strong());
                         #[cfg(target_os = "windows")]
                         let tray_available=self.tray_icon.is_some();
@@ -389,6 +425,12 @@ impl eframe::App for App {
                 });
             });
 
+        self.s.ui_scale = self.s.ui_scale.clamp(75, 150);
+        self.s.sync_active_preset();
+        let target_zoom = self.s.ui_scale as f32 / 100.0;
+        if (ctx.zoom_factor() - target_zoom).abs() > 0.005 {
+            ctx.set_zoom_factor(target_zoom);
+        }
         if self.s!=self.sent {
             let _=self.tx.send(Cmd::Settings(self.s.clone()));
             self.sent=self.s.clone();
