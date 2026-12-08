@@ -18,9 +18,9 @@ use tray_icon::{menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem}, MouseButt
 const ACCENT: Color32 = Color32::from_rgb(203, 166, 112);
 const TEXT: Color32 = Color32::from_rgb(239, 235, 226);
 const MUTED: Color32 = Color32::from_rgb(157, 158, 155);
-const BACKGROUND: Color32 = Color32::from_rgb(20, 22, 24);
-const SIDEBAR: Color32 = Color32::from_rgb(26, 27, 26);
-const CARD: Color32 = Color32::from_rgb(32, 31, 29);
+const BACKGROUND: Color32 = Color32::from_rgba_unmultiplied(20, 22, 24, 158);
+const SIDEBAR: Color32 = Color32::from_rgba_unmultiplied(26, 27, 26, 184);
+const CARD: Color32 = Color32::from_rgba_unmultiplied(32, 31, 29, 196);
 const BORDER: Color32 = Color32::from_rgb(65, 60, 52);
 
 const SWATCHES: [(&str, [u8; 3]); 10] = [
@@ -71,7 +71,83 @@ struct App {
     #[cfg(target_os = "windows")]
     tray_attempted: bool,
     #[cfg(target_os = "windows")]
+    glass_applied: u32,
+    #[cfg(target_os = "windows")]
     exit_requested: bool,
+}
+
+
+#[cfg(target_os = "windows")]
+#[repr(C)]
+struct AccentPolicy {
+    accent_state: i32,
+    accent_flags: u32,
+    gradient_color: u32,
+    animation_id: i32,
+}
+
+#[cfg(target_os = "windows")]
+#[repr(C)]
+struct WindowCompositionAttributeData {
+    attribute: i32,
+    data: *mut std::ffi::c_void,
+    size: usize,
+}
+
+#[cfg(target_os = "windows")]
+struct WindowSearch {
+    pid: u32,
+    hwnd: *mut std::ffi::c_void,
+}
+
+#[cfg(target_os = "windows")]
+#[link(name = "user32")]
+extern "system" {
+    fn EnumWindows(callback: Option<unsafe extern "system" fn(*mut std::ffi::c_void, isize) -> i32>, data: isize) -> i32;
+    fn GetWindowThreadProcessId(hwnd: *mut std::ffi::c_void, pid: *mut u32) -> u32;
+    fn IsWindowVisible(hwnd: *mut std::ffi::c_void) -> i32;
+    fn SetWindowCompositionAttribute(hwnd: *mut std::ffi::c_void, data: *mut WindowCompositionAttributeData) -> i32;
+}
+
+#[cfg(target_os = "windows")]
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetCurrentProcessId() -> u32;
+}
+
+#[cfg(target_os = "windows")]
+unsafe extern "system" fn find_app_window(hwnd: *mut std::ffi::c_void, data: isize) -> i32 {
+    let search = &mut *(data as *mut WindowSearch);
+    let mut pid = 0;
+    GetWindowThreadProcessId(hwnd, &mut pid);
+    if pid == search.pid && IsWindowVisible(hwnd) != 0 {
+        search.hwnd = hwnd;
+        0
+    } else {
+        1
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn apply_acrylic_backdrop(opacity: u8) -> bool {
+    let mut search = WindowSearch { pid: unsafe { GetCurrentProcessId() }, hwnd: std::ptr::null_mut() };
+    unsafe { EnumWindows(Some(find_app_window), &mut search as *mut _ as isize); }
+    if search.hwnd.is_null() { return false; }
+
+    // Windows 10 Acrylic blur. The alpha controls the dark tint, not the blur radius.
+    let alpha = ((opacity as u32 * 255) / 100).min(255);
+    let mut policy = AccentPolicy {
+        accent_state: 4, // ACCENT_ENABLE_ACRYLICBLURBEHIND
+        accent_flags: 0,
+        gradient_color: (alpha << 24) | (20 << 16) | (22 << 8) | 24,
+        animation_id: 0,
+    };
+    let mut data = WindowCompositionAttributeData {
+        attribute: 19, // WCA_ACCENT_POLICY
+        data: &mut policy as *mut _ as *mut std::ffi::c_void,
+        size: std::mem::size_of::<AccentPolicy>(),
+    };
+    unsafe { SetWindowCompositionAttribute(search.hwnd, &mut data) != 0 }
 }
 
 fn configure_theme(ctx: &egui::Context) {
@@ -191,6 +267,7 @@ impl App {
             #[cfg(target_os = "windows")] tray_tx:Some(tray_tx),
             #[cfg(target_os = "windows")] tray_rx,
             #[cfg(target_os = "windows")] tray_attempted:false,
+            #[cfg(target_os = "windows")] glass_applied:u32::MAX,
             #[cfg(target_os = "windows")] exit_requested:false,
         })
     }
@@ -313,6 +390,12 @@ impl App {
                         }
                     });
                     ui.label(RichText::new("También podés mantener Ctrl y mover la rueda del mouse.").size(11.0).color(MUTED));
+                });
+                ui.add_space(12.0);
+                card(ui,|ui|{
+                    ui.label(RichText::new("Fondo de vidrio").size(15.0).strong());
+                    ui.add(Slider::new(&mut self.s.glass_opacity, 60..=95).suffix(" %").trailing_fill(true));
+                    ui.label(RichText::new("Ajusta la intensidad del tinte translúcido. El desenfoque lo aplica Windows.").size(11.0).color(MUTED));
                 });
                 ui.add_space(12.0);
                 card(ui,|ui|{
@@ -539,6 +622,12 @@ impl eframe::App for App {
             }
         }
         // Ctrl + rueda cambia el zoom global de egui, incluidos texto, controles y paneles.
+        #[cfg(target_os = "windows")]
+        if self.glass_applied != self.s.glass_opacity {
+            if apply_acrylic_backdrop(self.s.glass_opacity.clamp(60, 95) as u8) {
+                self.glass_applied = self.s.glass_opacity;
+            }
+        }
         let zoom_delta = ctx.input(|input| input.zoom_delta());
         if zoom_delta.is_finite() && (zoom_delta - 1.0).abs() > 0.001 {
             let current = self.s.ui_scale as f32 / 100.0;
@@ -735,7 +824,7 @@ fn main()->eframe::Result{
     let dir=session::app_dir();let hook_dir=dir.clone();
     std::panic::set_hook(Box::new(move|i|session::log(&hook_dir,&format!("panic: {i}"))));
     let options=eframe::NativeOptions{
-        viewport:egui::ViewportBuilder::default().with_inner_size([1160.0,760.0]).with_min_inner_size([900.0,620.0]).with_title("K673 en vivo").with_icon(icon()),
+        viewport:egui::ViewportBuilder::default().with_inner_size([1160.0,760.0]).with_min_inner_size([900.0,620.0]).with_title("K673 en vivo").with_icon(icon()).with_transparent(true),
         ..Default::default()
     };
     let log_dir=dir.clone();
