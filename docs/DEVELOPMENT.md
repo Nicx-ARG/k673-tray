@@ -52,7 +52,7 @@ Los presets siguen en JavaScript para compartir motor con otras interfaces. Engi
 - Medios y agudos se resumen con RMS. Graves combinan RMS y pico para evitar diluir notas estrechas entre los bins de la banda, y usan una referencia adaptativa independiente.
 - La detección de golpes usa una envolvente de ataque rápido, baseline lento, subida entre cuadros e intervalo mínimo entre eventos. Los umbrales deben validarse con audio real, ya que los tests sintéticos no predicen la mezcla ni el volumen de cada canción.
 - bass_sens va del 50% al 300%, con 140% por defecto. Se aplica solo a graves, no a la sensibilidad general.
-- Anillos de graves depende de a.beat y a.bassS. No agregar más efectos de graves hasta que el usuario valide la detección con música real.
+- Los visualizadores de audio nuevos separan la respuesta por bandas. Pulso de graves depende de `a.bassS`, Voces de `a.mid`, Agudos de `a.treble` y Cascada espectral de `a.bars`. Las pruebas sintéticas cubren esas cuatro entradas; la calibración final todavía requiere música real.
 - Pulso radial es el preset favorito actual. RADIAL_INTENSITY = 0.5 es ganancia de respuesta del audio, no un límite de brillo. No cambiarla sin comparar visualmente.
 - Pulso radial debe producir un cuadro completamente negro durante el silencio sostenido. Su estado no debe conservar un radio mínimo que ilumine las teclas centrales.
 
@@ -75,12 +75,14 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 
 ## Interfaz y rendimiento
 
-- Tema oscuro de grafito con acento arena cálida, contraste alto y controles agrupados en tarjetas. En Windows, la ventana usa el efecto Acrylic de DWM mediante `SetWindowCompositionAttribute`; la opción Fondo de vidrio ajusta la opacidad del tinte, no el radio de desenfoque. Esta API no está documentada por Microsoft y puede variar entre versiones o estados de ventana. Si no está disponible, la interfaz conserva el tema translúcido sin garantizar el blur. En paneles laterales estrechos, los controles pasan de dos columnas a una disposición vertical de ancho completo para evitar recortes.
+- Tema monocromático de carbón y grafito, con texto en grises y color reservado para estados funcionales (iniciar/detener, conexión y advertencias). Evitar paletas decorativas, gradientes y tarjetas indiscriminadas. En Windows, la ventana conserva el efecto Acrylic de DWM mediante `SetWindowCompositionAttribute`; la opción Fondo de vidrio ajusta la opacidad del tinte, no el radio de desenfoque. Esta API no está documentada por Microsoft y puede variar entre versiones o estados de ventana. Si no está disponible, la interfaz conserva el tema translúcido sin garantizar el blur.
 - La escala global usa `egui::Context::set_zoom_factor` y se persiste en `Settings.ui_scale`. Rango permitido: 75% a 150%.
 - El slider de escala no debe aplicar el nuevo zoom mientras está siendo arrastrado, porque el cambio de escala mueve el propio control bajo el cursor. Aplicar el zoom al soltar el slider; Ctrl + rueda puede seguir aplicándolo directamente.
-- En ventanas de 1280 puntos o más, los ajustes se muestran en un panel derecho redimensionable. Por debajo de ese ancho vuelven debajo de la vista previa para no comprimir el teclado. La biblioteca lateral coloca los visualizadores de audio antes de los efectos RGB y la información de conexión al final del contenido desplazable.
-- El contenido de la biblioteca lateral usa una transición de opacidad sincronizada con el plegado. La opacidad se aplica también a los colores explícitos de `RichText`, ya que `Ui::set_opacity` por sí solo no era suficiente para esos textos.
-- La vista previa usa una placa grafito cálida, teclas con menor separación visual y esquinas discretas. El pie de la tarjeta informa si el cuadro se está enviando al teclado, los FPS configurados y cuántas teclas están en negro. No sumar adornos que compitan con el teclado.
+- La pantalla Estudio ya no usa columnas laterales ni un inspector persistente. Su jerarquía es vertical: identidad del efecto, búsqueda, galerías horizontales independientes de Audio y RGB, escenario del teclado y controles contextuales plegables debajo del escenario. La biblioteca no consume una columna fija y el teclado dispone del ancho principal de la ventana.
+- Preferencias es una pantalla completa independiente seleccionada desde la navegación superior. No debe abrirse como `Area` superpuesta ni permitir que se vea texto del Estudio a través del fondo. Su superficie debe ser opaca y legible.
+- No volver a describir la interfaz como una composición de tres zonas o como un sidebar. Si se cambia esta estructura, actualizar también el README y las pruebas manuales.
+- La animación de la biblioteca se rehace sin una animación de opacidad ni un desplazamiento manual independiente del contenido. El panel, su texto, los contadores y la lista deben compartir el ciclo de apertura/cierre y el recorte del propio panel. Validar visualmente el plegado completo y evitar que el contenido aparezca/desaparezca por separado.
+- La vista previa es el foco del escenario central. Usar una base grafito neutra y bordes discretos, sin una tarjeta exterior decorativa. El encabezado identifica el efecto y su tipo; el pie informa FPS, teclas excluidas y estado local/en vivo sin competir visualmente con el teclado.
 - Ctrl + rueda del mouse se lee mediante `InputState::zoom_delta`. El zoom debe actualizarse en pasos globales, no reconstruyendo tamaños de fuente o widgets individualmente.
 - `Settings.per_preset` activa la configuración independiente. `preset_options` almacena un `PresetOptions` por ID de preset. Los ajustes compartidos siguen siendo el modo predeterminado para mantener compatibilidad con archivos anteriores.
 - Al cambiar de preset con la opción activa, guardar primero el snapshot actual, luego cargar el existente. Un preset sin snapshot hereda los valores actuales en su primera selección.
@@ -109,7 +111,7 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
    - abrir y cambiar presets sin iniciar modo en vivo;
    - iniciar/detener y confirmar restauración;
    - probar Pulso radial con la velocidad preferida;
-   - probar Anillos de graves con bombo, bajo y música con pocos graves;
+   - probar Pulso de graves, Voces, Agudos y Cascada espectral con música que tenga contenido claro en cada banda;
    - cerrar con X y confirmar icono junto al reloj;
    - reabrir desde el icono;
    - usar Detener y restaurar teclado;
@@ -118,9 +120,9 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 5. Probar Ctrl + rueda y el control de escala, comprobar los límites 75%-150%, restablecer al 100% y confirmar que el valor persiste al reiniciar.
 6. Activar los ajustes independientes, configurar dos presets con velocidades o colores distintos, alternar entre ellos y confirmar que cada uno recupera sus valores. Desactivar la opción y verificar que vuelven a compartir los ajustes.
 7. Comparar RAM y CPU en reposo, con vista previa y en modo en vivo. La referencia anterior del usuario era aproximadamente 38 MB.
-8. Probar los dos modos de distribución: ampliar la ventana por encima de 1280 puntos y comprobar el panel derecho; reducirla y confirmar que los ajustes vuelven debajo de la vista previa. Arrastrar la escala de interfaz y comprobar que el control no salta ni vuelve a 75%.
-9. Probar el panel lateral: arrastrar el borde varias veces, confirmar el rango de 160 a 420 px, ocultar/mostrar con el botón superior, comprobar la animación y reiniciar para verificar que el ancho se conserva. Comprobar que la barra de desplazamiento no invade visualmente los nombres.
-10. Probar los 25 presets, confirmar que Retro Snake recorre correctamente las teclas, que los estáticos no requieren captura de audio y que los seis visualizadores reaccionan de forma diferenciada a graves, medios y agudos. Marcar y desmarcar teclas en Teclas ignoradas y confirmar que permanecen negras en preview y modo en vivo. Confirmar que Pulso radial queda completamente apagado durante el silencio sostenido.
+8. Probar el Estudio en ventanas anchas y estrechas: las galerías horizontales deben poder recorrerse sin comprimir el escenario ni crear columnas laterales. Probar la búsqueda con nombres parciales. Arrastrar la escala de interfaz y comprobar que el control no salta ni vuelve a 75%.
+9. Probar la navegación entre Estudio y Preferencias: el cambio debe reemplazar la pantalla, no superponer un panel translúcido. Confirmar que el fondo de Preferencias es opaco, que todos sus controles son legibles y que volver al Estudio conserva el preset seleccionado y sus ajustes.
+10. Probar los 17 presets, confirmar que Retro Snake recorre correctamente las teclas, que los estáticos no requieren captura de audio y que los siete visualizadores reaccionan de forma diferenciada a graves, medios y agudos. Marcar y desmarcar teclas en Teclas ignoradas y confirmar que permanecen negras en preview y modo en vivo. Confirmar que Pulso radial queda completamente apagado durante el silencio sostenido.
 11. Probar el actualizador en dos escenarios distintos: sin releases (debe mostrar el estado informativo de que todavía no hay versión publicada, sin PowerShell visible) y con una release nueva que incluya `k673-live.exe` (comprobar descarga, aplicación, reemplazo y reinicio). La CI solo verifica compilación y tests, no el flujo real de actualización en una PC Windows.
 
 ## Reglas para cambios futuros
@@ -141,13 +143,13 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 - La consulta, descarga y aplicación usan PowerShell como proceso auxiliar en Windows. Todos los procesos se lanzan con `CREATE_NO_WINDOW` (y el instalador también con `-WindowStyle Hidden`) para que no aparezca una consola al usuario.
 - `releases/latest` devuelve HTTP 404 cuando todavía no existe ninguna release publicada. Ese caso se traduce al estado `CheckResult::NoRelease` y se muestra como información normal, no como error. Un 404 no equivale a que el usuario ya tenga la última versión.
 - Una release existente sin `k673-live.exe` se informa como error de empaquetado separado. Los errores HTTP distintos de 404 siguen mostrándose como errores de actualización.
-- La versión base de esta iteración es 0.1.1. Para publicar una actualización posterior hay que incrementar `package.version` en Cargo.toml, actualizar Cargo.lock y crear/push un tag coincidente `vX.Y.Z`.
+- La versión de esta iteración es 0.1.2. Para publicar una actualización posterior hay que incrementar `package.version` en Cargo.toml, actualizar Cargo.lock y crear/push un tag coincidente `vX.Y.Z`.
 - La UI mantiene las operaciones de red fuera del hilo de egui. El usuario confirma la instalación antes de cerrar y reiniciar.
-- La primera release estable ya está publicada como `v0.1.1`, con el asset `k673-live.exe`. El tag apunta al commit `919309ab3cd89cb62f6c6843f18b23a56ab4ecf7`. La ejecución de publicación pasó `cargo test --release`, `cargo build --release --locked` y el paso `Publicar primera release estable`.
+- La release estable anterior es `v0.1.1`, con el asset `k673-live.exe`. La versión actualizada se publica como `v0.1.2` solo después de que la ejecución de Windows Actions pase las pruebas, compile el ejecutable y adjunte el asset.
 - Los artefactos de Actions siguen siendo builds de prueba y no forman parte del canal de actualizaciones.
 - La primera instalación de un binario con el actualizador integrado sigue siendo manual, las versiones anteriores no pueden autoactualizarse porque no contienen este código.
-- La app solo ofrece una actualización cuando la versión de GitHub Releases es numéricamente superior a `CARGO_PKG_VERSION`. Por lo tanto, una instalación `0.1.1` que consulte la release `v0.1.1` debe informar que ya está actualizada. Para probar el mecanismo de actualización desde `0.1.1`, publicar una siguiente versión como `v0.1.2` después de incrementar `Cargo.toml` y `Cargo.lock`.
-- La biblioteca lateral usa `SidePanel::show_animated` para desplegarse/plegarse con transición.
+- La app solo ofrece una actualización cuando la versión de GitHub Releases es numéricamente superior a `CARGO_PKG_VERSION`. Por lo tanto, una instalación `0.1.1` que consulte la release `v0.1.1` debe informar que ya está actualizada. La actualización `v0.1.2` debe detectarse desde una instalación `0.1.1` porque la comparación de versiones es numérica.
+- La biblioteca de efectos se presenta como galerías horizontales dentro de la pantalla Estudio. No hay un sidebar animado.
 - Los eventos de la bandeja deben procesarse desde `eframe::App::logic`, no desde `ui`: eframe no ejecuta la interfaz cuando la ventana está oculta. La aplicación usa eframe 0.34, cuyo hook `logic` sigue activo en ese estado y recibe las solicitudes de repintado de los callbacks de `tray-icon`. El borde es redimensionable y la zona interactiva se amplía con `style.interaction.resize_grab_radius_side`.
 - **Importante para que el ancho no vuelva a autoajustarse:** llamar `ui.take_available_width()` al principio del closure del `SidePanel`. Egui autoencoge los paneles al tamaño del contenido; `take_available_width()` fuerza al UI hijo a ocupar el ancho disponible y permite que el cambio de tamaño persista al soltar el borde.
 - El ancho real del rectángulo de panel se guarda en `Settings.sidebar_width` después de cada frame. No calcularlo con `ui.available_width()`, porque ese valor excluye márgenes internos.
@@ -164,6 +166,17 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 - Retro Snake recorre el teclado en un circuito continuo a 9 teclas por segundo antes del multiplicador de velocidad, prolonga el paso por la barra espaciadora y vuelve desde LCtrl por LShift, PgDn y PgUp. Usa una cola interpolada de 7,5 pasos para evitar parpadeos entre slots.
 - Raindrop se retiró por falta de legibilidad en el teclado físico.
 - El panel Teclas ignoradas presenta las teclas por filas físicas, con controles tipo tecla. En la distribución española, el slot 189 se identifica como Ñ.
-- La animación de cierre de la biblioteca lateral todavía requiere una revisión visual: se reportó un rectángulo oscuro durante el último instante del plegado.
+- La iteración de rediseño más reciente reemplaza la estructura de columnas laterales por una pantalla Estudio vertical con galerías horizontales y controles contextuales, y separa Preferencias como página completa. La compilación y los tests no validan por sí solos la jerarquía visual, el comportamiento de las galerías ni la legibilidad en Windows, esos puntos requieren revisión manual del artefacto.
 
 - La vista previa del teclado puede ocupar hasta 1240 puntos para aprovechar mejor el espacio central en pantallas grandes. La paleta de controles se ajustó hacia grafito cálido y tonos tierra para reducir el contraste azulado genérico.
+
+
+## Catálogo de presets v0.1.2
+
+- Se retiraron Arcoíris diagonal, Lluvia neón, Pulso central, Escáner, Cometas, Relámpagos, Latido, Respiración, Atardecer, Luciérnagas, Nácar, Hielo, Brasa, Espectro y Espectro espejo.
+- Se conservaron Chispas, Retro Snake, Medidor de nivel, Impacto y Pulso radial, además de Aurora, Fuego, Océano y Lava.
+- Se incorporaron cuatro RGB de paleta contenida: Bruma, Órbita, Marquesina y Ceniza.
+- Se incorporaron cuatro visualizadores de audio: Pulso de graves, Voces, Agudos y Cascada espectral.
+- Los nuevos visualizadores tienen pruebas sintéticas de respuesta a sus bandas objetivo.
+- El mínimo de Fondo de vidrio se reduce de 45% a 20%. El control ajusta la intensidad del tinte Acrylic, no el radio de blur del sistema.
+- Los ajustes de instalaciones anteriores que apunten a presets retirados pasan automáticamente al preset predeterminado Bruma, evitando que un ID inexistente llegue al motor JavaScript.

@@ -10,11 +10,11 @@ App de Windows en Rust, con ventana y vista previa, que manda al Redragon K673SP
 
 ## Uso
 - Cerrá la página web (las dos no pueden usar el teclado a la vez) y abrí `k673-live.exe`.
-- **Elegí un preset** de la biblioteca lateral: la lista completa se puede recorrer con la rueda o la barra de desplazamiento. La vista del teclado se actualiza al instante, sin tocar el dispositivo.
+- **Elegí un preset** en la biblioteca horizontal del Estudio. Los efectos se agrupan en galerías independientes de Audio y RGB, con búsqueda por nombre. La vista del teclado se actualiza al instante, sin tocar el dispositivo.
 - **Velocidad del efecto**: cambia el ritmo de las animaciones entre 25% y 200%. Es independiente de los FPS que se envían al teclado.
 - **Ajustes por preset**: activá "Guardar ajustes independientes por preset" para que cada efecto recuerde sus FPS, velocidad, brillo, nivel de negro, sensibilidad y color. Los presets sin una configuración guardada heredan los valores actuales la primera vez que los seleccionás.
 - **Escala de interfaz**: ajustala con el control de la aplicación o con Ctrl + rueda del mouse. El rango es de 75% a 150% y se guarda entre sesiones.
-- En ventanas amplias, los ajustes aparecen en un panel lateral derecho; en ventanas más pequeñas vuelven debajo de la vista previa.
+- El Estudio usa una composición vertical de trabajo: encabezado del efecto, galerías horizontales de Audio y RGB, escenario del teclado a ancho completo y controles contextuales desplegables debajo. Preferencias es una pantalla independiente, opaca y sin superponerse al Estudio.
 - **Iniciar en el teclado** lo manda al teclado. **Detener y restaurar** (o cerrar la ventana) devuelve la configuración del teclado y la verifica.
 - **Color**: "Original del preset" o "Un solo color" (selector, paleta o los 10 colores rápidos, con blanco incluido). Con un solo color se conserva el movimiento del efecto pero en ese color.
 - **Nivel de negro**: apaga del todo los colores muy tenues, que son los que dejaban un fondo de color. Subilo si todavía queda un fondo.
@@ -23,26 +23,36 @@ App de Windows en Rust, con ventana y vista previa, que manda al Redragon K673SP
 - Si la app se cerró a la fuerza en medio del modo en vivo, aparece **Restaurar configuración anterior**. No escribe nada si la configuración actual no tiene los cambios del modo en vivo.
 - Windows puede mostrar un aviso de SmartScreen porque el `.exe` no está firmado.
 
-## Visualizadores de audio
+## Presets
 
-La lista de efectos de audio está deliberadamente enfocada en visualizadores, no en animaciones RGB:
-- **Medidor de nivel**: muestra la intensidad general del audio.
-- **Espectro**: representa las 18 bandas de frecuencia.
-- **Espectro espejo**: distribuye las bandas de forma simétrica desde el centro.
-- **Pulso radial**: expande una forma circular desde el centro del teclado según la energía del audio, con variación moderada por frecuencia. La ganancia de respuesta está al 50%.
-- **Impacto**: expande un pulso de color cálido con cada golpe detectado.
+La biblioteca incluye 17 presets, separados automáticamente entre RGB y Audio.
 
-También están **Nácar**, **Hielo**, **Brasa** y **Retro Snake**, que recorre el teclado en un circuito continuo con una cola de brillo degradado.
+### Audio
+- **Medidor de nivel**: representa el volumen general con una lectura horizontal.
+- **Impacto**: cada golpe detectado genera una onda expansiva desde el centro.
+- **Pulso radial**: el nivel general y las bandas de frecuencia modifican el radio de una onda circular. Permanece completamente apagado durante el silencio.
+- **Pulso de graves**: los graves desplazan un foco de luz horizontal, siguiendo la energía de la zona baja.
+- **Voces**: los medios iluminan una zona central suave, con respuesta independiente de los graves y agudos.
+- **Agudos**: las frecuencias altas activan destellos pequeños y dispersos, sin convertir todo el teclado en un arcoíris.
+- **Cascada espectral**: conserva un historial breve de 18 bandas y lo muestra como una cascada vertical de frecuencia y tiempo.
 
-En **Teclas ignoradas** podés seleccionar teclas individuales en una representación ordenada por filas del teclado físico. El mapa muestra **Ñ** en la distribución española. para que reciban negro durante el modo en vivo y en la vista previa. Esto no desactiva eléctricamente sus LED, envía RGB negro en cada cuadro.
+### RGB
+- **Aurora**, **Fuego**, **Océano**, **Chispas**, **Lava** y **Retro Snake**.
+- **Bruma**: desplazamiento lento en una paleta azul grisácea de baja saturación.
+- **Órbita**: un punto de luz recorre una trayectoria elíptica con halo corto.
+- **Marquesina**: una luz cálida recorre las teclas en secuencia.
+- **Ceniza**: variación monocromática tenue con movimiento muy lento.
 
-La selección actual tiene 24 presets: 19 efectos que no usan audio y cinco visualizadores de audio. Se retiraron los otros 17 presets de audio que no encajaban con esta selección.
+Los presets RGB no necesitan captura de audio. Los siete visualizadores de audio activan la captura únicamente cuando están seleccionados.
+
+En **Teclas ignoradas** podés seleccionar teclas individuales en una representación ordenada por filas del teclado físico. El mapa muestra **Ñ** en la distribución española. Las teclas excluidas reciben RGB negro en la vista previa y en el modo en vivo.
+
 
 ## Si algo falla
 El registro está en `%APPDATA%\k673-tray\k673-tray.log` (también guarda ahí tus ajustes). Pasámelo.
 
 ## Qué está probado y qué no
-La suite de Windows CI comprueba que los 24 presets generan cuadros válidos, que los visualizadores de audio reaccionan a señales sintéticas, que la velocidad cambia la animación, que los ajustes por preset se aíslan correctamente, que el zoom y las preferencias se serializan y que se conservan los ajustes antiguos con valores predeterminados para los campos nuevos. En Linux se probaron el protocolo con un teclado simulado, la vista previa sin escrituras, el modo en vivo con restauración, la recuperación, el color único y el nivel de negro. El usuario confirmó el funcionamiento del ejecutable y de los visualizadores existentes en Windows. El control de velocidad todavía necesita una prueba física; tampoco se midió el rendimiento sostenido a 45 o 60 FPS.
+La suite de Windows CI comprueba que los 17 presets generan cuadros válidos, que los visualizadores de audio reaccionan a señales sintéticas, que la velocidad cambia la animación, que los ajustes por preset se aíslan correctamente, que el zoom y las preferencias se serializan y que se conservan los ajustes antiguos con valores predeterminados para los campos nuevos. En Linux se probaron el protocolo con un teclado simulado, la vista previa sin escrituras, el modo en vivo con restauración, la recuperación, el color único y el nivel de negro. El usuario confirmó el funcionamiento del ejecutable y de los visualizadores existentes en Windows. El control de velocidad todavía necesita una prueba física; tampoco se midió el rendimiento sostenido a 45 o 60 FPS.
 
 ## Cómo está armado
 `proto.rs` (protocolo), `hidio.rs` (hidapi), `audio.rs` (captura y espectro), `engine.rs` (presets en JavaScript con QuickJS: los mismos archivos de la página), `session.rs` (vista previa, modo en vivo y restauración), `main.rs` (ventana con egui). Fuente del protocolo: HIDra (GPL-3.0). Código propio.
@@ -61,4 +71,4 @@ Las decisiones de arquitectura, restricciones del protocolo, lógica del analiza
 
 ## Actualizaciones desde la aplicación
 
-La sección **Actualizaciones** consulta GitHub Releases, descarga la versión estable y la aplica al reiniciar. Las comprobaciones y descargas se ejecutan en segundo plano, sin abrir una ventana de PowerShell. Si todavía no hay ninguna release publicada, la app lo informa como tal, no como un error ni como que ya tenés la última versión. Para que el canal funcione tiene que existir una release estable con el asset `k673-live.exe`. La primera versión pública ya está disponible como `v0.1.1` en GitHub Releases. La primera instalación de esta función requiere instalar manualmente ese ejecutable si todavía se usa una versión anterior sin actualizador. La app solo descarga versiones superiores a la instalada, por lo que `0.1.1` no ofrece `0.1.1` como actualización.
+La sección **Actualizaciones** consulta GitHub Releases, descarga la versión estable y la aplica al reiniciar. Las comprobaciones y descargas se ejecutan en segundo plano, sin abrir una ventana de PowerShell. Si todavía no hay ninguna release publicada, la app lo informa como tal, no como un error ni como que ya tenés la última versión. Para que el canal funcione tiene que existir una release estable con el asset `k673-live.exe`. La versión anterior `v0.1.1` sigue disponible en GitHub Releases. La versión `v0.1.2` contiene la biblioteca renovada y se publica cuando finalicen las pruebas de Windows. La primera instalación de esta función requiere instalar manualmente ese ejecutable si todavía se usa una versión anterior sin actualizador. La app solo descarga versiones superiores a la instalada. Una instalación `0.1.1` recibirá `0.1.2` desde Buscar actualizaciones.

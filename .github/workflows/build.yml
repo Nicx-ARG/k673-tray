@@ -20,13 +20,15 @@ jobs:
       - name: Compilar
         run: cargo build --release --locked
       - name: Publicar release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/heads/v')
         uses: softprops/action-gh-release@v2
         with:
           files: target/release/k673-live.exe
+          tag_name: ${{ github.ref_name }}
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
       - name: Subir artefacto de prueba
-        if: "!startsWith(github.ref, 'refs/tags/v')"
+        if: "!startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/heads/v')"
         uses: actions/upload-artifact@v4
         with:
           name: k673-live

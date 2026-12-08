@@ -7,7 +7,7 @@ mod proto;
 mod session;
 mod update;
 
-use eframe::egui::{self, Align, Button, Color32, Layout, Pos2, Rect, RichText, Sense, Slider, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, Align, Button, Color32, Layout, Pos2, Rect, RichText, Sense, Slider, Stroke, StrokeKind, TextEdit, Vec2};
 use engine::{Engine, KeyInfo, PresetInfo};
 use session::{Cmd, Settings, Shared};
 use std::{net::TcpListener, path::PathBuf, sync::{mpsc, Arc, Mutex}, thread::JoinHandle, time::Duration};
@@ -17,15 +17,18 @@ use std::time::Instant;
 #[cfg(target_os = "windows")]
 use tray_icon::{menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem}, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-const ACCENT: Color32 = Color32::from_rgb(204, 151, 112);
-const TEXT: Color32 = Color32::from_rgb(242, 234, 221);
-const MUTED: Color32 = Color32::from_rgb(177, 164, 147);
-const BACKGROUND: Color32 = Color32::from_rgba_premultiplied(14, 12, 10, 158);
-const SIDEBAR: Color32 = Color32::from_rgba_premultiplied(21, 18, 15, 184);
-const CARD: Color32 = Color32::from_rgba_premultiplied(30, 25, 21, 196);
-const BORDER: Color32 = Color32::from_rgb(83, 68, 54);
-const ACTIVE_DARK: Color32 = Color32::from_rgb(54, 43, 36);
-const TERRACOTTA_DARK: Color32 = Color32::from_rgb(72, 48, 39);
+// Identidad monocromática: carbón, grafito y grises. El color queda reservado
+// para estados funcionales y acciones explícitas.
+const ACCENT: Color32 = Color32::from_rgb(205, 205, 210);
+const TEXT: Color32 = Color32::from_rgb(239, 239, 242);
+const MUTED: Color32 = Color32::from_rgb(153, 153, 160);
+const BACKGROUND: Color32 = Color32::from_rgba_premultiplied(12, 12, 14, 158);
+const SIDEBAR: Color32 = Color32::from_rgba_premultiplied(20, 20, 23, 184);
+const CARD: Color32 = Color32::from_rgba_premultiplied(29, 29, 33, 196);
+const BORDER: Color32 = Color32::from_rgb(62, 62, 68);
+const SELECTED: Color32 = Color32::from_rgb(53, 53, 59);
+const SUCCESS: Color32 = Color32::from_rgb(42, 145, 82);
+const DANGER: Color32 = Color32::from_rgb(176, 58, 58);
 
 const SWATCHES: [(&str, [u8; 3]); 10] = [
     ("Blanco", [255, 255, 255]), ("Blanco cálido", [255, 214, 170]),
@@ -63,6 +66,9 @@ struct App {
     window_hidden: bool,
     settings_open: bool,
     scale_dragging: bool,
+    preset_filter: String,
+    preview_drag_origin: Option<u32>,
+    preview_height_drag: Option<u32>,
 
 
     #[cfg(target_os = "windows")]
@@ -171,35 +177,62 @@ fn apply_acrylic_backdrop(opacity: u8) -> bool {
     }
 }
 
+fn configure_system_font(ctx: &egui::Context) {
+    #[cfg(target_os = "windows")]
+    {
+        let windows_dir = std::env::var_os("WINDIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let font_path = windows_dir.join("Fonts").join("segoeui.ttf");
+        if let Ok(bytes) = std::fs::read(font_path) {
+            let mut fonts = egui::FontDefinitions::default();
+            fonts.font_data.insert(
+                "k673-system-ui".to_owned(),
+                Arc::new(egui::FontData::from_owned(bytes)),
+            );
+            fonts
+                .families
+                .entry(egui::FontFamily::Proportional)
+                .or_default()
+                .insert(0, "k673-system-ui".to_owned());
+            ctx.set_fonts(fonts);
+        }
+    }
+}
+
 fn configure_theme(ctx: &egui::Context) {
     let mut visuals = egui::Visuals::dark();
     visuals.override_text_color = Some(TEXT);
     visuals.weak_text_color = Some(MUTED);
     visuals.panel_fill = BACKGROUND;
     visuals.window_fill = CARD;
-    visuals.extreme_bg_color = Color32::from_rgb(17, 15, 13);
-    visuals.faint_bg_color = Color32::from_rgb(43, 36, 29);
+    visuals.extreme_bg_color = Color32::from_rgb(14, 14, 16);
+    visuals.faint_bg_color = Color32::from_rgb(37, 37, 41);
     visuals.window_stroke = Stroke::new(1.0, BORDER);
-    visuals.selection.bg_fill = TERRACOTTA_DARK;
+    visuals.selection.bg_fill = SELECTED;
     visuals.selection.stroke = Stroke::new(1.0, ACCENT);
     visuals.widgets.noninteractive.bg_fill = CARD;
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
-    visuals.widgets.inactive.bg_fill = Color32::from_rgb(43, 36, 29);
+    visuals.widgets.inactive.bg_fill = Color32::from_rgb(39, 39, 43);
     visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER);
-    visuals.widgets.hovered.bg_fill = Color32::from_rgb(60, 49, 39);
+    visuals.widgets.hovered.bg_fill = Color32::from_rgb(53, 53, 59);
     visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT);
-    visuals.widgets.active.bg_fill = Color32::from_rgb(76, 56, 41);
+    visuals.widgets.active.bg_fill = Color32::from_rgb(67, 67, 74);
     visuals.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
     visuals.slider_trailing_fill = true;
     ctx.set_visuals(visuals);
 
     let mut style = (*ctx.style()).clone();
-    style.spacing.item_spacing = Vec2::new(11.0, 9.0);
+    style.spacing.item_spacing = Vec2::new(10.0, 8.0);
     style.spacing.button_padding = Vec2::new(10.0, 6.0);
     style.spacing.slider_width = 190.0;
-    style.animation_time = 0.24;
+    style.animation_time = 0.28;
     style.interaction.resize_grab_radius_side = 12.0;
-    style.spacing.scroll.bar_inner_margin = 15.0;
+    // Scrollbars sólidos reservan su propio espacio y nunca se dibujan encima
+    // de los elementos de la biblioteca.
+    style.spacing.scroll.floating = false;
+    style.spacing.scroll.bar_width = 8.0;
+    style.spacing.scroll.bar_inner_margin = 8.0;
     style.visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(4);
     style.visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(4);
     style.visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(4);
@@ -263,6 +296,7 @@ fn build_tray(ctx: &egui::Context, action_tx: mpsc::Sender<TrayAction>) -> Resul
 impl App {
     fn new(cc: &eframe::CreationContext<'_>, dir: PathBuf) -> Result<App, String> {
         configure_theme(&cc.egui_ctx);
+        configure_system_font(&cc.egui_ctx);
         let eng = Engine::new()?;
         let (presets, keys) = (eng.list().to_vec(), eng.keys().to_vec());
         drop(eng);
@@ -287,7 +321,7 @@ impl App {
         let glass_start = Instant::now();
         Ok(App {
             sent:s.clone(), s, shared, tx, handle:Some(handle), presets, keys, dir,
-            pending, last_status:String::new(), window_hidden:false, settings_open:false, scale_dragging:false,
+            pending, last_status:String::new(), window_hidden:false, settings_open:false, scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None, preview_height_drag:None,
             update_tx, update_rx, update_busy:false, update_status:String::new(),
             update_available:None, update_downloaded:None,
             #[cfg(target_os = "windows")] tray_icon:None,
@@ -303,30 +337,108 @@ impl App {
         })
     }
 
-    fn preview(&self, ui: &mut egui::Ui, colors: &[[u8;3]]) {
-        let w=ui.available_width().min(1240.0);
-        let (rect,_)=ui.allocate_exact_size(Vec2::new(w,w/2.615),Sense::hover());
-        let painter=ui.painter_at(rect);
-        painter.rect_filled(rect,3.0,Color32::from_rgb(16,17,16));
-        painter.rect_stroke(rect,3.0,Stroke::new(1.0,Color32::from_rgb(48,45,40)),StrokeKind::Inside);
-        // Un margen pequeño evita recortar las teclas exteriores sin exagerar la separación.
-        let board=rect.shrink(5.5);
-        for (i,k) in self.keys.iter().enumerate() {
-            let min=Pos2::new(board.left()+k.x/100.0*board.width(),board.top()+k.y/100.0*board.height());
-            let kr=Rect::from_min_size(min,Vec2::new(k.w/100.0*board.width(),k.h/100.0*board.height())).shrink(0.3);
-            let c=colors.get(i).copied().unwrap_or([0,0,0]);
-            let key_color=Color32::from_rgb(c[0],c[1],c[2]);
-            painter.rect_filled(kr,2.0,key_color);
-            let edge=if c[0].max(c[1]).max(c[2])>80 {Color32::from_gray(55)} else {Color32::from_gray(38)};
-            painter.rect_stroke(kr,2.0,Stroke::new(0.8,edge),StrokeKind::Inside);
-            let lum=0.299*c[0] as f32+0.587*c[1] as f32+0.114*c[2] as f32;
-            let ink=if lum>140.0 {Color32::from_gray(20)} else {Color32::from_gray(165)};
-            painter.text(kr.center(),egui::Align2::CENTER_CENTER,&k.label,
-                egui::FontId::proportional((kr.width()*0.37).clamp(7.5,14.0)),ink);
+    fn preview(&self, ui: &mut egui::Ui, colors: &[[u8;3]], requested_height: f32) {
+        let width = ui.available_width().min(1240.0);
+        let height = requested_height.clamp(130.0, 520.0);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+        let painter = ui.painter_at(rect);
+
+        // Vista limpia y plana: prioriza la distribución y la lectura de las teclas.
+        painter.rect_filled(rect, 4.0, Color32::from_rgb(15, 16, 18));
+        painter.rect_stroke(
+            rect,
+            4.0,
+            Stroke::new(1.0, Color32::from_rgb(48, 49, 54)),
+            StrokeKind::Inside,
+        );
+
+        // El teclado conserva siempre su proporción. El área puede crecer o reducirse
+        // sin estirar las teclas ni alterar sus coordenadas.
+        let available_width = (rect.width() - 28.0).max(100.0);
+        let available_height = (rect.height() - 18.0).max(50.0);
+        let board_width = available_width.min(available_height * 2.615);
+        let board_height = board_width / 2.615;
+        let board = Rect::from_center_size(rect.center(), Vec2::new(board_width, board_height));
+        let board = board.shrink(0.0);
+
+        painter.rect_filled(board, 2.0, Color32::from_rgb(12, 13, 15));
+        painter.rect_stroke(
+            board,
+            2.0,
+            Stroke::new(0.8, Color32::from_rgb(39, 40, 45)),
+            StrokeKind::Inside,
+        );
+
+        let key_area = board.shrink(3.0);
+        for (index, key) in self.keys.iter().enumerate() {
+            let min = Pos2::new(
+                key_area.left() + key.x / 100.0 * key_area.width(),
+                key_area.top() + key.y / 100.0 * key_area.height(),
+            );
+            let key_rect = Rect::from_min_size(
+                min,
+                Vec2::new(
+                    key.w / 100.0 * key_area.width(),
+                    key.h / 100.0 * key_area.height(),
+                ),
+            )
+            .shrink(0.3);
+
+            let rgb = colors.get(index).copied().unwrap_or([0, 0, 0]);
+            let key_color = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+            painter.rect_filled(key_rect, 2.0, key_color);
+
+            let edge = if rgb[0].max(rgb[1]).max(rgb[2]) > 80 {
+                Color32::from_gray(55)
+            } else {
+                Color32::from_gray(38)
+            };
+            painter.rect_stroke(
+                key_rect,
+                2.0,
+                Stroke::new(0.8, edge),
+                StrokeKind::Inside,
+            );
+
+            let luminance =
+                0.299 * rgb[0] as f32 + 0.587 * rgb[1] as f32 + 0.114 * rgb[2] as f32;
+            let ink = if luminance > 140.0 {
+                Color32::from_gray(20)
+            } else {
+                Color32::from_gray(165)
+            };
+            // El tamaño depende de la altura de la fila, no del ancho de cada tecla.
+            // Así todas las leyendas mantienen una escala uniforme.
+            let display_label = match key.label.as_str() {
+                "Backspace" => "Back",
+                "CapsLock" => "Caps",
+                "Insert" => "Ins",
+                "Delete" => "Del",
+                "LShift" | "RShift" => "Shift",
+                "LCtrl" | "RCtrl" => "Ctrl",
+                "LWin" => "Win",
+                "LAlt" | "RAlt" => "Alt",
+                "Left" => "←",
+                "Right" => "→",
+                "Up" => "↑",
+                "Down" => "↓",
+                "Space" => "",
+                other => other,
+            };
+            if !display_label.is_empty() {
+                let label_size = (key_rect.height() * 1.12).clamp(7.0, 11.0);
+                painter.text(
+                    key_rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    display_label,
+                    egui::FontId::proportional(label_size),
+                    ink,
+                );
+            }
         }
     }
 
-    fn settings_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, audio: bool, running: bool) {
+    fn settings_panel(&mut self, ui: &mut egui::Ui, audio: bool) {
                 ui.add_space(12.0);
                 card(ui,|ui|{
                     ui.label(RichText::new("Ajustes del efecto").size(15.0).strong());
@@ -432,7 +544,7 @@ impl App {
                 ui.add_space(12.0);
                 card(ui,|ui|{
                     ui.label(RichText::new("Fondo de vidrio").size(15.0).strong());
-                    ui.add(Slider::new(&mut self.s.glass_opacity, 45..=90).suffix(" %").trailing_fill(true));
+                    ui.add(Slider::new(&mut self.s.glass_opacity, 20..=90).suffix(" %").trailing_fill(true));
                     ui.label(RichText::new("Ajusta la intensidad del tinte translúcido. El desenfoque lo aplica Windows.").size(11.0).color(MUTED));
                 });
                 ui.add_space(12.0);
@@ -537,10 +649,10 @@ impl App {
                                         "Delete"|"Insert"|"PgUp"|"PgDn" => 43.0,
                                         _ => 31.0,
                                     };
-                                    let fill=if ignored {Color32::from_rgb(112,67,56)} else {Color32::from_rgb(48,50,50)};
+                                    let fill=if ignored {Color32::from_rgb(91,43,45)} else {Color32::from_rgb(48,48,53)};
                                     let response=ui.add_sized([width,27.0],egui::Button::new(
                                         RichText::new(&key.label).size(10.0).strong()
-                                    ).fill(fill).stroke(Stroke::new(1.0,if ignored {ACCENT} else {BORDER})));
+                                    ).fill(fill).stroke(Stroke::new(1.0,if ignored {DANGER} else {BORDER})));
                                     if response.clicked(){
                                         if ignored {self.s.ignored_keys.retain(|label|label!=&key.label);}
                                         else if !self.s.ignored_keys.iter().any(|label|label==&key.label){self.s.ignored_keys.push(key.label.clone());}
@@ -551,7 +663,7 @@ impl App {
                         }
     
                         });
-                    ui.label(RichText::new("Marrón: ignorada. Gris: activa.").size(10.0).color(MUTED));
+                    ui.label(RichText::new("Rojo oscuro: ignorada. Gris: activa.").size(10.0).color(MUTED));
                 });
                 if self.pending&&!running {
                     ui.add_space(12.0);
@@ -670,7 +782,7 @@ impl eframe::App for App {
             let startup_retry = now < self.glass_retry_until;
             let settings_changed = self.glass_applied != self.s.glass_opacity;
             if (startup_retry || settings_changed) && now >= self.glass_next_attempt {
-                if apply_acrylic_backdrop(self.s.glass_opacity.clamp(45, 90) as u8) {
+                if apply_acrylic_backdrop(self.s.glass_opacity.clamp(20, 90) as u8) {
                     self.glass_applied = self.s.glass_opacity;
                 }
                 // Windows puede aceptar la política antes de que la ventana termine
@@ -704,341 +816,241 @@ impl eframe::App for App {
         let audio=self.presets.iter().any(|p|p.id==self.s.preset&&p.audio);
         let preset_name=self.presets.iter().find(|p|p.id==self.s.preset)
             .map(|p|p.name.replace(" (audio)","")).unwrap_or_else(||"Sin preset".into());
+        // Navegación global. Estudio y Preferencias son pantallas distintas,
+        // no paneles superpuestos sobre el contenido de trabajo.
         egui::TopBottomPanel::top("top")
             .frame(
                 egui::Frame::new()
                     .fill(SIDEBAR)
                     .stroke(Stroke::new(1.0, BORDER))
-                    .inner_margin(egui::Margin::symmetric(20, 12)),
+                    .inner_margin(egui::Margin::symmetric(22, 12)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    if ui
-                        .add(
-                            Button::new(RichText::new("☰").size(17.0))
-                                .fill(CARD)
-                                .min_size(Vec2::splat(36.0)),
-                        )
-                        .on_hover_text(if self.s.sidebar_open {
-                            "Ocultar biblioteca"
-                        } else {
-                            "Mostrar biblioteca"
-                        })
-                        .clicked()
-                    {
-                        self.s.sidebar_open = !self.s.sidebar_open;
-                    }
-
-                    ui.add_space(3.0);
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("K673").size(21.0).strong().color(TEXT));
-                            ui.label(RichText::new("STUDIO").size(9.0).strong().color(ACCENT));
+                            ui.label(RichText::new("K673").size(20.0).strong().color(TEXT));
+                            ui.label(RichText::new("STUDIO").size(9.0).strong().color(MUTED));
                         });
-                        ui.label(
-                            RichText::new("Control de iluminación")
-                                .size(11.0)
-                                .color(MUTED),
-                        );
+                        ui.label(RichText::new("Control de iluminación").size(10.5).color(MUTED));
                     });
-
-                    ui.add_space(18.0);
-                    let (dot, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
-                    let status_color = if running { ACCENT } else { MUTED };
-                    ui.painter().circle_filled(dot.center(), 4.0, status_color);
-                    ui.label(
-                        RichText::new(if status.is_empty() {
-                            "Iniciando..."
-                        } else {
-                            &status
-                        })
-                        .size(11.0)
-                        .color(MUTED),
-                    );
-
+                    ui.add_space(26.0);
+                    ui.separator();
+                    let nav_fill = SELECTED;
+                    if ui.add(Button::new(RichText::new("Estudio").strong()).fill(if !self.settings_open { nav_fill } else { Color32::TRANSPARENT }).min_size(Vec2::new(86.0, 34.0))).clicked() {
+                        self.settings_open = false;
+                    }
+                    if ui.add(Button::new("Preferencias").fill(if self.settings_open { nav_fill } else { Color32::TRANSPARENT }).min_size(Vec2::new(112.0, 34.0))).clicked() {
+                        self.settings_open = true;
+                    }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui
-                            .add(
-                                Button::new("⚙")
-                                    .fill(if self.settings_open { TERRACOTTA_DARK } else { Color32::TRANSPARENT })
-                                    .stroke(Stroke::new(1.0, BORDER))
-                                    .min_size(Vec2::splat(34.0)),
-                            )
-                            .on_hover_text("Configuración")
-                            .clicked()
-                        {
-                            self.settings_open = !self.settings_open;
-                        }
-
-                        let label = if running {
-                            "Detener y restaurar"
-                        } else {
-                            "Iniciar en el teclado"
-                        };
-                        let fill = if running { ACTIVE_DARK } else { Color32::from_rgb(69, 48, 38) };
-                        if ui
-                            .add(
-                                Button::new(RichText::new(label).strong().size(12.0))
-                                    .fill(fill)
-                                    .stroke(Stroke::new(1.0, ACCENT))
-                                    .min_size(Vec2::new(188.0, 34.0)),
-                            )
-                            .clicked()
-                        {
+                        let label = if running { "Detener y restaurar" } else { "Iniciar en el teclado" };
+                        let fill = if running { DANGER } else { SUCCESS };
+                        if ui.add(Button::new(RichText::new(label).strong().size(11.5)).fill(fill).stroke(Stroke::new(1.0, fill)).min_size(Vec2::new(178.0, 36.0))).clicked() {
                             let _ = self.tx.send(if running { Cmd::Stop } else { Cmd::Start });
                         }
+                        let (dot, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 4.0, if running { SUCCESS } else { MUTED });
+                        ui.label(RichText::new(if status.is_empty() { "Iniciando..." } else { &status }).size(10.5).color(MUTED));
                     });
                 });
             });
 
-        let wide_layout = ctx.input(|i| i.screen_rect().width() >= 1280.0);
-        if wide_layout && !self.settings_open {
-            egui::SidePanel::right("effect_settings")
-                .resizable(true)
-                .default_width(340.0)
-                .width_range(285.0..=430.0)
-                .frame(egui::Frame::new().fill(SIDEBAR).stroke(Stroke::new(1.0, BORDER)).inner_margin(egui::Margin::same(14)))
-                .show(ctx, |ui| {
-                    egui::ScrollArea::vertical().show(ui, |ui| self.settings_panel(ui, ctx, audio, running));
-                });
-        }
-
-        let fade = ctx.animate_bool(
-            egui::Id::new("sidebar_content_opacity"),
-            self.s.sidebar_open,
-        );
-        let sidebar_response = egui::SidePanel::left("presets")
-            .resizable(true)
-            .show_separator_line(false)
-            .default_width(self.s.sidebar_width as f32)
-            .width_range(160.0..=420.0)
-            .frame(
-                egui::Frame::new()
-                    .fill(SIDEBAR)
-                    .stroke(Stroke::new(1.0, BORDER))
-                    .inner_margin(egui::Margin::same(12)),
-            )
-            .show_animated(ctx, self.s.sidebar_open, |ui| {
-                ui.take_available_width();
-                let progress = fade.clamp(0.0, 1.0);
-                let eased = progress * progress * (3.0 - 2.0 * progress);
-                let panel_rect = ui.max_rect();
-                let clip_rect = ui.clip_rect();
-                let content_width = (self.s.sidebar_width as f32 - 24.0).max(136.0);
-                let slide = (1.0 - eased) * (content_width + 16.0);
-                let content_rect = Rect::from_min_size(
-                    Pos2::new(panel_rect.left() - slide, panel_rect.top()),
-                    Vec2::new(content_width, panel_rect.height()),
-                );
-
-                let mut content = ui.new_child(egui::UiBuilder::new().max_rect(content_rect));
-                content.set_clip_rect(clip_rect);
-                content.take_available_width();
-
-                egui::ScrollArea::vertical()
-                    .id_salt("preset_library_scroll")
-                    .auto_shrink([false, false])
-                    .show(&mut content, |content| {
-                        content.label(
-                            RichText::new("BIBLIOTECA")
-                                .size(9.0)
-                                .strong()
-                                .color(ACCENT),
-                        );
-                        content.add_space(4.0);
-                        content.heading(RichText::new("Efectos").size(20.0));
-                        content.label(
-                            RichText::new(format!("{} presets", self.presets.len()))
-                                .size(10.5)
-                                .color(MUTED),
-                        );
-                        content.add_space(16.0);
-
-                        for (title, want_audio) in [
-                            ("AUDIO", true),
-                            ("RGB", false),
-                        ] {
-                            let count = self.presets.iter().filter(|p| p.audio == want_audio).count();
-                            content.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new(title)
-                                        .size(9.0)
-                                        .strong()
-                                        .color(MUTED),
-                                );
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    ui.label(
-                                        RichText::new(format!("{count:02}"))
-                                            .size(9.0)
-                                            .color(ACCENT),
-                                    );
-                                });
-                            });
-                            content.add_space(5.0);
-
-                            for p in self.presets.iter().filter(|p| p.audio == want_audio) {
-                                let label = p.name.replace(" (audio)", "");
-                                let selected = self.s.preset == p.id;
-                                let row_width = content.available_width();
-                                let response = content.add_sized(
-                                    [row_width, 29.0],
-                                    Button::new(
-                                        RichText::new(label)
-                                            .size(12.0)
-                                            .color(if selected { TEXT } else { MUTED }),
-                                    )
-                                    .fill(if selected {
-                                        TERRACOTTA_DARK
-                                    } else {
-                                        Color32::TRANSPARENT
-                                    })
-                                    .stroke(if selected {
-                                        Stroke::new(1.0, Color32::from_rgb(112, 78, 58))
-                                    } else {
-                                        Stroke::new(1.0, Color32::TRANSPARENT)
-                                    }),
-                                );
-                                if response.clicked() {
-                                    self.s.select_preset(&p.id);
-                                }
-                            }
-                            content.add_space(13.0);
-                        }
-
-                        content.separator();
-                        content.add_space(9.0);
-                        content.label(
-                            RichText::new("REDRAGON K673SP")
-                                .size(9.0)
-                                .strong()
-                                .color(ACCENT),
-                        );
-                        content.label(
-                            RichText::new("Conexión USB por cable")
-                                .size(10.5)
-                                .color(MUTED),
-                        );
-                    });
-            });
-
-        if self.s.sidebar_open && fade >= 0.99 {
-            if let Some(panel) = sidebar_response {
-                let width = panel.response.rect.width();
-                // Guardar el ancho solo cuando el panel ya terminó de abrirse.
-                if (160.0..=420.0).contains(&width) {
-                    self.s.sidebar_width = width.round() as u32;
-                }
-            }
-        }
-
+        // El estudio se divide en dos zonas persistentes: biblioteca a la izquierda
+        // y escenario + controles a la derecha. La vista previa nunca comparte scroll
+        // con la biblioteca ni desaparece al cambiar de preset.
         egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(BACKGROUND)
-                    .inner_margin(egui::Margin::symmetric(24, 18)),
-            )
+            .frame(egui::Frame::new().fill(BACKGROUND).inner_margin(egui::Margin::symmetric(22, 16)))
             .show(ctx, |ui| {
                 if self.settings_open {
-                    egui::ScrollArea::vertical()
-                        .show(ui, |ui| self.app_settings_panel(ui, ctx, running));
+                    ui.label(RichText::new("K673 STUDIO  /  APLICACIÓN").size(9.0).strong().color(MUTED));
+                    ui.add_space(5.0);
+                    ui.heading(RichText::new("Preferencias").size(29.0).strong());
+                    ui.label(RichText::new("Comportamiento, apariencia y mantenimiento de la aplicación.").size(12.0).color(MUTED));
+                    ui.add_space(16.0);
+                    // El contenido usa todo el ancho disponible, sin una tarjeta angosta
+                    // ni un max_width que deje la mayor parte de la ventana vacía.
+                    egui::ScrollArea::vertical().id_salt("preferences_workspace").auto_shrink([false, false]).show(ui, |ui| {
+                        self.app_settings_panel(ui, ctx, running);
+                    });
                 } else {
-                    egui::ScrollArea::vertical().show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
-                                ui.label(
-                                    RichText::new("K673 STUDIO  /  ILUMINACIÓN")
-                                        .size(9.0)
-                                        .strong()
-                                        .color(ACCENT),
+                    let workspace_height = ui.available_height();
+                    // Reservar espacio para el encabezado y una parte útil de los controles.
+                    // El máximo crece con la ventana en lugar de estar limitado a 290 px.
+                    let max_preview_height = (workspace_height - 190.0).clamp(180.0, 520.0) as u32;
+                    ui.horizontal(|ui| {
+                        // Biblioteca independiente: cambiar de efecto no mueve el escenario.
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(252.0, workspace_height),
+                            Layout::top_down(Align::Min),
+                            |library| {
+                                library.label(RichText::new("BIBLIOTECA").size(9.0).strong().color(MUTED));
+                                library.add_space(8.0);
+                                library.add_sized(
+                                    [library.available_width(), 38.0],
+                                    TextEdit::singleline(&mut self.preset_filter)
+                                        .font(egui::FontId::proportional(14.0))
+                                        .vertical_align(Align::Center)
+                                        .margin(Vec2::new(12.0, 7.0))
+                                        .hint_text("Buscar efectos"),
                                 );
-                                ui.add_space(5.0);
-                                ui.heading(RichText::new(&preset_name).size(27.0));
-                                ui.label(
-                                    RichText::new(if audio {
-                                        "Visualizador reactivo al audio"
-                                    } else {
-                                        "Efecto de iluminación"
-                                    })
-                                    .size(11.5)
-                                    .color(MUTED),
-                                );
-                            });
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if running {
-                                    ui.horizontal(|ui| {
-                                        let (dot, _) = ui.allocate_exact_size(
-                                            Vec2::splat(7.0),
-                                            Sense::hover(),
-                                        );
-                                        ui.painter().circle_filled(dot.center(), 3.5, ACCENT);
-                                        ui.label(
-                                            RichText::new("ACTIVO EN EL TECLADO")
-                                                .size(9.0)
-                                                .strong()
-                                                .color(TEXT),
-                                        );
-                                    });
-                                }
-                            });
-                        });
-
-                        ui.add_space(15.0);
-                        ui.separator();
-                        ui.add_space(16.0);
-
-                        // El teclado es el elemento principal de esta pantalla, no una tarjeta
-                        // decorativa dentro de otra tarjeta.
-                        self.preview(ui, &colors);
-
+                                let query = self.preset_filter.trim().to_lowercase();
+                                library.add_space(10.0);
+                                egui::ScrollArea::vertical()
+                                    .id_salt("preset_library")
+                                    .auto_shrink([false, false])
+                                    .show(library, |library| {
+                                    for (title, want_audio) in [("AUDIO", true), ("RGB", false)] {
+                                        let matching: Vec<_> = self.presets.iter()
+                                            .filter(|p| p.audio == want_audio && p.name.to_lowercase().contains(&query))
+                                            .cloned().collect();
+                                        library.horizontal(|ui| {
+                                            ui.label(RichText::new(title).size(10.0).strong().color(TEXT));
+                                            ui.label(RichText::new(format!("{:02}", matching.len())).size(9.0).color(MUTED));
+                                        });
+                                        library.add_space(5.0);
+                                        if matching.is_empty() {
+                                            library.label(RichText::new("Sin resultados").size(10.0).color(MUTED));
+                                        } else {
+                                            for p in matching {
+                                                let selected = self.s.preset == p.id;
+                                                let label = p.name.replace(" (audio)", "");
+                                                // Realce interpolado al cambiar de preset, sin animar
+                                                // el tamaño del panel ni provocar saltos en la biblioteca.
+                                                let selection = library.ctx().animate_bool_with_time(
+                                                    egui::Id::new(("preset-selection", p.id.clone())),
+                                                    selected,
+                                                    0.18,
+                                                );
+                                                let fill = Color32::from_rgb(
+                                                    (29.0 + 24.0 * selection) as u8,
+                                                    (29.0 + 24.0 * selection) as u8,
+                                                    (33.0 + 26.0 * selection) as u8,
+                                                );
+                                                let stroke = Color32::from_gray((62.0 + 143.0 * selection) as u8);
+                                                let response = library.add_sized(
+                                                    [library.available_width(), 38.0],
+                                                    Button::new(
+                                                        RichText::new(label)
+                                                            .size(11.5)
+                                                            .strong()
+                                                            .color(if selected { TEXT } else { MUTED })
+                                                    )
+                                                    .fill(fill)
+                                                    .stroke(Stroke::new(if selected { 1.4 } else { 0.7 }, stroke)),
+                                                );
+                                                if response.clicked() {
+                                                    self.s.select_preset(&p.id);
+                                                }
+                                            }
+                                        }
+                                        library.add_space(13.0);
+                                    }
+                                });
+                            },
+                        );
                         ui.add_space(14.0);
                         ui.separator();
-                        ui.add_space(9.0);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(
-                                RichText::new(format!("{} FPS", self.s.fps))
-                                    .size(10.0)
-                                    .color(MUTED),
-                            );
-                            ui.add_space(10.0);
-                            if !self.s.ignored_keys.is_empty() {
-                                ui.label(
-                                    RichText::new(format!(
-                                        "{} teclas excluidas",
-                                        self.s.ignored_keys.len()
-                                    ))
-                                    .size(10.0)
-                                    .color(MUTED),
-                                );
-                            }
-                            if audio {
-                                ui.label(
-                                    RichText::new("REACTIVO AL AUDIO")
-                                        .size(9.0)
-                                        .strong()
-                                        .color(ACCENT),
-                                );
-                            }
-                            if !running {
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    ui.label(
-                                        RichText::new("VISTA LOCAL")
-                                            .size(9.0)
-                                            .color(MUTED),
-                                    );
-                                });
-                            }
-                        });
+                        ui.add_space(14.0);
 
-                        if !wide_layout {
-                            ui.add_space(18.0);
-                            ui.separator();
-                            self.settings_panel(ui, ctx, audio, running);
-                        }
+                        let right_width = ui.available_width();
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(right_width, workspace_height),
+                            Layout::top_down(Align::Min),
+                            |stage| {
+                                stage.horizontal(|ui| {
+                                    ui.vertical(|ui| {
+                                        ui.label(RichText::new(if audio { "VISUALIZADOR DE AUDIO" } else { "EFECTO RGB" }).size(9.0).strong().color(MUTED));
+                                        ui.heading(RichText::new(&preset_name).size(24.0).strong());
+                                    });
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        ui.label(RichText::new(if running { "EN EL TECLADO" } else { "VISTA PREVIA" })
+                                            .size(9.0).strong().color(if running { SUCCESS } else { MUTED }));
+                                    });
+                                });
+                                stage.add_space(8.0);
+                                stage.separator();
+                                stage.add_space(8.0);
+                                stage.horizontal(|ui| {
+                                    ui.label(RichText::new("ESCENARIO").size(9.0).strong().color(MUTED));
+                                    ui.label(RichText::new("Vista del teclado en tiempo real").size(10.0).color(MUTED));
+                                });
+                                stage.add_space(8.0);
+                                let preview_height = self
+                                    .preview_height_drag
+                                    .unwrap_or(self.s.preview_height)
+                                    .clamp(130, max_preview_height);
+                                self.preview(stage, &colors, preview_height as f32);
+
+                                // Separador arrastrable: subirlo da más espacio a los controles,
+                                // bajarlo agranda el escenario. El ajuste queda guardado.
+                                let splitter_width = stage.available_width();
+                                let (splitter_rect, splitter_response) = stage.allocate_exact_size(
+                                    Vec2::new(splitter_width, 28.0),
+                                    Sense::click_and_drag(),
+                                );
+                                if splitter_response.drag_started() {
+                                    self.preview_drag_origin = Some(self.s.preview_height);
+                                    self.preview_height_drag = Some(self.s.preview_height);
+                                }
+                                if splitter_response.dragged() {
+                                    let origin = self.preview_drag_origin.unwrap_or(self.s.preview_height);
+                                    // drag_delta() solo informa el movimiento del frame actual.
+                                    // total_drag_delta() conserva el desplazamiento completo desde
+                                    // el inicio, que es lo necesario para calcular un tamaño absoluto.
+                                    let total_y = splitter_response
+                                        .total_drag_delta()
+                                        .map(|delta| delta.y)
+                                        .unwrap_or(0.0);
+                                    self.preview_height_drag = Some(
+                                        (origin as f32 + total_y)
+                                            .round()
+                                            .clamp(130.0, max_preview_height as f32) as u32,
+                                    );
+                                }
+                                if splitter_response.drag_stopped() {
+                                    if let Some(height) = self.preview_height_drag.take() {
+                                        self.s.preview_height = height;
+                                    }
+                                    self.preview_drag_origin = None;
+                                }
+                                if splitter_response.double_clicked() {
+                                    self.preview_height_drag = None;
+                                    self.preview_drag_origin = None;
+                                    self.s.preview_height = 210.min(max_preview_height).max(130);
+                                }
+                                let active = splitter_response.hovered() || splitter_response.dragged();
+                                if active {
+                                    stage.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+                                }
+                                let track = Rect::from_center_size(
+                                    splitter_rect.center(),
+                                    Vec2::new(72.0, 5.0),
+                                );
+                                stage.painter().rect_filled(
+                                    track,
+                                    2.5,
+                                    if active { ACCENT } else { Color32::from_gray(78) },
+                                );
+                                splitter_response.on_hover_text(
+                                    "Arrastrá para cambiar el tamaño. Doble clic para restablecer.",
+                                );
+
+                                // El panel de ajustes tiene su propio scroll, independiente
+                                // de la biblioteca y del escenario.
+                                egui::ScrollArea::vertical().id_salt("effect_controls").auto_shrink([false, false]).show(stage, |controls| {
+                                    self.settings_panel(controls, audio);
+                                });
+                            },
+                        );
                     });
                 }
             });
 
         self.s.ui_scale = self.s.ui_scale.clamp(75, 150);
+        self.s.sidebar_width = self.s.sidebar_width.clamp(160, 420);
+        self.s.preview_height = self.s.preview_height.clamp(130, 520);
+
         self.s.sidebar_width = self.s.sidebar_width.clamp(160, 420);
         self.s.sync_active_preset();
         let target_zoom = self.s.ui_scale as f32 / 100.0;
