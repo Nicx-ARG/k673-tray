@@ -152,7 +152,7 @@ fn apply_acrylic_backdrop(opacity: u8) -> bool {
         let user32_name: Vec<u16> = "user32.dll".encode_utf16().chain(Some(0)).collect();
         let module = GetModuleHandleW(user32_name.as_ptr());
         if module.is_null() { return false; }
-        let symbol = GetProcAddress(module, b"SetWindowCompositionAttribute\\0".as_ptr());
+        let symbol = GetProcAddress(module, b"SetWindowCompositionAttribute\0".as_ptr());
         if symbol.is_null() { return false; }
         let set_attribute: unsafe extern "system" fn(*mut std::ffi::c_void, *mut WindowCompositionAttributeData) -> i32 =
             std::mem::transmute(symbol);
