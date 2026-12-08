@@ -99,7 +99,7 @@ fn configure_theme(ctx: &egui::Context) {
     style.spacing.item_spacing = Vec2::new(12.0, 11.0);
     style.spacing.button_padding = Vec2::new(11.0, 7.0);
     style.spacing.slider_width = 180.0;
-    style.animation_time = 0.45;
+    style.animation_time = 0.25;
     style.interaction.resize_grab_radius_side = 12.0;
     style.spacing.scroll.bar_inner_margin = 15.0;
     style.visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(5);
@@ -615,20 +615,24 @@ impl eframe::App for App {
             .width_range(160.0..=420.0)
             .frame(egui::Frame::new().fill(SIDEBAR).stroke(Stroke::new(1.0, BORDER)).inner_margin(egui::Margin::same(14)))
             .show_animated(ctx, self.s.sidebar_open, |ui| {
-                let opacity = (fade * fade * (3.0 - 2.0 * fade)).powf(1.35);
+                let opacity = fade * fade * (3.0 - 2.0 * fade);
+                let fade_color = |color: Color32| Color32::from_rgba_unmultiplied(
+                    color.r(), color.g(), color.b(),
+                    (color.a() as f32 * opacity).round() as u8
+                );
                 ui.set_opacity(opacity);
                 // SidePanel auto-shrinks to its content unless the child UI
                 // explicitly takes the available width. Without this, dragging
                 // the resize edge can appear to work and then snap back.
                 ui.take_available_width();
-                ui.label(RichText::new("COLECCIÓN").size(10.0).strong().color(ACCENT));
+                ui.label(RichText::new("COLECCIÓN").size(10.0).strong().color(fade_color(ACCENT)));
                 ui.add_space(7.0);
                 ui.heading(RichText::new("Iluminación").size(19.0));
-                ui.label(RichText::new(format!("{} efectos",self.presets.len())).size(11.0).color(MUTED));
+                ui.label(RichText::new(format!("{} efectos",self.presets.len())).size(11.0).color(fade_color(MUTED)));
                 ui.add_space(15.0);
                 egui::ScrollArea::vertical().show(ui,|ui|{
                     for (title,want_audio) in [("REACTIVOS AL AUDIO",true),("EFECTOS RGB",false)] {
-                        ui.label(RichText::new(title).size(10.0).strong().color(ACCENT));
+                        ui.label(RichText::new(title).size(10.0).strong().color(fade_color(ACCENT)));
                         ui.add_space(5.0);
                         for p in self.presets.iter().filter(|p|p.audio==want_audio) {
                             let label=p.name.replace(" (audio)","");
@@ -642,8 +646,8 @@ impl eframe::App for App {
                     ui.add_space(8.0);
                     ui.separator();
                     ui.add_space(8.0);
-                    ui.label(RichText::new("REDRAGON K673SP").size(10.0).strong().color(MUTED));
-                    ui.label(RichText::new("Conexión por cable USB").size(11.0).color(MUTED));
+                    ui.label(RichText::new("REDRAGON K673SP").size(10.0).strong().color(fade_color(MUTED)));
+                    ui.label(RichText::new("Conexión por cable USB").size(11.0).color(fade_color(MUTED)));
                 });
             });
 
