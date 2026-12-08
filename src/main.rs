@@ -798,8 +798,19 @@ impl eframe::App for App {
                                             for p in matching {
                                                 let selected = self.s.preset == p.id;
                                                 let label = p.name.replace(" (audio)", "");
-                                                let fill = if selected { SELECTED } else { CARD };
-                                                let stroke = if selected { ACCENT } else { BORDER };
+                                                // Realce interpolado al cambiar de preset, sin animar
+                                                // el tamaño del panel ni provocar saltos en la biblioteca.
+                                                let selection = library.ctx().animate_bool_with_time(
+                                                    egui::Id::new(("preset-selection", p.id.clone())),
+                                                    selected,
+                                                    0.18,
+                                                );
+                                                let fill = Color32::from_rgb(
+                                                    (29.0 + 24.0 * selection) as u8,
+                                                    (29.0 + 24.0 * selection) as u8,
+                                                    (33.0 + 26.0 * selection) as u8,
+                                                );
+                                                let stroke = Color32::from_gray((62.0 + 143.0 * selection) as u8);
                                                 let response = library.add_sized(
                                                     [library.available_width(), 38.0],
                                                     Button::new(
