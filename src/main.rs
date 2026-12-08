@@ -210,7 +210,6 @@ impl App {
     }
 
     fn settings_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, audio: bool, running: bool) {
-        egui::ScrollArea::vertical().show(ui, |ui| {
                 ui.add_space(12.0);
                 card(ui,|ui|{
                     ui.label(RichText::new("Ajustes del efecto").size(15.0).strong());
@@ -347,8 +346,7 @@ impl App {
                     });
                 }
                 ui.add_space(10.0);
-                ui.label(RichText::new("Usá el teclado por USB y cerrá la web de Redragon antes de iniciar. El audio se toma de la salida predeterminada de Windows.").small().color(MUTED));
-        });
+        ui.label(RichText::new("Usá el teclado por USB y cerrá la web de Redragon antes de iniciar. El audio se toma de la salida predeterminada de Windows.").small().color(MUTED));
     }
 
     #[cfg(target_os = "windows")]
@@ -490,7 +488,9 @@ impl eframe::App for App {
                 .default_width(340.0)
                 .width_range(285.0..=430.0)
                 .frame(egui::Frame::new().fill(SIDEBAR).stroke(Stroke::new(1.0, BORDER)).inner_margin(egui::Margin::same(14)))
-                .show(ctx, |ui| self.settings_panel(ui, ctx, audio, running));
+                .show(ctx, |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| self.settings_panel(ui, ctx, audio, running));
+                });
         }
 
         let sidebar_opacity = ctx.animate_bool(egui::Id::new("sidebar_content_opacity"), self.s.sidebar_open);

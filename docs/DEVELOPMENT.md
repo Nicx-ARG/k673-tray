@@ -77,6 +77,9 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 
 - Tema oscuro de grafito con acento arena cálida, contraste alto y controles agrupados en tarjetas.
 - La escala global usa `egui::Context::set_zoom_factor` y se persiste en `Settings.ui_scale`. Rango permitido: 75% a 150%.
+- El slider de escala no debe aplicar el nuevo zoom mientras está siendo arrastrado, porque el cambio de escala mueve el propio control bajo el cursor. Aplicar el zoom al soltar el slider; Ctrl + rueda puede seguir aplicándolo directamente.
+- En ventanas de 1280 puntos o más, los ajustes se muestran en un panel derecho redimensionable. Por debajo de ese ancho vuelven debajo de la vista previa para no comprimir el teclado. La biblioteca lateral coloca los visualizadores de audio antes de los efectos RGB y la información de conexión al final del contenido desplazable.
+- El contenido de la biblioteca lateral usa una transición de opacidad sincronizada con el plegado para que el texto no aparezca/desaparezca de golpe.
 - Ctrl + rueda del mouse se lee mediante `InputState::zoom_delta`. El zoom debe actualizarse en pasos globales, no reconstruyendo tamaños de fuente o widgets individualmente.
 - `Settings.per_preset` activa la configuración independiente. `preset_options` almacena un `PresetOptions` por ID de preset. Los ajustes compartidos siguen siendo el modo predeterminado para mantener compatibilidad con archivos anteriores.
 - Al cambiar de preset con la opción activa, guardar primero el snapshot actual, luego cargar el existente. Un preset sin snapshot hereda los valores actuales en su primera selección.
@@ -114,9 +117,10 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 5. Probar Ctrl + rueda y el control de escala, comprobar los límites 75%-150%, restablecer al 100% y confirmar que el valor persiste al reiniciar.
 6. Activar los ajustes independientes, configurar dos presets con velocidades o colores distintos, alternar entre ellos y confirmar que cada uno recupera sus valores. Desactivar la opción y verificar que vuelven a compartir los ajustes.
 7. Comparar RAM y CPU en reposo, con vista previa y en modo en vivo. La referencia anterior del usuario era aproximadamente 38 MB.
-8. Probar el panel lateral: arrastrar el borde varias veces, confirmar el rango de 160 a 420 px, ocultar/mostrar con el botón superior, comprobar la animación y reiniciar para verificar que el ancho se conserva. Comprobar que la barra de desplazamiento no invade visualmente los nombres.
-9. Probar los 25 presets, confirmar que los estáticos no requieren captura de audio y que los siete visualizadores reaccionan de forma diferenciada a graves, medios y agudos. Confirmar que Pulso radial queda completamente apagado durante el silencio sostenido.
-10. Probar el actualizador en dos escenarios distintos: sin releases (debe mostrar el estado informativo de que todavía no hay versión publicada, sin PowerShell visible) y con una release nueva que incluya `k673-live.exe` (comprobar descarga, aplicación, reemplazo y reinicio). La CI solo verifica compilación y tests, no el flujo real de actualización en una PC Windows.
+8. Probar los dos modos de distribución: ampliar la ventana por encima de 1280 puntos y comprobar el panel derecho; reducirla y confirmar que los ajustes vuelven debajo de la vista previa. Arrastrar la escala de interfaz y comprobar que el control no salta ni vuelve a 75%.
+9. Probar el panel lateral: arrastrar el borde varias veces, confirmar el rango de 160 a 420 px, ocultar/mostrar con el botón superior, comprobar la animación y reiniciar para verificar que el ancho se conserva. Comprobar que la barra de desplazamiento no invade visualmente los nombres.
+10. Probar los 25 presets, confirmar que los estáticos no requieren captura de audio y que los siete visualizadores reaccionan de forma diferenciada a graves, medios y agudos. Confirmar que Pulso radial queda completamente apagado durante el silencio sostenido.
+11. Probar el actualizador en dos escenarios distintos: sin releases (debe mostrar el estado informativo de que todavía no hay versión publicada, sin PowerShell visible) y con una release nueva que incluya `k673-live.exe` (comprobar descarga, aplicación, reemplazo y reinicio). La CI solo verifica compilación y tests, no el flujo real de actualización en una PC Windows.
 
 ## Reglas para cambios futuros
 
