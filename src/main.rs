@@ -209,6 +209,148 @@ impl App {
         }
     }
 
+    fn settings_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, audio: bool, running: bool) {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.add_space(12.0);
+                card(ui,|ui|{
+                    ui.label(RichText::new("Ajustes del efecto").size(15.0).strong());
+                    let mut independent = self.s.per_preset;
+                    if ui.checkbox(&mut independent, "Guardar ajustes independientes por preset").changed() {
+                        self.s.set_per_preset(independent);
+                    }
+                    ui.label(RichText::new(
+                        if self.s.per_preset {
+                            "Cada efecto recuerda sus FPS, velocidad, brillo, color y sensibilidad."
+                        } else {
+                            "Desactivado: todos los presets comparten los mismos ajustes."
+                        }
+                    ).size(11.0).color(MUTED));
+                    ui.add_space(8.0);
+                    egui::Grid::new("opts").num_columns(2).spacing([18.0,10.0]).show(ui,|ui|{
+                        ui.label("Cuadros por segundo");
+                        egui::ComboBox::from_id_salt("fps").selected_text(format!("{} FPS",self.s.fps)).show_ui(ui,|ui|{
+                            for v in [8u32,12,15,20,30,45,60] {ui.selectable_value(&mut self.s.fps,v,format!("{v} FPS"));}
+                        });
+                        ui.end_row();
+                        ui.label("Velocidad del efecto").on_hover_text("Cambia el ritmo de la animación, no los FPS enviados.");
+                        ui.add(Slider::new(&mut self.s.speed,25..=200).suffix(" %").trailing_fill(true));
+                        ui.end_row();
+                        ui.label("Brillo");
+                        ui.add(Slider::new(&mut self.s.bright,10..=100).suffix(" %").trailing_fill(true));
+                        ui.end_row();
+                        ui.label("Nivel de negro").on_hover_text("Apaga colores muy tenues que pueden dejar un fondo encendido.");
+                        ui.add(Slider::new(&mut self.s.floor,0..=40).suffix(" %").trailing_fill(true));
+                        ui.end_row();
+                        if audio {
+                            ui.label("Sensibilidad general");
+                            ui.add(Slider::new(&mut self.s.sens,50..=250).suffix(" %").trailing_fill(true));
+                            ui.end_row();
+                            ui.label("Respuesta de graves").on_hover_text("Ganancia independiente para los golpes de baja frecuencia.");
+                            ui.add(Slider::new(&mut self.s.bass_sens,50..=300).suffix(" %").trailing_fill(true));
+                            ui.end_row();
+                        }
+                    });
+                });
+                ui.add_space(12.0);
+                card(ui,|ui|{
+                    ui.label(RichText::new("Color").size(15.0).strong());
+                    ui.horizontal(|ui|{
+                        ui.radio_value(&mut self.s.use_color,false,"Original del preset");
+                        ui.radio_value(&mut self.s.use_color,true,"Un solo color");
+                    });
+                    if self.s.use_color {
+                        ui.horizontal_wrapped(|ui|{
+                            ui.color_edit_button_srgb(&mut self.s.color);
+                            for (name,c) in SWATCHES {
+                                let b=Button::new("").fill(Color32::from_rgb(c[0],c[1],c[2])).min_size(Vec2::new(23.0,23.0));
+                                if ui.add(b).on_hover_text(name).clicked(){self.s.color=c;}
+                            }
+                        });
+                    }
+                });
+                ui.add_space(12.0);
+                card(ui,|ui|{
+                    ui.label(RichText::new("Escala de interfaz").size(15.0).strong());
+                    ui.horizontal(|ui|{
+                        let scale_response = ui.add(Slider::new(&mut self.s.ui_scale, 75..=150).suffix(" %").trailing_fill(true));
+                        self.scale_dragging = scale_response.dragged();
+                        if ui.button("100 %").on_hover_text("Restablecer el tamaño").clicked() {
+                            self.s.ui_scale = 100;
+                        }
+                    });
+                    ui.label(RichText::new("También podés mantener Ctrl y mover la rueda del mouse.").size(11.0).color(MUTED));
+                });
+                ui.add_space(12.0);
+                card(ui,|ui|{
+                    ui.label(RichText::new("Actualizaciones").size(15.0).strong());
+                    ui.horizontal(|ui|{
+                        ui.label(RichText::new(format!("Versión instalada: {}", env!("CARGO_PKG_VERSION"))).size(11.0).color(MUTED));
+                        if ui.add_enabled(!self.update_busy, Button::new(if self.update_busy {"Buscando..."} else {"Buscar actualizaciones"})).clicked() {
+                            self.update_busy = true;
+                            self.update_status = "Consultando GitHub Releases...".into();
+                            let tx = self.update_tx.clone();
+                            std::thread::spawn(move || {
+                                let result = update::check_latest();
+                                let _ = tx.send(UpdateMessage::Checked(result));
+                            });
+                        }
+                    });
+                    if let Some(info) = self.update_available.clone() {
+                        ui.label(RichText::new(format!("Versión {} disponible", info.version)).color(ACCENT));
+                        if ui.add_enabled(!self.update_busy, Button::new("Descargar actualización")).clicked() {
+                            self.update_busy = true;
+                            self.update_status = "Descargando actualización...".into();
+                            let tx = self.update_tx.clone();
+                            std::thread::spawn(move || {
+                                let result = update::download(&info);
+                                let _ = tx.send(UpdateMessage::Downloaded(result));
+                            });
+                        }
+                    }
+                    if let Some(path) = self.update_downloaded.clone() {
+                        if ui.button("Aplicar y reiniciar").clicked() {
+                            match update::launch_installer(path) {
+                                Ok(()) => {
+                                    #[cfg(target_os = "windows")]
+                                    { self.exit_requested = true; }
+                                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                                },
+                                Err(error) => self.update_status = format!("No se pudo iniciar el instalador: {error}"),
+                            }
+                        }
+                    }
+                    if !self.update_status.is_empty() {
+                        ui.label(RichText::new(&self.update_status).size(11.0).color(MUTED));
+                    }
+                });
+                ui.add_space(12.0);
+                card(ui,|ui|{
+                    ui.label(RichText::new("Comportamiento de la ventana").size(15.0).strong());
+                    #[cfg(target_os = "windows")]
+                    let tray_available=self.tray_icon.is_some();
+                    #[cfg(not(target_os = "windows"))]
+                    let tray_available=false;
+                    ui.add_enabled(tray_available,egui::Checkbox::new(&mut self.s.minimize_to_tray,
+                        "Al cerrar, mantener la aplicación en el área de notificación"));
+                    let description=if tray_available {
+                        "Clic izquierdo en el icono para abrir. Clic derecho para el menú."
+                    } else {
+                        "La integración con el área de notificación no está disponible en esta compilación."
+                    };
+                    ui.label(RichText::new(description).size(11.0).color(MUTED));
+                });
+                if self.pending&&!running {
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui|{
+                        ui.colored_label(Color32::from_rgb(238,184,99),"Quedó un modo en vivo sin cerrar.");
+                        if ui.button("Restaurar configuración anterior").clicked(){let _=self.tx.send(Cmd::Recover);}
+                    });
+                }
+                ui.add_space(10.0);
+                ui.label(RichText::new("Usá el teclado por USB y cerrá la web de Redragon antes de iniciar. El audio se toma de la salida predeterminada de Windows.").small().color(MUTED));
+        });
+    }
+
     #[cfg(target_os = "windows")]
     fn process_tray(&mut self, ctx: &egui::Context) {
         // Crear el icono en el primer update, cuando el bucle nativo ya esta corriendo.
@@ -341,13 +483,25 @@ impl eframe::App for App {
                 });
             });
 
+        let wide_layout = ctx.input(|i| i.screen_rect().width() >= 1280.0);
+        if wide_layout {
+            egui::SidePanel::right("effect_settings")
+                .resizable(true)
+                .default_width(340.0)
+                .width_range(285.0..=430.0)
+                .frame(egui::Frame::new().fill(SIDEBAR).stroke(Stroke::new(1.0, BORDER)).inner_margin(egui::Margin::same(14)))
+                .show(ctx, |ui| self.settings_panel(ui, ctx, audio, running));
+        }
+
+        let sidebar_opacity = ctx.animate_bool(egui::Id::new("sidebar_content_opacity"), self.s.sidebar_open);
         let sidebar_response = egui::SidePanel::left("presets")
             .resizable(true)
-            .show_separator_line(true)
+            .show_separator_line(false)
             .default_width(self.s.sidebar_width as f32)
             .width_range(160.0..=420.0)
-            .frame(egui::Frame::new().fill(SIDEBAR).inner_margin(egui::Margin::same(14)))
+            .frame(egui::Frame::new().fill(SIDEBAR).stroke(Stroke::new(1.0, BORDER)).inner_margin(egui::Margin::same(14)))
             .show_animated(ctx, self.s.sidebar_open, |ui| {
+                ui.set_opacity(sidebar_opacity);
                 // SidePanel auto-shrinks to its content unless the child UI
                 // explicitly takes the available width. Without this, dragging
                 // the resize edge can appear to work and then snap back.
@@ -407,143 +561,9 @@ impl eframe::App for App {
                         self.preview(ui,&colors);
                         ui.label(RichText::new("La vista previa no escribe en el teclado.").size(11.0).color(MUTED));
                     });
-                    ui.add_space(12.0);
-                    card(ui,|ui|{
-                        ui.label(RichText::new("Ajustes del efecto").size(15.0).strong());
-                        let mut independent = self.s.per_preset;
-                        if ui.checkbox(&mut independent, "Guardar ajustes independientes por preset").changed() {
-                            self.s.set_per_preset(independent);
-                        }
-                        ui.label(RichText::new(
-                            if self.s.per_preset {
-                                "Cada efecto recuerda sus FPS, velocidad, brillo, color y sensibilidad."
-                            } else {
-                                "Desactivado: todos los presets comparten los mismos ajustes."
-                            }
-                        ).size(11.0).color(MUTED));
-                        ui.add_space(8.0);
-                        egui::Grid::new("opts").num_columns(2).spacing([18.0,10.0]).show(ui,|ui|{
-                            ui.label("Cuadros por segundo");
-                            egui::ComboBox::from_id_salt("fps").selected_text(format!("{} FPS",self.s.fps)).show_ui(ui,|ui|{
-                                for v in [8u32,12,15,20,30,45,60] {ui.selectable_value(&mut self.s.fps,v,format!("{v} FPS"));}
-                            });
-                            ui.end_row();
-                            ui.label("Velocidad del efecto").on_hover_text("Cambia el ritmo de la animación, no los FPS enviados.");
-                            ui.add(Slider::new(&mut self.s.speed,25..=200).suffix(" %").trailing_fill(true));
-                            ui.end_row();
-                            ui.label("Brillo");
-                            ui.add(Slider::new(&mut self.s.bright,10..=100).suffix(" %").trailing_fill(true));
-                            ui.end_row();
-                            ui.label("Nivel de negro").on_hover_text("Apaga colores muy tenues que pueden dejar un fondo encendido.");
-                            ui.add(Slider::new(&mut self.s.floor,0..=40).suffix(" %").trailing_fill(true));
-                            ui.end_row();
-                            if audio {
-                                ui.label("Sensibilidad general");
-                                ui.add(Slider::new(&mut self.s.sens,50..=250).suffix(" %").trailing_fill(true));
-                                ui.end_row();
-                                ui.label("Respuesta de graves").on_hover_text("Ganancia independiente para los golpes de baja frecuencia.");
-                                ui.add(Slider::new(&mut self.s.bass_sens,50..=300).suffix(" %").trailing_fill(true));
-                                ui.end_row();
-                            }
-                        });
-                    });
-                    ui.add_space(12.0);
-                    card(ui,|ui|{
-                        ui.label(RichText::new("Color").size(15.0).strong());
-                        ui.horizontal(|ui|{
-                            ui.radio_value(&mut self.s.use_color,false,"Original del preset");
-                            ui.radio_value(&mut self.s.use_color,true,"Un solo color");
-                        });
-                        if self.s.use_color {
-                            ui.horizontal_wrapped(|ui|{
-                                ui.color_edit_button_srgb(&mut self.s.color);
-                                for (name,c) in SWATCHES {
-                                    let b=Button::new("").fill(Color32::from_rgb(c[0],c[1],c[2])).min_size(Vec2::new(23.0,23.0));
-                                    if ui.add(b).on_hover_text(name).clicked(){self.s.color=c;}
-                                }
-                            });
-                        }
-                    });
-                    ui.add_space(12.0);
-                    card(ui,|ui|{
-                        ui.label(RichText::new("Escala de interfaz").size(15.0).strong());
-                        ui.horizontal(|ui|{
-                            let scale_response = ui.add(Slider::new(&mut self.s.ui_scale, 75..=150).suffix(" %").trailing_fill(true));
-                            self.scale_dragging = scale_response.dragged();
-                            if ui.button("100 %").on_hover_text("Restablecer el tamaño").clicked() {
-                                self.s.ui_scale = 100;
-                            }
-                        });
-                        ui.label(RichText::new("También podés mantener Ctrl y mover la rueda del mouse.").size(11.0).color(MUTED));
-                    });
-                    ui.add_space(12.0);
-                    card(ui,|ui|{
-                        ui.label(RichText::new("Actualizaciones").size(15.0).strong());
-                        ui.horizontal(|ui|{
-                            ui.label(RichText::new(format!("Versión instalada: {}", env!("CARGO_PKG_VERSION"))).size(11.0).color(MUTED));
-                            if ui.add_enabled(!self.update_busy, Button::new(if self.update_busy {"Buscando..."} else {"Buscar actualizaciones"})).clicked() {
-                                self.update_busy = true;
-                                self.update_status = "Consultando GitHub Releases...".into();
-                                let tx = self.update_tx.clone();
-                                std::thread::spawn(move || {
-                                    let result = update::check_latest();
-                                    let _ = tx.send(UpdateMessage::Checked(result));
-                                });
-                            }
-                        });
-                        if let Some(info) = self.update_available.clone() {
-                            ui.label(RichText::new(format!("Versión {} disponible", info.version)).color(ACCENT));
-                            if ui.add_enabled(!self.update_busy, Button::new("Descargar actualización")).clicked() {
-                                self.update_busy = true;
-                                self.update_status = "Descargando actualización...".into();
-                                let tx = self.update_tx.clone();
-                                std::thread::spawn(move || {
-                                    let result = update::download(&info);
-                                    let _ = tx.send(UpdateMessage::Downloaded(result));
-                                });
-                            }
-                        }
-                        if let Some(path) = self.update_downloaded.clone() {
-                            if ui.button("Aplicar y reiniciar").clicked() {
-                                match update::launch_installer(path) {
-                                    Ok(()) => {
-                                        #[cfg(target_os = "windows")]
-                                        { self.exit_requested = true; }
-                                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                                    },
-                                    Err(error) => self.update_status = format!("No se pudo iniciar el instalador: {error}"),
-                                }
-                            }
-                        }
-                        if !self.update_status.is_empty() {
-                            ui.label(RichText::new(&self.update_status).size(11.0).color(MUTED));
-                        }
-                    });
-                    ui.add_space(12.0);
-                    card(ui,|ui|{
-                        ui.label(RichText::new("Comportamiento de la ventana").size(15.0).strong());
-                        #[cfg(target_os = "windows")]
-                        let tray_available=self.tray_icon.is_some();
-                        #[cfg(not(target_os = "windows"))]
-                        let tray_available=false;
-                        ui.add_enabled(tray_available,egui::Checkbox::new(&mut self.s.minimize_to_tray,
-                            "Al cerrar, mantener la aplicación en el área de notificación"));
-                        let description=if tray_available {
-                            "Clic izquierdo en el icono para abrir. Clic derecho para el menú."
-                        } else {
-                            "La integración con el área de notificación no está disponible en esta compilación."
-                        };
-                        ui.label(RichText::new(description).size(11.0).color(MUTED));
-                    });
-                    if self.pending&&!running {
-                        ui.add_space(12.0);
-                        ui.horizontal(|ui|{
-                            ui.colored_label(Color32::from_rgb(238,184,99),"Quedó un modo en vivo sin cerrar.");
-                            if ui.button("Restaurar configuración anterior").clicked(){let _=self.tx.send(Cmd::Recover);}
-                        });
+                    if !wide_layout {
+                        self.settings_panel(ui, ctx, audio, running);
                     }
-                    ui.add_space(10.0);
-                    ui.label(RichText::new("Usá el teclado por USB y cerrá la web de Redragon antes de iniciar. El audio se toma de la salida predeterminada de Windows.").small().color(MUTED));
                 });
             });
 
