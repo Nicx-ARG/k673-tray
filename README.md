@@ -10,7 +10,7 @@ App de Windows en Rust, con ventana y vista previa, que manda al Redragon K673SP
 
 ## Uso
 - Cerrá la página web (las dos no pueden usar el teclado a la vez) y abrí `k673-live.exe`.
-- **Elegí un preset** de la lista: la vista previa lo muestra animado al instante, sin tocar el teclado.
+- **Elegí un preset** de la biblioteca lateral: la lista completa se puede recorrer con la rueda o la barra de desplazamiento. La vista del teclado se actualiza al instante, sin tocar el dispositivo.
 - **Velocidad del efecto**: cambia el ritmo de las animaciones entre 25% y 200%. Es independiente de los FPS que se envían al teclado.
 - **Ajustes por preset**: activá "Guardar ajustes independientes por preset" para que cada efecto recuerde sus FPS, velocidad, brillo, nivel de negro, sensibilidad y color. Los presets sin una configuración guardada heredan los valores actuales la primera vez que los seleccionás.
 - **Escala de interfaz**: ajustala con el control de la aplicación o con Ctrl + rueda del mouse. El rango es de 75% a 150% y se guarda entre sesiones.
