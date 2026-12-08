@@ -200,6 +200,22 @@ mod tests {
     }
 
     #[test]
+    fn bass_visualizers_respond_to_a_bass_transient() {
+        let mut e = Engine::new().unwrap();
+        let mut bass = vec![0u8; 2048];
+        for value in bass.iter_mut().take(16).skip(2) {
+            *value = 255;
+        }
+        for id in ["anillos-graves", "impacto", "onda-grave"] {
+            e.set_preset(id, 48000).unwrap();
+            let _ = e.frame(0.0, 0.05, vec![0u8; 2048], &Opts { master: 1.0, ..opts() }).unwrap();
+            let response = e.frame(0.05, 0.05, bass.clone(), &Opts { master: 1.0, ..opts() }).unwrap();
+            let energy: u32 = response.iter().map(|&v| v as u32).sum();
+            assert!(energy > 0, "{id} debe responder a un transitorio de graves");
+        }
+    }
+
+    #[test]
     fn effect_speed_changes_animation_rate() {
         let mut e = Engine::new().unwrap();
         e.set_preset("escaner", 48000).unwrap();
