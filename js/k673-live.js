@@ -28,6 +28,19 @@ const LIVE = (() => {
   // Ganancia de respuesta del audio: controla expansión, pulsos y bandas, no un tope de brillo.
   const RADIAL_INTENSITY = 0.5;
 
+  // Orden físico serpenteante para Retro Snake: cada fila invierte el sentido.
+  const SNAKE_PATH = (() => {
+    const rows = [];
+    for (const p of PTS.slice().sort((a,b) => a.y - b.y)) {
+      let row = rows[rows.length - 1];
+      if (!row || Math.abs(row[0].y - p.y) > 2.5) rows.push(row = []);
+      row.push(p);
+    }
+    rows.forEach((row, i) => row.sort((a,b) => (i % 2 ? b.x - a.x : a.x - b.x)));
+    return rows.flat();
+  })();
+  const SNAKE_INDEX = new Map(SNAKE_PATH.map((p, i) => [p.i, i]));
+
   // Cada preset devuelve [r,g,b] de 0 a 255. prep(...) se ejecuta una vez por cuadro.
   const PRESETS = [
     { id: "aurora", name: "Aurora", audio: false,
@@ -81,17 +94,38 @@ const LIVE = (() => {
       px: (s, p, t) => hsv(0.53 + 0.08 * Math.sin(p.col * 3.2 - t * 0.28) + 0.025 * p.row, 0.62, 0.38 + 0.42 * sin01(p.col * 5.5 - t * 0.55 + p.row)) },
     { id: "brasa", name: "Brasa", audio: false,
       px: (s, p, t) => { const v = 0.18 + 0.58 * Math.pow(sin01(t * 0.55 + p.col * 2.4 + p.row * 0.7), 2); return hsv(0.035 + 0.045 * p.row, 0.92, v); } },
-    { id: "onda-grave", name: "Onda grave (audio)", audio: true,
-      init: () => ({ bass: 0, pulse: 0 }),
-      prep: (s, t, dt, a) => {
-        const step = Math.min(Math.max(dt, 0), 0.1);
-        s.bass += (a.bassS - s.bass) * (1 - Math.exp(-step * (a.bassS > s.bass ? 12 : 3.2)));
-        s.pulse = a.beat ? 1 : s.pulse * Math.exp(-step * 2.8);
+    { id: "raindrop", name: "Raindrop", audio: false,
+      init: () => ({ drops: Array.from({ length: 9 }, () => ({ x: Math.random() * 100, y: Math.random() * H, speed: 7 + Math.random() * 8 })) }),
+      prep: (s, t, dt) => {
+        for (const d of s.drops) {
+          d.y += dt * d.speed;
+          if (d.y > H + 3) { d.y = -2 - Math.random() * 7; d.x = Math.random() * 100; d.speed = 7 + Math.random() * 8; }
+        }
       },
       px: (s, p) => {
-        const wave = Math.exp(-Math.pow((p.row - (0.15 + s.bass * 0.72)) / 0.19, 2));
-        const value = clamp(s.bass * 0.82 + s.pulse * wave * 0.58);
-        return hsv(0.53 - p.row * 0.11, 0.88, value);
+        let value = 0;
+        for (const d of s.drops) {
+          const dx = (p.x - d.x) / 4.8;
+          const dy = (p.y - d.y) / 2.0;
+          const column = Math.exp(-dx * dx * 1.8);
+          const head = Math.exp(-dy * dy * 2.2) * column;
+          const trail = d.y > p.y ? Math.exp(-(d.y - p.y) / 5.5) * column * 0.22 : 0;
+          value = Math.max(value, head, trail);
+        }
+        return hsv(0.54, 0.38, value * 0.82);
+      } },
+    { id: "retro-snake", name: "Retro Snake", audio: false,
+      init: () => ({ head: 0 }),
+      prep: (s, t, dt) => { s.head = (s.head + dt * 7.5) % SNAKE_PATH.length; },
+      px: (s, p) => {
+        const index = SNAKE_INDEX.get(p.i);
+        const age = (s.head - index + SNAKE_PATH.length) % SNAKE_PATH.length;
+        let value = 0;
+        if (age < 1) value = 1 - age * 0.35;
+        else if (age < 2.1) value = 0.58 * (1 - (age - 1) / 1.1);
+        else if (age < 3.2) value = 0.22 * (1 - (age - 2.1) / 1.1);
+        const hue = (0.02 + s.head / SNAKE_PATH.length * 0.72) % 1;
+        return hsv(hue, 0.82, value);
       } },
     { id: "impacto", name: "Impacto (audio)", audio: true,
       init: () => ({ pulse: 0, bass: 0 }),
