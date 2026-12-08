@@ -18,9 +18,9 @@ use tray_icon::{menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem}, MouseButt
 const ACCENT: Color32 = Color32::from_rgb(203, 166, 112);
 const TEXT: Color32 = Color32::from_rgb(239, 235, 226);
 const MUTED: Color32 = Color32::from_rgb(157, 158, 155);
-const BACKGROUND: Color32 = Color32::from_rgba_unmultiplied(20, 22, 24, 158);
-const SIDEBAR: Color32 = Color32::from_rgba_unmultiplied(26, 27, 26, 184);
-const CARD: Color32 = Color32::from_rgba_unmultiplied(32, 31, 29, 196);
+const BACKGROUND: Color32 = Color32::from_rgba_premultiplied(12, 14, 15, 158);
+const SIDEBAR: Color32 = Color32::from_rgba_premultiplied(19, 19, 19, 184);
+const CARD: Color32 = Color32::from_rgba_premultiplied(25, 24, 22, 196);
 const BORDER: Color32 = Color32::from_rgb(65, 60, 52);
 
 const SWATCHES: [(&str, [u8; 3]); 10] = [
