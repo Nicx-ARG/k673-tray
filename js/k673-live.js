@@ -25,172 +25,211 @@ const LIVE = (() => {
   };
   const sparks = () => ({ a: new Float32Array(PTS.length) });
   const decay = (s, dt, k) => { for (let i = 0; i < s.a.length; i++) s.a[i] = Math.max(0, s.a[i] - dt * k); };
+  // Ganancia de respuesta del audio: controla expansión, pulsos y bandas, no un tope de brillo.
+  const RADIAL_INTENSITY = 0.5;
+
+  // Recorrido continuo del teclado: baja en zigzag hasta LCtrl y vuelve
+  // por LShift, PgDn/PgUp y las filas superiores. Space ocupa tres pasos
+  // virtuales para que el barrido no lo atraviese de forma imperceptible.
+  const SNAKE_PATH = (() => {
+    const rows = [];
+    for (const p of PTS.slice().sort((a,b) => a.y - b.y)) {
+      let row = rows[rows.length - 1];
+      if (!row || Math.abs(row[0].y - p.y) > 2.5) rows.push(row = []);
+      row.push(p);
+    }
+    rows.forEach((row, i) => row.sort((a,b) => (i % 2 ? b.x - a.x : a.x - b.x)));
+    const down = rows.flat();
+    const space = down.find(p => p.off === 105);
+    const bottomLeft = down.find(p => p.off === 15);
+    const shiftRow = rows.find(row => row.some(p => p.off === 12));
+    const pgUp = down.find(p => p.off === 279);
+    const pgDn = down.find(p => p.off === 282);
+    const upperRows = rows.slice(0, 4).reverse().flatMap((row, i) => {
+      const ordered = row.slice().sort((a,b) => (i % 2 ? a.x - b.x : b.x - a.x));
+      return i === 0 ? ordered.filter(p => p.off !== 279) : ordered;
+    });
+    const topReturn = rows[0].slice().sort((a,b) => b.x - a.x);
+    const repeatedSpace = space ? [space, space] : [];
+    const returnPath = [
+      ...(bottomLeft && shiftRow ? [bottomLeft, ...shiftRow] : []),
+      ...(pgDn && pgUp ? [pgUp] : []),
+      ...upperRows,
+      ...topReturn
+    ];
+    return [...down.flatMap(p => p === space ? [p, ...repeatedSpace] : [p]), ...returnPath];
+  })();
+  // Algunas teclas aparecen en más de un tramo del recorrido. Guardamos
+  // todas sus posiciones para que el segundo tramo también pueda iluminarlas.
+  const SNAKE_INDEX = new Map();
+  SNAKE_PATH.forEach((p, i) => {
+    if (!SNAKE_INDEX.has(p.i)) SNAKE_INDEX.set(p.i, []);
+    SNAKE_INDEX.get(p.i).push(i);
+  });
 
   // Cada preset devuelve [r,g,b] de 0 a 255. prep(...) se ejecuta una vez por cuadro.
   const PRESETS = [
+    // RGB sobrios: animaciones de movimiento lento y paletas contenidas.
     { id: "aurora", name: "Aurora", audio: false,
       px: (s, p, t) => hsv(0.45 + 0.3 * sin01(p.x * 0.03 + t * 0.1) + 0.08 * Math.sin(p.y * 0.2 + t * 0.7), 0.85, 0.3 + 0.7 * sin01(p.x * 0.09 - t * 0.8 + Math.sin(p.y * 0.3 + t * 0.5) * 1.5)) },
     { id: "fuego", name: "Fuego", audio: false, px: (s, p, t) => fire(p, 0, t, 6) },
     { id: "oceano", name: "Océano", audio: false,
       px: (s, p, t) => hsv(0.5 + 0.12 * sin01(p.x * 0.05 - t * 0.3), 0.9, 0.25 + 0.75 * sin01(p.x * 0.12 + t * 1.2 + p.row * 3)) },
-    { id: "arcoiris", name: "Arcoíris diagonal", audio: false, px: (s, p, t) => hsv(p.x * 0.006 + p.y * 0.012 - t * 0.15, 1, 1) },
-    { id: "lluvia", name: "Lluvia neón", audio: false,
-      init: () => ({ head: Array.from({ length: 22 }, Math.random), v: Array.from({ length: 22 }, () => 0.25 + Math.random() * 0.5) }),
-      prep: (s, t, dt) => s.head.forEach((h, i) => { s.head[i] = h + dt * s.v[i]; if (s.head[i] > 1.6) { s.head[i] = -Math.random() * 0.5; s.v[i] = 0.25 + Math.random() * 0.5; } }),
-      px: (s, p) => { const d = s.head[Math.min(21, Math.floor(p.col * 22))] - p.row; const v = d >= 0 ? clamp(1 - d * 2.2) : 0; return hsv(0.45 + 0.1 * p.col, d >= 0 && d < 0.06 ? 0.3 : 1, 0.03 + 0.97 * v * v); } },
     { id: "chispas", name: "Chispas", audio: false, init: sparks,
       prep: (s, t, dt) => { decay(s, dt, 1.6); if (Math.random() < dt * 14) s.a[(Math.random() * s.a.length) | 0] = 1; },
       px: (s, p, t) => hsv(0.6 + 0.3 * sin01(t * 0.2 + p.x * 0.02), 0.6 * (1 - s.a[p.i]), 0.04 + 0.96 * s.a[p.i]) },
-    { id: "pulso", name: "Pulso central", audio: false,
-      px: (s, p, t) => hsv(0.75 + Math.hypot(p.x - 50, p.y - H / 2) / 55 * 0.25, 1, 0.15 + 0.85 * sin01(Math.hypot(p.x - 50, p.y - H / 2) / 55 * 8 - t * 3)) },
-    { id: "espectro", name: "Espectro (audio)", audio: true,
-      px: (s, p, t, a) => { const up = 1 - p.row; return up <= a.bars[Math.min(17, Math.floor(p.col * 18))] ? hsv(0.33 - 0.33 * up, 1, 1) : hsv(0.6, 1, 0.03); } },
-    { id: "graves", name: "Pulso de graves (audio)", audio: true, init: () => ({ hue: 0.6 }),
-      prep: (s, t, dt, a) => { s.hue += dt * 0.03 + (a.beat ? 0.08 : 0); },
-      px: (s, p, t, a) => hsv(s.hue + p.col * 0.12, 1, 0.06 + 0.94 * a.bassS) },
-    { id: "ondas", name: "Ondas del beat (audio)", audio: true, init: () => ({ r: [] }),
-      prep: (s, t, dt, a) => { if (a.beat) s.r.push({ r: 0, h: Math.random() }); s.r.forEach(o => { o.r += dt * 55; }); s.r = s.r.filter(o => o.r < 80); },
-      px: (s, p, t, a) => { const d = Math.hypot(p.x - 50, p.y - H / 2); let v = 0.03 + 0.1 * a.level, h = 0.6; for (const o of s.r) { const w = Math.exp(-(((d - o.r) / 7) ** 2)) * (1 - o.r / 80); if (w > v) { v = w; h = o.h; } } return hsv(h, 0.9, clamp(v)); } },
-    { id: "fuegoaudio", name: "Fuego reactivo (audio)", audio: true, px: (s, p, t, a) => fire(p, a.level * 0.9 - 0.1, t, 6 + a.level * 8) },
-    { id: "arcoirisaudio", name: "Arcoíris reactivo (audio)", audio: true, init: () => ({ ph: 0 }),
-      prep: (s, t, dt, a) => { s.ph += dt * (0.05 + a.level * 0.9); },
-      px: (s, p, t, a) => hsv(p.x * 0.006 + p.y * 0.012 - s.ph, 1, 0.2 + 0.8 * Math.pow(a.level, 0.7)) },
-    { id: "agudos", name: "Chispas por agudos (audio)", audio: true, init: sparks,
-      prep: (s, t, dt, a) => { decay(s, dt, 2.2); for (let k = Math.round(a.treble * 6 * dt * 30); k > 0; k--) s.a[(Math.random() * s.a.length) | 0] = 1; },
-      px: (s, p, t) => hsv(0.55 + 0.4 * p.col + t * 0.05, 0.8 - 0.5 * s.a[p.i], 0.03 + 0.97 * s.a[p.i]) },
-    { id: "escaner", name: "Escáner", audio: false,
-      px: (s, p, t) => { const d = p.col - sin01(t * 2.2); return hsv(0.98 + t * 0.02, 1, 0.03 + 0.97 * Math.exp(-d * d * 260)); } },
-    { id: "cometas", name: "Cometas", audio: false,
-      init: () => ({ c: Array.from({ length: 4 }, () => ({ x: Math.random() * 140 - 20, y: Math.random() * H, v: 25 + Math.random() * 25, h: Math.random() })) }),
-      prep: (s, t, dt) => s.c.forEach(o => { o.x += dt * o.v; o.y += dt * o.v * 0.25; if (o.x > 125 || o.y > H + 10) { o.x = -20 - Math.random() * 40; o.y = Math.random() * H * 0.8 - 5; o.v = 25 + Math.random() * 25; o.h = Math.random(); } }),
-      px: (s, p) => { let v = 0.02, h = 0.6; for (const o of s.c) { const dx = o.x - p.x, dy = o.y - p.y, along = dx * 0.97 + dy * 0.24, side = dx * 0.24 - dy * 0.97; if (along >= 0) { const w = Math.exp(-along / 9) * Math.exp(-side * side / 6); if (w > v) { v = w; h = o.h; } } } return hsv(h, 0.8, clamp(v)); } },
-    { id: "rayo", name: "Relámpagos", audio: false, init: () => ({ f: 0, x: 0.5 }),
-      prep: (s, t, dt) => { s.f = Math.max(0, s.f - dt * 3.5); if (Math.random() < dt * 0.7) { s.f = 1; s.x = Math.random(); } },
-      px: (s, p) => hsv(0.62, 0.35 * (1 - s.f) + 0.1, 0.02 + 0.98 * s.f * s.f * Math.exp(-Math.abs(p.col - s.x) * 1.6)) },
     { id: "lava", name: "Lava", audio: false,
       px: (s, p, t) => { const v = sin01(p.x * 0.08 + t * 0.4) * sin01(p.y * 0.35 - t * 0.6) + sin01(p.x * 0.05 - p.y * 0.2 + t * 0.3) * 0.5; return hsv(0.98 + 0.1 * clamp(v / 1.5), 1, 0.1 + 0.9 * clamp(v / 1.3)); } },
-    { id: "latido", name: "Latido", audio: false,
-      px: (s, p, t) => { const ph = t % 1.3, e = Math.exp(-7 * ph) + (ph > 0.25 ? 0.7 * Math.exp(-8 * (ph - 0.25)) : 0), d = Math.hypot(p.x - 50, p.y - H / 2) / 60; return hsv(0, 1, 0.04 + 0.96 * clamp(e) * clamp(1.15 - d)); } },
-    { id: "espejo", name: "Espectro espejo (audio)", audio: true,
-      px: (s, p, t, a) => { const i = Math.min(17, Math.floor(Math.abs(p.col - 0.5) * 2 * 18)); return Math.abs(p.row - 0.5) * 2 <= a.bars[i] ? hsv(0.55 + i * 0.025, 1, 1) : hsv(0.7, 1, 0.025); } },
+    { id: "retro-snake", name: "Retro Snake", audio: false,
+      init: () => ({ head: 0 }),
+      prep: (s, t, dt) => { s.head = (s.head + Math.min(Math.max(dt, 0), 0.1) * 9.0) % SNAKE_PATH.length; },
+      px: (s, p) => {
+        const indices = SNAKE_INDEX.get(p.i) || [];
+        const tail = 7.5;
+        let bestAge = Infinity, value = 0;
+        for (const index of indices) {
+          const age = (s.head - index + SNAKE_PATH.length) % SNAKE_PATH.length;
+          const candidate = Math.pow(clamp(1 - age / tail), 1.35);
+          if (candidate > value) { value = candidate; bestAge = age; }
+        }
+        if (value <= 0 || !Number.isFinite(bestAge)) return [0, 0, 0];
+        const hue = (0.02 + (s.head - bestAge * 0.72) / SNAKE_PATH.length * 0.72 + 1) % 1;
+        return hsv(hue, 0.82, value);
+      } },
+
+    // Nuevos RGB: un solo foco o una gama casi monocromática, sin arcoíris aleatorios.
+    { id: "bruma", name: "Bruma", audio: false,
+      px: (s, p, t) => {
+        const wave = 0.5 + 0.5 * Math.sin(p.x * 0.045 - t * 0.32 + Math.sin(p.y * 0.18 + t * 0.12) * 1.1);
+        const value = 0.08 + 0.48 * Math.pow(wave, 2.2);
+        return hsv(0.57, 0.16, value);
+      } },
+    { id: "orbita", name: "Órbita", audio: false,
+      px: (s, p, t) => {
+        const angle = t * 0.72;
+        const x = 50 + Math.cos(angle) * 39;
+        const y = H / 2 + Math.sin(angle) * H * 0.31;
+        const d = Math.hypot((p.x - x) * 0.72, (p.y - y) * 2.4);
+        const glow = Math.exp(-d * d / 34);
+        const halo = Math.exp(-d * d / 210) * 0.22;
+        return hsv(0.56, 0.24, 0.025 + glow * 0.78 + halo);
+      } },
+    { id: "marquesina", name: "Marquesina", audio: false,
+      px: (s, p, t) => {
+        const phase = ((p.i - t * 10) % PTS.length + PTS.length) % PTS.length;
+        const d = Math.min(phase, PTS.length - phase);
+        const light = Math.exp(-d * d / 5.5);
+        return hsv(0.105, 0.24, 0.025 + light * 0.72);
+      } },
+    { id: "ceniza", name: "Ceniza", audio: false,
+      px: (s, p, t) => {
+        const grain = 0.5 + 0.5 * Math.sin(p.i * 12.9898 + Math.sin(t * 0.22 + p.x * 0.03) * 1.7);
+        const drift = 0.5 + 0.5 * Math.sin(p.col * 5.4 - t * 0.16 + p.row * 1.3);
+        return hsv(0.58, 0.07, 0.055 + 0.23 * drift * (0.65 + grain * 0.35));
+      } },
+
+    // Visualizadores existentes, conservados por su comportamiento diferenciado.
     { id: "vu", name: "Medidor de nivel (audio)", audio: true,
       px: (s, p, t, a) => p.col <= a.level ? hsv(0.33 - 0.33 * p.col, 1, 1) : hsv(0.5, 1, 0.025) },
-    { id: "plasma", name: "Plasma reactivo (audio)", audio: true, init: () => ({ ph: 0, hue: 0 }),
-      prep: (s, t, dt, a) => { s.ph += dt * (0.4 + a.level * 3); s.hue += dt * 0.02 + (a.beat ? 0.1 : 0); },
-      px: (s, p, t, a) => hsv(s.hue + 0.25 * sin01(p.x * 0.1 + s.ph) + 0.25 * sin01(p.y * 0.3 - s.ph * 0.7), 1, 0.1 + 0.9 * clamp(sin01(p.x * 0.12 - s.ph) * 0.5 + sin01(p.y * 0.4 + s.ph) * 0.5 + a.bassS * 0.5 - 0.2)) },
-    { id: "destellos", name: "Destellos de graves (audio)", audio: true, init: sparks,
-      prep: (s, t, dt, a) => { decay(s, dt, 2.5); if (a.beat) for (let k = 0; k < 14; k++) s.a[(Math.random() * s.a.length) | 0] = 1; },
-      px: (s, p, t) => hsv(0.9 + 0.2 * p.col + t * 0.04, 0.9 - 0.4 * s.a[p.i], 0.03 + 0.97 * s.a[p.i]) },
-    { id: "respira", name: "Respiración", audio: false, px: (s, p, t) => hsv(0.55 + 0.1 * p.col, 0.7, 0.08 + 0.92 * Math.pow(sin01(t * 0.9 - 1.57), 2)) },
-    { id: "atardecer", name: "Atardecer", audio: false,
-      px: (s, p, t) => hsv(0.88 + 0.17 * p.row + 0.03 * Math.sin(t * 0.2 + p.col * 2), 0.85, 0.45 + 0.3 * sin01(t * 0.3 + p.col * 2) + 0.25 * p.row) },
-    { id: "luciernagas", name: "Luciérnagas", audio: false,
-      px: (s, p, t) => hsv(0.16 + 0.03 * sin01(p.i), 0.8, 0.02 + 0.9 * Math.pow(sin01(t * (0.3 + 0.4 * ((p.i * 7) % 5) / 5) + p.i * 2.399), 14)) },
-    { id: "ondasuaves", name: "Ondas suaves (audio)", audio: true, init: () => ({ lv: 0, ph: 0 }),
-      prep: (s, t, dt, a) => { s.lv += (a.level - s.lv) * Math.min(1, dt * 2.5); s.ph += dt * (0.5 + s.lv * 1.5); },
-      px: (s, p) => hsv(0.55 + 0.15 * p.col + 0.1 * s.lv, 0.75, 0.08 + 0.92 * s.lv * sin01(p.x * 0.1 - s.ph * 3 + p.row * 2)) },
-    { id: "respiramusica", name: "Respira con la música (audio)", audio: true, init: () => ({ lv: 0, h: 0.6 }),
-      prep: (s, t, dt, a) => { s.lv += (a.level - s.lv) * Math.min(1, dt * 2); s.h += dt * 0.01; },
-      px: (s, p) => hsv(s.h + 0.15 * p.col, 0.7, 0.06 + 0.94 * s.lv * s.lv) },
-    { id: "auroraaudio", name: "Aurora reactiva (audio)", audio: true, init: () => ({ m: 0 }),
-      prep: (s, t, dt, a) => { s.m += (a.mid - s.m) * Math.min(1, dt * 3); },
-      px: (s, p, t) => hsv(0.45 + 0.3 * sin01(p.x * 0.03 + t * 0.1) + 0.15 * s.m, 0.85, 0.12 + 0.88 * s.m * sin01(p.x * 0.09 - t * 0.8 + Math.sin(p.y * 0.3 + t * 0.5) * 1.5)) },
-    { id: "barrassuaves", name: "Barras suaves (audio)", audio: true, init: () => ({ b: new Float32Array(18) }),
-      prep: (s, t, dt, a) => { for (let i = 0; i < 18; i++) s.b[i] = Math.max(a.bars[i], s.b[i] - dt * 0.9); },
-      px: (s, p) => { const up = 1 - p.row; return up <= s.b[Math.min(17, Math.floor(p.col * 18))] ? hsv(0.55 + 0.2 * up, 0.8, 0.8) : hsv(0.65, 0.9, 0.03); } },
-
-    // Nuevos presets reactivos a la música.
-    {
-      id: "kickbloom", name: "Explosión de graves (audio)", audio: true,
-      init: () => ({ rings: [], flash: 0, hue: 0.84 }),
+    { id: "impacto", name: "Impacto (audio)", audio: true,
+      init: () => ({ pulse: 0, bass: 0 }),
       prep: (s, t, dt, a) => {
-        if (a.beat) { s.rings.push({ r: 0, h: s.hue, power: 1 }); s.hue = (s.hue + 0.13) % 1; s.flash = 1; }
-        s.flash = Math.max(0, s.flash - dt * 2.8);
-        for (const ring of s.rings) { ring.r += dt * 58; ring.power = Math.max(0, ring.power - dt * 0.75); }
-        s.rings = s.rings.filter(ring => ring.r < 75 && ring.power > 0.03);
-        if (s.rings.length > 6) s.rings.splice(0, s.rings.length - 6);
-      },
-      px: (s, p, t, a) => {
-        const d = Math.hypot(p.x - 50, p.y - H / 2);
-        let v = 0.025 + 0.14 * a.bassS + 0.18 * s.flash, h = 0.84 + 0.08 * p.col;
-        for (const ring of s.rings) { const wave = Math.exp(-(((d - ring.r) / 5.2) ** 2)) * ring.power; if (wave > v) { v = wave; h = ring.h; } }
-        return hsv(h, 0.92, clamp(v));
-      }
-    },
-    {
-      id: "equalizer-neon", name: "Ecualizador neón (audio)", audio: true,
-      init: () => ({ bands: new Float32Array(18), peaks: new Float32Array(18) }),
-      prep: (s, t, dt, a) => {
-        for (let i = 0; i < 18; i++) { s.bands[i] += (a.bars[i] - s.bands[i]) * Math.min(1, dt * 9); s.peaks[i] = Math.max(s.bands[i], s.peaks[i] - dt * 0.55); }
+        const step = Math.min(Math.max(dt, 0), 0.1);
+        if (a.beat) s.pulse = 1;
+        else s.pulse *= Math.exp(-step * 3.4);
+        s.bass += (a.bassS - s.bass) * (1 - Math.exp(-step * 5));
       },
       px: (s, p) => {
-        const i = Math.min(17, Math.floor(p.col * 18)), y = clamp(p.row * 2.615), height = s.bands[i], top = 1 - height;
-        const inside = y >= top, cap = Math.exp(-(((y - top) / 0.055) ** 2)) * s.peaks[i];
-        const v = Math.max(inside ? 0.28 + 0.72 * height : 0.012, cap * 0.95);
-        return hsv(0.58 - (i / 17) * 0.50, 0.96, clamp(v));
-      }
-    },
-    {
-      id: "organ-rgb", name: "Órgano de frecuencias (audio)", audio: true,
-      init: () => ({ bass: 0, mid: 0, treble: 0 }),
-      prep: (s, t, dt, a) => { const k = Math.min(1, dt * 7); s.bass += (a.bassS - s.bass) * k; s.mid += (a.mid - s.mid) * k; s.treble += (a.treble - s.treble) * k; },
-      px: (s, p, t) => {
-        const bassZone = clamp(s.bass) * Math.exp(-(((p.col - 0.16) / 0.27) ** 2));
-        const midZone = clamp(s.mid) * Math.exp(-(((p.col - 0.50) / 0.27) ** 2));
-        const highZone = clamp(s.treble) * Math.exp(-(((p.col - 0.84) / 0.27) ** 2));
-        const movement = 0.68 + 0.32 * sin01(p.x * 0.075 + t * 1.4 + p.row * 8);
-        const low = bassZone * movement, middle = midZone * movement, high = highZone * movement;
-        return [clamp(low * 205 + high * 255, 0, 255), clamp(low * 12 + middle * 220 + high * 118, 0, 255), clamp(low * 255 + middle * 255 + high * 8, 0, 255)];
-      }
-    },
-    {
-      id: "beat-comets", name: "Cometas del beat (audio)", audio: true,
-      init: () => ({ comets: [], hue: 0.52 }),
+        const d = Math.hypot((p.x - 50) / 56.8, (p.y - H / 2) / 56.8);
+        const wave = Math.exp(-Math.pow((d - (0.08 + (1 - s.pulse) * 0.78)) / 0.075, 2));
+        return hsv(0.02 + 0.08 * p.row, 0.92, clamp(s.pulse * wave + s.bass * 0.12 * (1 - d)));
+      } },
+    { id: "radial", name: "Pulso radial (audio)", audio: true,
+      init: () => ({ level: 0, radius: 0, pulse: 0, previous: 0, bands: new Float32Array(18) }),
       prep: (s, t, dt, a) => {
-        if (a.beat) { s.comets.push({ x: -8, y: Math.random() * H, speed: 36 + Math.random() * 22, hue: s.hue, life: 1 }); s.hue = (s.hue + 0.12) % 1; }
-        for (const comet of s.comets) { comet.x += dt * comet.speed; comet.life = Math.max(0, comet.life - dt * 0.32); }
-        s.comets = s.comets.filter(comet => comet.x < 115 && comet.life > 0.04);
-        if (s.comets.length > 6) s.comets.splice(0, s.comets.length - 6);
-      },
-      px: (s, p, t, a) => {
-        let v = 0.015 + 0.035 * a.treble, h = 0.52;
-        for (const comet of s.comets) {
-          const dx = p.x - comet.x, dy = p.y - comet.y;
-          if (dx >= -1 && dx < 30) {
-            const tail = Math.exp(-Math.max(0, dx) / 10) * Math.exp(-(dy * dy) / 5) * comet.life;
-            const head = Math.exp(-((dx / 2.6) ** 2)) * Math.exp(-(dy * dy) / 2) * comet.life;
-            const glow = Math.max(tail * 0.82, head);
-            if (glow > v) { v = glow; h = comet.hue; }
-          }
+        const target = clamp(a.level * RADIAL_INTENSITY);
+        const attack = 1 - Math.exp(-dt * 15);
+        const release = 1 - Math.exp(-dt * 4.2);
+        s.level += (target - s.level) * (target > s.level ? attack : release);
+        const rise = Math.max(0, s.level - s.previous);
+        s.pulse = Math.max(s.pulse * Math.exp(-dt * 3.6), clamp(rise * 2.4), a.beat ? 0.28 * RADIAL_INTENSITY : 0);
+        s.previous = s.level;
+        s.radius = 0.035 + s.level * 0.78 + s.pulse * 0.13;
+        for (let i = 0; i < 18; i++) {
+          const targetBand = clamp(a.bars[i] * RADIAL_INTENSITY);
+          const k = 1 - Math.exp(-dt * (targetBand > s.bands[i] ? 13 : 4));
+          s.bands[i] += (targetBand - s.bands[i]) * k;
         }
-        return hsv(h, 0.9, clamp(v));
-      }
-    },
-    {
-      id: "mid-tide", name: "Marea de medios (audio)", audio: true,
-      init: () => ({ mid: 0, phase: 0 }),
-      prep: (s, t, dt, a) => { s.mid += (a.mid - s.mid) * Math.min(1, dt * 4.5); s.phase += dt * (0.75 + s.mid * 2.2); },
-      px: (s, p) => {
-        const y = clamp(p.row * 2.615), waveA = sin01(p.x * 0.055 - s.phase + Math.sin(y * 7 + p.col * 4) * 1.3), waveB = sin01(p.x * 0.031 + s.phase * 0.65 - y * 5);
-        const v = 0.025 + 0.94 * s.mid * (0.22 + 0.48 * waveA + 0.30 * waveB), h = 0.70 + 0.16 * waveA + 0.05 * y;
-        return hsv(h, 0.88, clamp(v));
-      }
-    },
-    {
-      id: "club-rhythm", name: "Ritmo de club (audio)", audio: true,
-      init: () => ({ hit: 0, level: 0, hue: 0.88, phase: 0 }),
-      prep: (s, t, dt, a) => {
-        if (a.beat) { s.hit = 1; s.hue = (s.hue + 0.115) % 1; }
-        s.hit = Math.max(0, s.hit - dt * 2.4); s.level += (a.level - s.level) * Math.min(1, dt * 4); s.phase += dt * (0.6 + s.level * 2.0);
       },
-      px: (s, p, t) => {
-        const y = clamp(p.row * 2.615), bands = 0.55 + 0.45 * sin01(p.x * 0.085 + y * 5 - s.phase * 2), energy = Math.max(s.hit * 0.95, s.level * 0.62);
-        const v = 0.018 + energy * (0.22 + 0.78 * bands), h = s.hue + 0.12 * p.col + 0.035 * y + 0.025 * Math.sin(t * 1.7 + p.x * 0.025);
-        return hsv(h, 0.96, clamp(v));
-      }
-    }
-  ];
+      px: (s, p) => {
+        if (s.level < 0.006 && s.pulse < 0.006) return [0, 0, 0];
+        const dx = (p.x - 50) / 56.8, dy = (p.y - H / 2) / 56.8;
+        const d = Math.hypot(dx, dy);
+        const angle = (Math.atan2(dy, dx) + Math.PI) / (2 * Math.PI);
+        const band = s.bands[Math.min(17, Math.floor(angle * 18))];
+        const radius = s.radius + band * 0.10;
+        const edge = Math.exp(-Math.pow((d - radius) / 0.055, 2));
+        const inside = d < radius ? 0.18 + 0.58 * (1 - d / Math.max(radius, 0.04)) : 0;
+        const glow = Math.max(inside, edge * (0.48 + 0.42 * s.level));
+        const value = clamp(glow * (0.35 + 0.65 * s.level) + s.pulse * edge * 0.35);
+        return hsv(0.57 - 0.055 * band, 0.88, value);
+      } },
 
+    // Nuevos visualizadores: cada uno aísla una zona distinta del espectro.
+    { id: "bassline", name: "Pulso de graves (audio)", audio: true,
+      init: () => ({ energy: 0, phase: 0 }),
+      prep: (s, t, dt, a) => {
+        const step = Math.min(Math.max(dt, 0), 0.1);
+        s.energy += (a.bassS - s.energy) * (1 - Math.exp(-step * (a.bassS > s.energy ? 12 : 3.2)));
+        s.phase = (s.phase + step * (0.35 + s.energy * 1.8)) % 1;
+      },
+      px: (s, p) => {
+        if (s.energy < 0.008) return [0, 0, 0];
+        const wave = Math.exp(-Math.pow((p.col - s.phase) / 0.13, 2));
+        const body = Math.max(0, 1 - Math.abs(p.col - s.phase) * 1.4) * 0.22;
+        return hsv(0.54, 0.72, clamp((wave * 0.72 + body) * s.energy));
+      } },
+    { id: "voces", name: "Voces (audio)", audio: true,
+      init: () => ({ mid: 0 }),
+      prep: (s, t, dt, a) => {
+        const step = Math.min(Math.max(dt, 0), 0.1);
+        s.mid += (a.mid - s.mid) * (1 - Math.exp(-step * (a.mid > s.mid ? 10 : 2.8)));
+      },
+      px: (s, p) => {
+        if (s.mid < 0.008) return [0, 0, 0];
+        const dx = (p.x - 50) / 33, dy = (p.y - H / 2) / (H * 0.48);
+        const focus = Math.exp(-(dx * dx * 1.2 + dy * dy * 1.5));
+        const detail = 0.72 + 0.28 * Math.sin(p.x * 0.22 + p.y * 0.8);
+        return hsv(0.105, 0.48, clamp(s.mid * focus * detail));
+      } },
+    { id: "agudos", name: "Agudos (audio)", audio: true,
+      init: () => ({ treble: 0 }),
+      prep: (s, t, dt, a) => {
+        const step = Math.min(Math.max(dt, 0), 0.1);
+        s.treble += (a.treble - s.treble) * (1 - Math.exp(-step * (a.treble > s.treble ? 15 : 5)));
+      },
+      px: (s, p) => {
+        if (s.treble < 0.012) return [0, 0, 0];
+        const pattern = 0.5 + 0.5 * Math.sin(p.i * 2.17 + p.col * 9.1);
+        const rowBias = 0.32 + 0.68 * (1 - p.row);
+        const sparkle = Math.pow(pattern, 7) * rowBias;
+        return hsv(0.56, 0.22, clamp(s.treble * (0.12 + sparkle * 1.35)));
+      } },
+    { id: "cascada", name: "Cascada espectral (audio)", audio: true,
+      init: () => ({ history: new Float32Array(8 * 18), cursor: 0 }),
+      prep: (s, t, dt, a) => {
+        const base = s.cursor * 18;
+        for (let i = 0; i < 18; i++) s.history[base + i] = a.bars[i];
+        s.cursor = (s.cursor + 1) % 8;
+      },
+      px: (s, p) => {
+        const band = Math.min(17, Math.floor(p.col * 18));
+        const age = Math.min(7, Math.floor((1 - p.row) * 8));
+        const slot = (s.cursor - 1 - age + 8) % 8;
+        const value = s.history[slot * 18 + band];
+        return hsv(0.56 - band * 0.003, 0.58, value * 0.9);
+      } },
+  ];
   // Devuelve los 378 bytes del cuadro (R,G,B en el offset de cada tecla) y los colores para la vista previa.
   // opt.tint: [r,g,b] para usar un solo color. opt.floor: nivel de negro, 0 a 1.
   function renderFrame(preset, st, t, dt, a, master, opt) {
@@ -209,25 +248,56 @@ const LIVE = (() => {
   // Analisis del espectro: graves, medios, agudos, 18 barras, nivel y beat.
   function makeAnalyzer(sampleRate, fftSize, nBars = 18) {
     const hz = sampleRate / fftSize;
-    const edges = Array.from({ length: nBars + 1 }, (_, i) => 40 * Math.pow(12000 / 40, i / nBars));
+    const edges = Array.from({ length: nBars + 1 }, (_, i) => 35 * Math.pow(14000 / 35, i / nBars));
+    // Calcula RMS y pico. En graves, el pico evita diluir una nota estrecha
+    // entre todos los bins de una banda relativamente ancha.
     const band = (b, lo, hi) => {
-      const i0 = Math.max(1, Math.floor(lo / hz)), i1 = Math.max(i0 + 1, Math.ceil(hi / hz));
-      let sum = 0;
-      for (let i = i0; i < i1 && i < b.length; i++) sum += b[i];
-      return sum / (i1 - i0) / 255;
+      const i0 = Math.max(1, Math.floor(lo / hz));
+      const i1 = Math.min(b.length, Math.max(i0 + 1, Math.ceil(hi / hz)));
+      let power = 0, peak = 0, count = 0;
+      for (let i = i0; i < i1; i++) {
+        const v = b[i] / 255;
+        power += v * v;
+        peak = Math.max(peak, v);
+        count++;
+      }
+      return count ? { rms: Math.sqrt(power / count), peak } : { rms: 0, peak: 0 };
     };
-    const st = { ref: 0.2, bassS: 0, avg: 0, since: 1 };
-    return { update(bytes, dt, sens = 1) {
-      const bass = band(bytes, 20, 150), mid = band(bytes, 150, 2000), treble = band(bytes, 2000, 8000), level = (bass + mid + treble) / 3;
-      st.ref = Math.max(level, st.ref * (1 - dt * 0.2), 0.12);
-      const n = v => clamp((v / st.ref) * sens), nb = n(bass);
+    const st = {
+      ref: 0.16, bassRef: 0.07, bassS: 0, bassAvg: 0.08,
+      previousBass: 0, since: 1
+    };
+    return { update(bytes, dt, sens = 1, bassSens = 1.4) {
+      const step = Math.min(Math.max(dt, 0), 0.1);
+      const bassBand = band(bytes, 30, 180);
+      const midBand = band(bytes, 180, 2200);
+      const trebleBand = band(bytes, 2200, 10000);
+      // Mezcla RMS con pico para no perder golpes de bombo y notas graves sostenidas.
+      const bassRaw = Math.max(bassBand.rms, bassBand.peak * 0.72);
+      const midRaw = midBand.rms;
+      const trebleRaw = trebleBand.rms;
+      const levelRaw = (bassBand.rms + midRaw + trebleRaw) / 3;
+      st.ref = Math.max(levelRaw, st.ref * Math.exp(-step * 0.35), 0.045);
+      st.bassRef = Math.max(bassRaw, st.bassRef * Math.exp(-step * 0.95), 0.035);
+      const n = v => clamp((v / st.ref) * sens);
+      const bass = clamp((bassRaw / st.bassRef) * sens * bassSens * 0.72);
+      const mid = n(midRaw), treble = n(trebleRaw), level = n(levelRaw);
       const bars = new Float32Array(nBars);
-      for (let i = 0; i < nBars; i++) bars[i] = n(band(bytes, edges[i], edges[i + 1]));
-      st.bassS = Math.max(nb, st.bassS - dt * 2.5); st.since += dt;
-      const beat = nb > st.avg * 1.35 + 0.08 && nb > 0.3 && st.since > 0.18;
+      for (let i = 0; i < nBars; i++) bars[i] = n(band(bytes, edges[i], edges[i + 1]).rms);
+
+      // Ataque sensible y baseline lento: los golpes no dependen de que los medios
+      // dominen el volumen general de la canción.
+      const release = 1 - Math.exp(-step * 2.6);
+      st.bassS = Math.max(bass, st.bassS * (1 - release));
+      const rise = Math.max(0, bass - st.previousBass);
+      const beat = bass > st.bassAvg * 1.12 + 0.025 && bass > 0.10 &&
+        rise > 0.018 && st.since > 0.14;
       if (beat) st.since = 0;
-      st.avg += (nb - st.avg) * Math.min(1, dt * 1.5);
-      return { level: n(level), bass: nb, bassS: st.bassS, mid: n(mid), treble: n(treble), beat, bars };
+      else st.since += step;
+      const baselineRate = bass > st.bassAvg ? 0.38 : 1.5;
+      st.bassAvg += (bass - st.bassAvg) * Math.min(1, step * baselineRate);
+      st.previousBass = bass;
+      return { level, bass, bassS: st.bassS, mid, treble, beat, bars };
     } };
   }
   return { PRESETS, PTS, SILENT, renderFrame, makeAnalyzer, hsv };

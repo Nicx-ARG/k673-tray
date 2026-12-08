@@ -6,6 +6,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     fs,
     io::Write,
     path::{Path, PathBuf},
@@ -16,23 +17,128 @@ use std::{
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
-pub struct Settings {
-    pub preset: String,
+pub struct PresetOptions {
     pub fps: u32,
+    pub speed: u32,
+    pub bass_sens: u32,
     pub bright: u32,
     pub sens: u32,
     pub floor: u32,
     pub use_color: bool,
     pub color: [u8; 3],
 }
+impl Default for PresetOptions {
+    fn default() -> Self {
+        Self { fps: 30, speed: 100, bass_sens: 140, bright: 80, sens: 100, floor: 6, use_color: false, color: [255, 255, 255] }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Settings {
+    pub preset: String,
+    pub fps: u32,
+    pub speed: u32,
+    pub bass_sens: u32,
+    pub minimize_to_tray: bool,
+    pub bright: u32,
+    pub sens: u32,
+    pub floor: u32,
+    pub use_color: bool,
+    pub color: [u8; 3],
+    pub ui_scale: u32,
+    pub per_preset: bool,
+    pub preset_options: BTreeMap<String, PresetOptions>,
+    pub sidebar_open: bool,
+    pub sidebar_width: u32,
+    pub ignored_keys: Vec<String>,
+    pub glass_opacity: u32,
+    pub preview_height: u32,
+}
 impl Default for Settings {
     fn default() -> Self {
-        Settings { preset: "arcoiris".into(), fps: 30, bright: 80, sens: 100, floor: 6, use_color: false, color: [255, 255, 255] }
+        Settings {
+            preset: "bruma".into(), fps: 30, speed: 100, bass_sens: 140,
+            minimize_to_tray: true, bright: 80, sens: 100, floor: 6,
+            use_color: false, color: [255, 255, 255], ui_scale: 100,
+            per_preset: false, preset_options: BTreeMap::new(),
+            sidebar_open: true, sidebar_width: 230, ignored_keys: Vec::new(), glass_opacity: 72, preview_height: 210,
+        }
     }
 }
 impl Settings {
+    fn effect_options(&self) -> PresetOptions {
+        PresetOptions {
+            fps: self.fps, speed: self.speed, bass_sens: self.bass_sens,
+            bright: self.bright, sens: self.sens, floor: self.floor,
+            use_color: self.use_color, color: self.color,
+        }
+    }
+
+    fn apply_effect_options(&mut self, options: PresetOptions) {
+        self.fps = options.fps;
+        self.speed = options.speed;
+        self.bass_sens = options.bass_sens;
+        self.bright = options.bright;
+        self.sens = options.sens;
+        self.floor = options.floor;
+        self.use_color = options.use_color;
+        self.color = options.color;
+    }
+
+    /// Switches preset while keeping an independent settings snapshot when enabled.
+    pub fn select_preset(&mut self, preset: &str) {
+        if self.preset == preset {
+            return;
+        }
+        if self.per_preset {
+            let current = self.effect_options();
+            self.preset_options.insert(self.preset.clone(), current.clone());
+            self.preset = preset.to_owned();
+            let next = self.preset_options.get(preset).cloned().unwrap_or(current);
+            self.apply_effect_options(next.clone());
+            self.preset_options.entry(preset.to_owned()).or_insert(next);
+        } else {
+            self.preset = preset.to_owned();
+        }
+    }
+
+    pub fn set_per_preset(&mut self, enabled: bool) {
+        if enabled && !self.per_preset {
+            self.preset_options.insert(self.preset.clone(), self.effect_options());
+        }
+        self.per_preset = enabled;
+    }
+
+    pub fn sync_active_preset(&mut self) {
+        if self.per_preset {
+            self.preset_options.insert(self.preset.clone(), self.effect_options());
+        }
+    }
+
     fn opts(&self) -> Opts {
-        Opts { sens: self.sens as f32 / 100.0, master: self.bright as f32 / 100.0, floor: self.floor as f32 / 100.0, tint: self.use_color.then_some(self.color) }
+        Opts {
+            sens: self.sens as f32 / 100.0,
+            master: self.bright as f32 / 100.0,
+            floor: self.floor as f32 / 100.0,
+            tint: self.use_color.then_some(self.color),
+            speed: self.speed.clamp(25, 200) as f32 / 100.0,
+            bass_sens: self.bass_sens.clamp(50, 300) as f32 / 100.0,
+        }
+    }
+}
+
+fn normalize_preset(settings: &mut Settings, engine: &Engine) {
+    if !engine.list().iter().any(|preset| preset.id == settings.preset) {
+        settings.preset = Settings::default().preset;
+    }
+}
+
+fn apply_key_exclusions(data: &mut [u8], keys: &[crate::engine::KeyInfo], ignored: &[String]) {
+    for key in keys {
+        if ignored.iter().any(|label| label == &key.label) && key.off + 3 <= data.len() {
+            data[key.off..key.off + 3].fill(0);
+        }
     }
 }
 
@@ -64,8 +170,29 @@ pub fn app_dir() -> PathBuf {
 pub fn load_settings(dir: &Path) -> Settings {
     fs::read_to_string(dir.join("settings.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
-fn save_settings(dir: &Path, s: &Settings) {
-    let _ = fs::write(dir.join("settings.json"), serde_json::to_string_pretty(s).unwrap_or_default());
+fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    fs::create_dir_all(parent).map_err(|e| format!("no se pudo crear {}: {e}", parent.display()))?;
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("k673-data");
+    let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let tmp = parent.join(format!(".{name}.{}.{}.tmp", std::process::id(), nonce));
+    let result = (|| -> std::io::Result<()> {
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        file.write_all(data)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp, path)?;
+        Ok(())
+    })();
+    if let Err(e) = result {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("no se pudo guardar {} de forma segura: {e}", path.display()));
+    }
+    Ok(())
+}
+fn save_settings(dir: &Path, s: &Settings) -> Result<(), String> {
+    let data = serde_json::to_vec_pretty(s).map_err(|e| format!("no se pudieron serializar los ajustes: {e}"))?;
+    atomic_write(&dir.join("settings.json"), &data)
 }
 pub fn log(dir: &Path, msg: &str) {
     let p = dir.join("k673-tray.log");
@@ -88,7 +215,8 @@ fn base_path(dir: &Path) -> PathBuf {
 }
 fn save_base(dir: &Path, config: &[u8]) -> Result<(), String> {
     let at = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    fs::write(base_path(dir), serde_json::to_string(&Base { at, config: config.to_vec() }).unwrap()).map_err(|e| format!("no se pudo guardar la copia previa: {e}"))
+    let data = serde_json::to_vec(&Base { at, config: config.to_vec() }).map_err(|e| format!("no se pudo serializar la copia previa: {e}"))?;
+    atomic_write(&base_path(dir), &data).map_err(|e| format!("no se pudo guardar la copia previa: {e}"))
 }
 fn read_base(dir: &Path) -> Option<Vec<u8>> {
     let b: Base = serde_json::from_str(&fs::read_to_string(base_path(dir)).ok()?).ok()?;
@@ -152,11 +280,14 @@ impl Worker {
     fn handle(&mut self, c: Cmd) -> bool {
         match c {
             Cmd::Settings(n) => {
-                let changed = n.preset != self.s.preset;
+                let changed = n != self.s;
+                let preset_changed = n.preset != self.s.preset;
                 self.s = n;
+                if preset_changed { self.apply_preset(); }
                 if changed {
-                    self.apply_preset();
-                    save_settings(&self.dir, &self.s);
+                    if let Err(e) = save_settings(&self.dir, &self.s) {
+                        log(&self.dir, &format!("no se pudieron guardar los ajustes: {e}"));
+                    }
                 }
             }
             Cmd::Start => self.start(),
@@ -165,7 +296,9 @@ impl Worker {
             Cmd::Recover => self.recover(),
             Cmd::Quit => {
                 self.stop();
-                save_settings(&self.dir, &self.s);
+                if let Err(e) = save_settings(&self.dir, &self.s) {
+                    log(&self.dir, &format!("no se pudieron guardar los ajustes al salir: {e}"));
+                }
                 return true;
             }
         }
@@ -230,19 +363,29 @@ impl Worker {
         if self.needs_audio() && self.audio.is_none() && Instant::now() >= self.audio_retry {
             self.start_audio();
         }
+        let recover_audio = self.audio.as_mut().map(|a| a.should_restart()).unwrap_or(false);
+        if recover_audio {
+            self.say("La captura de audio se quedó sin datos, reiniciando el stream...");
+            self.audio = None;
+            self.start_audio();
+        }
         let now = Instant::now();
         let dt = now.duration_since(self.last).as_secs_f32().min(0.25);
         self.last = now;
         let bytes = match self.audio.as_mut() {
             Some(a) => a.bytes(),
-            None => vec![0u8; 1024],
+            None => vec![0u8; 2048],
         };
         let opts = self.s.opts();
         let t = now.duration_since(self.t0).as_secs_f32();
-        let data = match self.engine.frame(t, dt, bytes, &opts) {
+        let mut data = match self.engine.frame(t, dt, bytes, &opts) {
             Ok(d) => d,
             Err(e) => return self.say(format!("Error del preset: {e}")),
         };
+        // Las teclas excluidas reciben negro en cada cuadro, tanto en preview como en el teclado.
+        if !self.s.ignored_keys.is_empty() {
+            apply_key_exclusions(&mut data, self.engine.keys(), &self.s.ignored_keys);
+        }
         {
             let mut sh = self.shared.lock().unwrap();
             sh.colors = self.engine.keys().iter().map(|k| [data[k.off], data[k.off + 1], data[k.off + 2]]).collect();
@@ -330,9 +473,7 @@ pub fn run(rx: Receiver<Cmd>, opener: Opener, dir: PathBuf, shared: Arc<Mutex<Sh
         }
     };
     let mut s = load_settings(&dir);
-    if !engine.list().iter().any(|p| p.id == s.preset) {
-        s.preset = Settings::default().preset;
-    }
+    normalize_preset(&mut s, &engine);
     let now = Instant::now();
     let mut w = Worker { rx, opener, dir, shared, wake, s, engine, live: None, audio: None, audio_retry: now, preview_until: now, t0: now, last: now, next: now, stat_t: now, stat_n: 0, frames: 0 };
     w.apply_preset();
@@ -386,6 +527,99 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn keyboard_backup_is_saved_atomically_and_readable() {
+        let dir = tmp("base-atomic");
+        let kb = FakeKb::new();
+        let config = kb.0.lock().unwrap().config.clone();
+        save_base(&dir, &config).unwrap();
+        assert_eq!(read_base(&dir), Some(config));
+        let entries: Vec<_> = fs::read_dir(&dir).unwrap().collect();
+        assert_eq!(entries.len(), 1, "no deben quedar archivos temporales");
+    }
+
+    #[test]
+    fn removed_preset_ids_migrate_to_a_retained_default() {
+        let engine = Engine::new().unwrap();
+        let mut settings = Settings { preset: "arcoiris".into(), ..Settings::default() };
+        normalize_preset(&mut settings, &engine);
+        assert_eq!(settings.preset, "bruma");
+        assert!(engine.list().iter().any(|preset| preset.id == settings.preset));
+    }
+
+    #[test]
+    fn settings_roundtrip_preserves_effect_speed_and_ui_preferences() {
+        let dir = tmp("settings-speed");
+        let mut settings = Settings { speed: 175, bass_sens: 210, minimize_to_tray: false, ui_scale: 125, sidebar_width: 285, sidebar_open: false, ignored_keys: vec!["Esc".into(), "F1".into()], glass_opacity: 71, ..Settings::default() };
+        settings.set_per_preset(true);
+        settings.preset_options.insert("radial".into(), PresetOptions { speed: 65, ..PresetOptions::default() });
+        save_settings(&dir, &settings).unwrap();
+        assert_eq!(load_settings(&dir), settings);
+    }
+
+    #[test]
+    fn each_preset_keeps_its_own_effect_settings() {
+        let mut settings = Settings::default();
+        settings.set_per_preset(true);
+        settings.speed = 175;
+        settings.bright = 65;
+
+        settings.select_preset("radial");
+        assert_eq!(settings.speed, 175, "un preset nuevo hereda los valores actuales");
+        settings.speed = 55;
+        settings.bass_sens = 230;
+
+        settings.select_preset("bruma");
+        assert_eq!(settings.speed, 175);
+        assert_eq!(settings.bright, 65);
+        assert_eq!(settings.bass_sens, 140);
+
+        settings.select_preset("radial");
+        assert_eq!(settings.speed, 55);
+        assert_eq!(settings.bass_sens, 230);
+    }
+
+    #[test]
+    fn atomic_write_replaces_existing_file() {
+        let dir = tmp("atomic-replace");
+        let path = dir.join("settings.json");
+        atomic_write(&path, b"old").unwrap();
+        atomic_write(&path, b"new").unwrap();
+        assert_eq!(fs::read(path).unwrap(), b"new");
+    }
+
+    #[test]
+    fn settings_without_speed_use_the_default_value() {
+        let dir = tmp("legacy-settings");
+        fs::write(
+            dir.join("settings.json"),
+            r#"{"preset":"arcoiris","fps":30,"bright":80,"sens":100,"floor":6,"use_color":false,"color":[255,255,255]}"#,
+        )
+        .unwrap();
+        let loaded = load_settings(&dir);
+        assert_eq!(loaded.speed, 100);
+        assert_eq!(loaded.bass_sens, 140);
+        assert_eq!(loaded.ui_scale, 100);
+        assert!(loaded.sidebar_open);
+        assert_eq!(loaded.sidebar_width, 230);
+        assert_eq!(loaded.glass_opacity, 72);
+        assert_eq!(loaded.preview_height, 210);
+        assert!(!loaded.per_preset);
+        assert!(loaded.preset_options.is_empty());
+        assert!(loaded.ignored_keys.is_empty());
+        assert!(loaded.minimize_to_tray);
+    }
+
+    #[test]
+    fn ignored_keys_are_blacked_out_without_affecting_other_keys() {
+        let engine = Engine::new().unwrap();
+        let mut frame = vec![180u8; 378];
+        apply_key_exclusions(&mut frame, engine.keys(), &["Esc".into(), "F1".into()]);
+        assert_eq!(&frame[0..3], &[0, 0, 0]);
+        assert_eq!(&frame[36..39], &[0, 0, 0]);
+        assert_eq!(&frame[54..57], &[180, 180, 180]);
     }
 
     #[test]
@@ -443,7 +677,7 @@ mod tests {
         let dir = tmp("color");
         let kb = FakeKb::new();
         let (tx, h, _) = spawn(&kb, &dir);
-        let s = Settings { preset: "arcoiris".into(), use_color: true, color: [255, 255, 255], floor: 6, ..Settings::default() };
+        let s = Settings { preset: "fuego".into(), use_color: true, color: [255, 255, 255], floor: 6, ..Settings::default() };
         tx.send(Cmd::Settings(s)).unwrap();
         tx.send(Cmd::Start).unwrap();
         sleep(Duration::from_millis(1000));
