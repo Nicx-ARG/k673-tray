@@ -75,6 +75,11 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 ## Interfaz y rendimiento
 
 - Tema oscuro de grafito con acento verde agua, contraste alto y controles agrupados en tarjetas.
+- La escala global usa `egui::Context::set_zoom_factor` y se persiste en `Settings.ui_scale`. Rango permitido: 75% a 150%.
+- Ctrl + rueda del mouse se lee mediante `InputState::zoom_delta`. El zoom debe actualizarse en pasos globales, no reconstruyendo tamaños de fuente o widgets individualmente.
+- `Settings.per_preset` activa la configuración independiente. `preset_options` almacena un `PresetOptions` por ID de preset. Los ajustes compartidos siguen siendo el modo predeterminado para mantener compatibilidad con archivos anteriores.
+- Al cambiar de preset con la opción activa, guardar primero el snapshot actual, luego cargar el existente. Un preset sin snapshot hereda los valores actuales en su primera selección.
+- `minimize_to_tray` y `ui_scale` son preferencias de aplicación, no parámetros de efecto y no deben copiarse a los snapshots.
 - No agregar otro framework visual. Egui ya está integrado.
 - La vista previa representa 81 teclas y no debe enviar escrituras HID.
 - El usuario reportó unos 38 MB de RAM antes de estos cambios. No asegurar que el valor se mantiene sin medir la nueva compilación.
@@ -105,7 +110,9 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
    - usar Detener y restaurar teclado;
    - usar Salir y confirmar restauración;
    - comprobar que la opción de bandeja y la sensibilidad de graves se guardan.
-5. Comparar RAM y CPU en reposo, con vista previa y en modo en vivo. La referencia anterior del usuario era aproximadamente 38 MB.
+5. Probar Ctrl + rueda y el control de escala, comprobar los límites 75%-150%, restablecer al 100% y confirmar que el valor persiste al reiniciar.
+6. Activar los ajustes independientes, configurar dos presets con velocidades o colores distintos, alternar entre ellos y confirmar que cada uno recupera sus valores. Desactivar la opción y verificar que vuelven a compartir los ajustes.
+7. Comparar RAM y CPU en reposo, con vista previa y en modo en vivo. La referencia anterior del usuario era aproximadamente 38 MB.
 
 ## Reglas para cambios futuros
 
