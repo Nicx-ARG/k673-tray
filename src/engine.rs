@@ -232,7 +232,7 @@ mod tests {
         let mut e = Engine::new().unwrap();
         e.set_preset("orbita", 48000).unwrap();
         let slow = e.frame(0.2, 0.03, vec![0u8; 2048], &Opts { speed: 0.5, master: 1.0, ..opts() }).unwrap();
-        e.set_preset("escaner", 48000).unwrap();
+        e.set_preset("orbita", 48000).unwrap();
         let fast = e.frame(0.2, 0.03, vec![0u8; 2048], &Opts { speed: 2.0, master: 1.0, ..opts() }).unwrap();
         assert_ne!(slow, fast, "la velocidad no debe cambiar los cuadros por segundo, pero sí la animación");
     }
@@ -240,7 +240,7 @@ mod tests {
     #[test]
     fn black_level_removes_dim_background() {
         let mut e = Engine::new().unwrap();
-        e.set_preset("espectro", 48000).unwrap();
+        e.set_preset("vu", 48000).unwrap();
         let silent = vec![0u8; 2048];
         let natural = e.frame(0.0, 0.03, silent.clone(), &opts()).unwrap();
         assert!(natural.iter().any(|&v| v > 0), "sin nivel de negro hay un fondo tenue");
