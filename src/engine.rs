@@ -115,12 +115,11 @@ mod tests {
         let list = e.list().to_vec();
         let ids: Vec<&str> = list.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(ids, vec![
-            "aurora", "fuego", "oceano", "arcoiris", "lluvia", "chispas", "pulso",
-            "espectro", "escaner", "cometas", "rayo", "lava", "latido", "espejo",
-            "vu", "respira", "atardecer", "luciernagas", "perla", "hielo", "brasa",
-            "retro-snake", "impacto", "radial",
+            "aurora", "fuego", "oceano", "chispas", "lava", "retro-snake",
+            "bruma", "orbita", "marquesina", "ceniza",
+            "vu", "impacto", "radial", "bassline", "voces", "agudos", "cascada",
         ]);
-        assert_eq!(list.iter().filter(|p| p.audio).count(), 5);
+        assert_eq!(list.iter().filter(|p| p.audio).count(), 7);
         assert_eq!(e.keys().len(), 81);
         assert!(e.keys().iter().any(|k| k.label == "\\") && e.keys().iter().any(|k| k.label == "Q" && k.off == 24));
         let mut loud = vec![0u8; 2048];
@@ -141,7 +140,7 @@ mod tests {
     #[test]
     fn spectrum_preset_reacts_to_loud_bytes() {
         let mut e = Engine::new().unwrap();
-        e.set_preset("espectro", 48000).unwrap();
+        e.set_preset("cascada", 48000).unwrap();
         let quiet = e.frame(0.0, 0.03, vec![0u8; 2048], &opts()).unwrap();
         let mut loud = vec![0u8; 2048];
         for b in loud.iter_mut().take(300) {
@@ -153,6 +152,36 @@ mod tests {
             b = e.frame(0.1, 0.03, loud.clone(), &opts()).unwrap().iter().map(|&v| v as u32).sum();
         }
         assert!(b > a * 3, "{a} vs {b}");
+    }
+
+
+    #[test]
+    fn new_audio_presets_react_to_their_frequency_ranges() {
+        let mut e = Engine::new().unwrap();
+        let mut bass = vec![0u8; 2048];
+        for value in bass.iter_mut().take(16).skip(2) { *value = 255; }
+        let mut mids = vec![0u8; 2048];
+        for value in mids.iter_mut().take(188).skip(16) { *value = 255; }
+        let mut highs = vec![0u8; 2048];
+        for value in highs.iter_mut().take(850).skip(188) { *value = 255; }
+        let mut full = vec![0u8; 2048];
+        for value in full.iter_mut().take(850).skip(2) { *value = 255; }
+
+        for (id, signal) in [
+            ("bassline", bass),
+            ("voces", mids),
+            ("agudos", highs),
+            ("cascada", full),
+        ] {
+            e.set_preset(id, 48000).unwrap();
+            let mut frame = vec![0u8; 378];
+            for step in 0..10 {
+                frame = e.frame(step as f32 * 0.05, 0.05, signal.clone(), &Opts { master: 1.0, ..opts() })
+                    .unwrap_or_else(|err| panic!("{id}: {err}"));
+            }
+            let energy: u32 = frame.iter().map(|&v| v as u32).sum();
+            assert!(energy > 0, "{id} debe reaccionar a su banda de frecuencia");
+        }
     }
 
     #[test]
@@ -201,7 +230,7 @@ mod tests {
     #[test]
     fn effect_speed_changes_animation_rate() {
         let mut e = Engine::new().unwrap();
-        e.set_preset("escaner", 48000).unwrap();
+        e.set_preset("orbita", 48000).unwrap();
         let slow = e.frame(0.2, 0.03, vec![0u8; 2048], &Opts { speed: 0.5, master: 1.0, ..opts() }).unwrap();
         e.set_preset("escaner", 48000).unwrap();
         let fast = e.frame(0.2, 0.03, vec![0u8; 2048], &Opts { speed: 2.0, master: 1.0, ..opts() }).unwrap();
