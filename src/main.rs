@@ -199,19 +199,22 @@ impl App {
         let w=ui.available_width().min(1240.0);
         let (rect,_)=ui.allocate_exact_size(Vec2::new(w,w/2.615),Sense::hover());
         let painter=ui.painter_at(rect);
-        painter.rect_filled(rect,4.0,Color32::from_rgb(11,14,19));
-        // Margen interior para que las teclas de las esquinas no queden mordidas por el marco.
-        let board=rect.shrink(7.0);
+        painter.rect_filled(rect,7.0,Color32::from_rgb(16,17,16));
+        painter.rect_stroke(rect,7.0,Stroke::new(1.0,Color32::from_rgb(48,45,40)),StrokeKind::Inside);
+        // Un margen pequeño evita recortar las teclas exteriores sin exagerar la separación.
+        let board=rect.shrink(5.5);
         for (i,k) in self.keys.iter().enumerate() {
             let min=Pos2::new(board.left()+k.x/100.0*board.width(),board.top()+k.y/100.0*board.height());
-            let kr=Rect::from_min_size(min,Vec2::new(k.w/100.0*board.width(),k.h/100.0*board.height())).shrink(0.9);
+            let kr=Rect::from_min_size(min,Vec2::new(k.w/100.0*board.width(),k.h/100.0*board.height())).shrink(0.3);
             let c=colors.get(i).copied().unwrap_or([0,0,0]);
-            painter.rect_filled(kr,3.0,Color32::from_rgb(c[0],c[1],c[2]));
-            painter.rect_stroke(kr,3.0,Stroke::new(1.0,Color32::from_gray(46)),StrokeKind::Inside);
+            let key_color=Color32::from_rgb(c[0],c[1],c[2]);
+            painter.rect_filled(kr,2.0,key_color);
+            let edge=if c[0].max(c[1]).max(c[2])>80 {Color32::from_gray(55)} else {Color32::from_gray(38)};
+            painter.rect_stroke(kr,2.0,Stroke::new(0.8,edge),StrokeKind::Inside);
             let lum=0.299*c[0] as f32+0.587*c[1] as f32+0.114*c[2] as f32;
-            let ink=if lum>140.0 {Color32::from_gray(20)} else {Color32::from_gray(150)};
+            let ink=if lum>140.0 {Color32::from_gray(20)} else {Color32::from_gray(165)};
             painter.text(kr.center(),egui::Align2::CENTER_CENTER,&k.label,
-                egui::FontId::proportional((kr.width()*0.34).clamp(7.0,13.0)),ink);
+                egui::FontId::proportional((kr.width()*0.37).clamp(7.5,14.0)),ink);
         }
     }
 
@@ -576,7 +579,8 @@ impl eframe::App for App {
                 });
         }
 
-        let sidebar_opacity = ctx.animate_bool(egui::Id::new("sidebar_content_opacity"), self.s.sidebar_open);
+        let fade = ctx.animate_bool(egui::Id::new("sidebar_content_opacity"), self.s.sidebar_open);
+        // Curva smoothstep: entrada y salida del texto más progresivas que la animación lineal.
         let sidebar_response = egui::SidePanel::left("presets")
             .resizable(true)
             .show_separator_line(false)
@@ -584,7 +588,8 @@ impl eframe::App for App {
             .width_range(160.0..=420.0)
             .frame(egui::Frame::new().fill(SIDEBAR).stroke(Stroke::new(1.0, BORDER)).inner_margin(egui::Margin::same(14)))
             .show_animated(ctx, self.s.sidebar_open, |ui| {
-                ui.set_opacity(sidebar_opacity);
+                let opacity = fade * fade * (3.0 - 2.0 * fade);
+                ui.set_opacity(opacity);
                 // SidePanel auto-shrinks to its content unless the child UI
                 // explicitly takes the available width. Without this, dragging
                 // the resize edge can appear to work and then snap back.
@@ -642,7 +647,21 @@ impl eframe::App for App {
                         });
                         ui.add_space(8.0);
                         self.preview(ui,&colors);
-                        ui.label(RichText::new("La vista previa no escribe en el teclado.").size(11.0).color(MUTED));
+                        ui.horizontal_wrapped(|ui| {
+                            let (label, color) = if running {
+                                ("EN EL TECLADO", ACCENT)
+                            } else {
+                                ("SOLO VISTA PREVIA", MUTED)
+                            };
+                            ui.label(RichText::new(label).size(10.0).strong().color(color));
+                            ui.label(RichText::new(format!("{} FPS", self.s.fps)).size(10.0).color(MUTED));
+                            if !self.s.ignored_keys.is_empty() {
+                                ui.label(RichText::new(format!("{} teclas en negro", self.s.ignored_keys.len())).size(10.0).color(MUTED));
+                            }
+                            if !running {
+                                ui.label(RichText::new("No se envían cambios al teclado").size(10.0).color(MUTED));
+                            }
+                        });
                     });
                     if !wide_layout {
                         self.settings_panel(ui, ctx, audio, running);
