@@ -786,13 +786,9 @@ impl eframe::App for App {
                     .id_salt("inspector_scroll")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        if self.settings_open {
-                            self.app_settings_panel(ui, ctx, running);
-                        } else {
-                            ui.label(RichText::new("INSPECTOR").size(9.0).strong().color(MUTED));
-                            ui.add_space(4.0);
-                            self.settings_panel(ui, ctx, audio, running);
-                        }
+                        ui.label(RichText::new("CONTROLES").size(9.0).strong().color(MUTED));
+                        ui.add_space(4.0);
+                        self.settings_panel(ui, ctx, audio, running);
                     });
             });
 
@@ -941,6 +937,44 @@ impl eframe::App for App {
                         });
                     });
             });
+
+        // La configuración general entra como una hoja lateral superpuesta.
+        // El contenedor completo se desplaza desde fuera de la ventana, sin animar
+        // la opacidad de los textos por separado.
+        let settings_progress = ctx.animate_bool(egui::Id::new("app_settings_sheet"), self.settings_open);
+        if settings_progress > 0.001 {
+            let screen_rect = ctx.input(|i| i.screen_rect());
+            let sheet_width = 350.0;
+            let top_offset = 54.0;
+            let sheet_height = (screen_rect.height() - top_offset).max(240.0);
+            let sheet_x = screen_rect.right() - sheet_width * settings_progress;
+            egui::Area::new(egui::Id::new("app_settings_sheet_area"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(Pos2::new(sheet_x, screen_rect.top() + top_offset))
+                .show(ctx, |ui| {
+                    ui.set_min_size(Vec2::new(sheet_width, sheet_height));
+                    ui.set_max_size(Vec2::new(sheet_width, sheet_height));
+                    egui::Frame::new()
+                        .fill(SIDEBAR)
+                        .stroke(Stroke::new(1.0, BORDER))
+                        .inner_margin(egui::Margin::same(14))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new("CONFIGURACIÓN").size(9.0).strong().color(MUTED));
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if ui.small_button("Cerrar").clicked() {
+                                        self.settings_open = false;
+                                    }
+                                });
+                            });
+                            ui.separator();
+                            egui::ScrollArea::vertical()
+                                .id_salt("app_settings_sheet_scroll")
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| self.app_settings_panel(ui, ctx, running));
+                        });
+                });
+        }
 
         self.s.ui_scale = self.s.ui_scale.clamp(75, 150);
         self.s.sidebar_width = self.s.sidebar_width.clamp(160, 420);
