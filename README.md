@@ -34,7 +34,7 @@ La lista de efectos de audio está deliberadamente enfocada en visualizadores, n
 - **Onda grave**: distribuye una onda vertical según la energía de los graves y los golpes detectados.
 - **Impacto**: expande un pulso de color cálido con cada golpe detectado.
 
-También se agregaron los efectos estáticos/ambientales **Luz perla**, **Hielo** y **Brasa**.
+También se agregaron los efectos estáticos/ambientales **Nácar**, **Hielo** y **Brasa**.
 
 La selección actual tiene 25 presets: 18 efectos que no usan audio y siete visualizadores de audio. Se retiraron los otros 17 presets de audio que no encajaban con esta selección.
 
