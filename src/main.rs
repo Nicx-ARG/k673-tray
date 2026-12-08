@@ -878,8 +878,9 @@ impl eframe::App for App {
                             for p in self.presets.iter().filter(|p| p.audio == want_audio) {
                                 let label = p.name.replace(" (audio)", "");
                                 let selected = self.s.preset == p.id;
+                                let row_width = content.available_width();
                                 let response = content.add_sized(
-                                    [content.available_width(), 29.0],
+                                    [row_width, 29.0],
                                     Button::new(
                                         RichText::new(label)
                                             .size(12.0)
