@@ -161,3 +161,5 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 - El analizador de graves combina RMS y pico en la banda 30-180 Hz, usa normalización adaptativa independiente y umbrales de ataque menos restrictivos. Esto es una hipótesis de calibración que necesita validación con música real, no una garantía de que detecte igual todos los temas.
 - El antiguo preset estático Luz perla pasa a llamarse Nácar y utiliza una variación lenta de tonos pastel perlados, en lugar de una única luz beige fija.
 - La animación de cierre de la biblioteca lateral todavía requiere una revisión visual: se reportó un rectángulo oscuro durante el último instante del plegado.
+
+- La vista previa del teclado puede ocupar hasta 1240 puntos para aprovechar mejor el espacio central en pantallas grandes. La paleta de controles se ajustó hacia grafito cálido y tonos tierra para reducir el contraste azulado genérico.
