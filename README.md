@@ -23,20 +23,30 @@ App de Windows en Rust, con ventana y vista previa, que manda al Redragon K673SP
 - Si la app se cerró a la fuerza en medio del modo en vivo, aparece **Restaurar configuración anterior**. No escribe nada si la configuración actual no tiene los cambios del modo en vivo.
 - Windows puede mostrar un aviso de SmartScreen porque el `.exe` no está firmado.
 
-## Visualizadores de audio
+## Presets
 
-La lista de efectos de audio está deliberadamente enfocada en visualizadores, no en animaciones RGB:
-- **Medidor de nivel**: muestra la intensidad general del audio.
-- **Espectro**: representa las 18 bandas de frecuencia.
-- **Espectro espejo**: distribuye las bandas de forma simétrica desde el centro.
-- **Pulso radial**: expande una forma circular desde el centro del teclado según la energía del audio, con variación moderada por frecuencia. La ganancia de respuesta está al 50%.
-- **Impacto**: expande un pulso de color cálido con cada golpe detectado.
+La biblioteca incluye 17 presets, separados automáticamente entre RGB y Audio.
 
-También están **Nácar**, **Hielo**, **Brasa** y **Retro Snake**, que recorre el teclado en un circuito continuo con una cola de brillo degradado.
+### Audio
+- **Medidor de nivel**: representa el volumen general con una lectura horizontal.
+- **Impacto**: cada golpe detectado genera una onda expansiva desde el centro.
+- **Pulso radial**: el nivel general y las bandas de frecuencia modifican el radio de una onda circular. Permanece completamente apagado durante el silencio.
+- **Pulso de graves**: los graves desplazan un foco de luz horizontal, siguiendo la energía de la zona baja.
+- **Voces**: los medios iluminan una zona central suave, con respuesta independiente de los graves y agudos.
+- **Agudos**: las frecuencias altas activan destellos pequeños y dispersos, sin convertir todo el teclado en un arcoíris.
+- **Cascada espectral**: conserva un historial breve de 18 bandas y lo muestra como una cascada vertical de frecuencia y tiempo.
 
-En **Teclas ignoradas** podés seleccionar teclas individuales en una representación ordenada por filas del teclado físico. El mapa muestra **Ñ** en la distribución española. para que reciban negro durante el modo en vivo y en la vista previa. Esto no desactiva eléctricamente sus LED, envía RGB negro en cada cuadro.
+### RGB
+- **Aurora**, **Fuego**, **Océano**, **Chispas**, **Lava** y **Retro Snake**.
+- **Bruma**: desplazamiento lento en una paleta azul grisácea de baja saturación.
+- **Órbita**: un punto de luz recorre una trayectoria elíptica con halo corto.
+- **Marquesina**: una luz cálida recorre las teclas en secuencia.
+- **Ceniza**: variación monocromática tenue con movimiento muy lento.
 
-La selección actual tiene 24 presets: 19 efectos que no usan audio y cinco visualizadores de audio. Se retiraron los otros 17 presets de audio que no encajaban con esta selección.
+Los presets RGB no necesitan captura de audio. Los siete visualizadores de audio activan la captura únicamente cuando están seleccionados.
+
+En **Teclas ignoradas** podés seleccionar teclas individuales en una representación ordenada por filas del teclado físico. El mapa muestra **Ñ** en la distribución española. Las teclas excluidas reciben RGB negro en la vista previa y en el modo en vivo.
+
 
 ## Si algo falla
 El registro está en `%APPDATA%\k673-tray\k673-tray.log` (también guarda ahí tus ajustes). Pasámelo.
