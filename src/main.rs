@@ -67,6 +67,7 @@ struct App {
     settings_open: bool,
     scale_dragging: bool,
     preset_filter: String,
+    preview_drag_origin: Option<u32>,
 
 
     #[cfg(target_os = "windows")]
@@ -291,7 +292,7 @@ impl App {
         let glass_start = Instant::now();
         Ok(App {
             sent:s.clone(), s, shared, tx, handle:Some(handle), presets, keys, dir,
-            pending, last_status:String::new(), window_hidden:false, settings_open:false, scale_dragging:false, preset_filter:String::new(),
+            pending, last_status:String::new(), window_hidden:false, settings_open:false, scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None,
             update_tx, update_rx, update_busy:false, update_status:String::new(),
             update_available:None, update_downloaded:None,
             #[cfg(target_os = "windows")] tray_icon:None,
@@ -307,26 +308,134 @@ impl App {
         })
     }
 
-    fn preview(&self, ui: &mut egui::Ui, colors: &[[u8;3]]) {
-        let w=ui.available_width().min(1240.0);
-        let (rect,_)=ui.allocate_exact_size(Vec2::new(w,w/2.615),Sense::hover());
-        let painter=ui.painter_at(rect);
-        painter.rect_filled(rect,3.0,Color32::from_rgb(15,15,17));
-        painter.rect_stroke(rect,3.0,Stroke::new(1.0,Color32::from_rgb(48,48,53)),StrokeKind::Inside);
-        // Un margen pequeño evita recortar las teclas exteriores sin exagerar la separación.
-        let board=rect.shrink(5.5);
-        for (i,k) in self.keys.iter().enumerate() {
-            let min=Pos2::new(board.left()+k.x/100.0*board.width(),board.top()+k.y/100.0*board.height());
-            let kr=Rect::from_min_size(min,Vec2::new(k.w/100.0*board.width(),k.h/100.0*board.height())).shrink(0.3);
-            let c=colors.get(i).copied().unwrap_or([0,0,0]);
-            let key_color=Color32::from_rgb(c[0],c[1],c[2]);
-            painter.rect_filled(kr,2.0,key_color);
-            let edge=if c[0].max(c[1]).max(c[2])>80 {Color32::from_gray(55)} else {Color32::from_gray(38)};
-            painter.rect_stroke(kr,2.0,Stroke::new(0.8,edge),StrokeKind::Inside);
-            let lum=0.299*c[0] as f32+0.587*c[1] as f32+0.114*c[2] as f32;
-            let ink=if lum>140.0 {Color32::from_gray(20)} else {Color32::from_gray(165)};
-            painter.text(kr.center(),egui::Align2::CENTER_CENTER,&k.label,
-                egui::FontId::proportional((kr.width()*0.37).clamp(7.5,14.0)),ink);
+    fn preview(&self, ui: &mut egui::Ui, colors: &[[u8;3]], requested_height: f32) {
+        let width = ui.available_width().min(1240.0);
+        let height = requested_height.clamp(150.0, 360.0);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+        let painter = ui.painter_at(rect);
+
+        // Fondo de escenario, separado visualmente del resto de la interfaz.
+        painter.rect_filled(rect, 7.0, Color32::from_rgb(15, 16, 19));
+        painter.rect_stroke(
+            rect,
+            7.0,
+            Stroke::new(1.0, Color32::from_rgb(48, 49, 55)),
+            StrokeKind::Inside,
+        );
+        painter.line_segment(
+            [rect.left_top() + Vec2::new(12.0, 1.0), rect.right_top() + Vec2::new(-12.0, 1.0)],
+            Stroke::new(1.0, Color32::from_rgb(65, 66, 73)),
+        );
+
+        // Mantener la proporción física del teclado aunque el área se redimensione.
+        let max_board_width = (rect.width() - 46.0).max(100.0);
+        let max_board_height = (rect.height() - 34.0).max(55.0);
+        let board_width = max_board_width.min(max_board_height * 2.615);
+        let board_height = board_width / 2.615;
+        let board = Rect::from_center_size(
+            rect.center() + Vec2::new(-1.5, -1.0),
+            Vec2::new(board_width, board_height),
+        );
+        let case = board.expand(6.0);
+
+        // Carcasa inferior, sombra y placa superior.
+        painter.rect_filled(
+            case.translate(Vec2::new(2.0, 7.0)),
+            8.0,
+            Color32::from_rgba_unmultiplied(0, 0, 0, 150),
+        );
+        painter.rect_filled(
+            case.translate(Vec2::new(0.0, 4.0)),
+            8.0,
+            Color32::from_rgb(12, 13, 16),
+        );
+        painter.rect_filled(case, 8.0, Color32::from_rgb(42, 43, 49));
+        painter.rect_stroke(
+            case,
+            8.0,
+            Stroke::new(1.1, Color32::from_rgb(83, 85, 94)),
+            StrokeKind::Inside,
+        );
+        painter.rect_filled(board, 4.0, Color32::from_rgb(17, 18, 21));
+        painter.rect_stroke(
+            board,
+            4.0,
+            Stroke::new(1.0, Color32::from_rgb(8, 9, 11)),
+            StrokeKind::Inside,
+        );
+
+        let key_area = board.shrink(3.0);
+        let shade = |rgb: [u8; 3], factor: f32| -> Color32 {
+            Color32::from_rgb(
+                (rgb[0] as f32 * factor).clamp(0.0, 255.0) as u8,
+                (rgb[1] as f32 * factor).clamp(0.0, 255.0) as u8,
+                (rgb[2] as f32 * factor).clamp(0.0, 255.0) as u8,
+            )
+        };
+
+        for (index, key) in self.keys.iter().enumerate() {
+            let min = Pos2::new(
+                key_area.left() + key.x / 100.0 * key_area.width(),
+                key_area.top() + key.y / 100.0 * key_area.height(),
+            );
+            let key_rect = Rect::from_min_size(
+                min,
+                Vec2::new(
+                    key.w / 100.0 * key_area.width(),
+                    key.h / 100.0 * key_area.height(),
+                ),
+            )
+            .shrink(0.65);
+
+            let rgb = colors.get(index).copied().unwrap_or([0, 0, 0]);
+            let top = key_rect;
+            let extrusion = Vec2::new(1.0, 3.5);
+            let tl = top.left_top();
+            let tr = top.right_top();
+            let br = top.right_bottom();
+            let bl = top.left_bottom();
+
+            // Dos caras laterales dan volumen a cada tecla sin usar un motor 3D.
+            painter.add(egui::Shape::convex_polygon(
+                vec![bl, br, br + extrusion, bl + extrusion],
+                shade(rgb, 0.43),
+                Stroke::NONE,
+            ));
+            painter.add(egui::Shape::convex_polygon(
+                vec![tr, br, br + extrusion, tr + extrusion],
+                shade(rgb, 0.60),
+                Stroke::NONE,
+            ));
+
+            painter.rect_filled(top, 2.2, Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
+            painter.rect_stroke(
+                top,
+                2.2,
+                Stroke::new(0.75, shade(rgb, 0.72)),
+                StrokeKind::Inside,
+            );
+            painter.line_segment(
+                [tl + Vec2::new(2.0, 1.0), tr - Vec2::new(2.0, -1.0)],
+                Stroke::new(
+                    0.7,
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 42),
+                ),
+            );
+
+            let luminance =
+                0.299 * rgb[0] as f32 + 0.587 * rgb[1] as f32 + 0.114 * rgb[2] as f32;
+            let ink = if luminance > 142.0 {
+                Color32::from_rgb(23, 24, 27)
+            } else {
+                Color32::from_rgb(202, 203, 209)
+            };
+            painter.text(
+                top.center() - Vec2::new(0.0, 0.7),
+                egui::Align2::CENTER_CENTER,
+                &key.label,
+                egui::FontId::proportional((top.width() * 0.36).clamp(7.0, 13.0)),
+                ink,
+            );
         }
     }
 
@@ -859,27 +968,47 @@ impl eframe::App for App {
                                     ui.label(RichText::new("Vista del teclado en tiempo real").size(10.0).color(MUTED));
                                 });
                                 stage.add_space(8.0);
-                                self.preview(stage, &colors);
-                                stage.add_space(7.0);
-                                stage.horizontal_wrapped(|ui| {
-                                    ui.label(RichText::new(format!("{} FPS", self.s.fps)).size(10.0).color(MUTED));
-                                    if !self.s.ignored_keys.is_empty() {
-                                        ui.label(RichText::new(format!("{} teclas excluidas", self.s.ignored_keys.len())).size(10.0).color(MUTED));
-                                    }
-                                    if audio {
-                                        ui.label(RichText::new("REACTIVO AL AUDIO").size(9.0).strong().color(MUTED));
-                                    }
-                                    ui.label(RichText::new(if running { "MODO EN VIVO" } else { "SOLO VISTA PREVIA" }).size(9.0).color(MUTED));
-                                });
-                                stage.add_space(8.0);
-                                stage.separator();
-                                stage.add_space(5.0);
-                                stage.horizontal(|ui| {
-                                    ui.label(RichText::new("CONTROLES").size(9.0).strong().color(MUTED));
-                                    ui.label(RichText::new("Los cambios se reflejan en el escenario").size(10.0).color(MUTED));
-                                });
-                                // Solo los controles tienen scroll. El teclado y la selección
-                                // permanecen visibles mientras se ajusta velocidad, brillo o color.
+                                self.preview(stage, &colors, self.s.preview_height as f32);
+
+                                // Separador arrastrable: subirlo da más espacio a los controles,
+                                // bajarlo agranda el escenario. El ajuste queda guardado.
+                                let splitter_width = stage.available_width();
+                                let (splitter_rect, splitter_response) = stage.allocate_exact_size(
+                                    Vec2::new(splitter_width, 14.0),
+                                    Sense::drag(),
+                                );
+                                if splitter_response.drag_started() {
+                                    self.preview_drag_origin = Some(self.s.preview_height);
+                                }
+                                if splitter_response.dragged() {
+                                    let origin = self.preview_drag_origin.unwrap_or(self.s.preview_height);
+                                    self.s.preview_height = ((origin as f32 + splitter_response.drag_delta().y).round() as u32)
+                                        .clamp(150, 360);
+                                }
+                                if splitter_response.drag_stopped() {
+                                    self.preview_drag_origin = None;
+                                }
+                                if splitter_response.hovered() || splitter_response.dragged() {
+                                    stage.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+                                }
+                                let handle_color = if splitter_response.hovered() || splitter_response.dragged() {
+                                    ACCENT
+                                } else {
+                                    BORDER
+                                };
+                                let handle_center = splitter_rect.center();
+                                for offset in [-7.0_f32, 0.0, 7.0] {
+                                    stage.painter().line_segment(
+                                        [
+                                            Pos2::new(handle_center.x + offset - 2.0, handle_center.y),
+                                            Pos2::new(handle_center.x + offset + 2.0, handle_center.y),
+                                        ],
+                                        Stroke::new(2.0, handle_color),
+                                    );
+                                }
+
+                                // El panel de ajustes tiene su propio scroll, independiente
+                                // de la biblioteca y del escenario.
                                 egui::ScrollArea::vertical().id_salt("effect_controls").auto_shrink([false, false]).show(stage, |controls| {
                                     self.settings_panel(controls, audio);
                                 });
@@ -891,6 +1020,7 @@ impl eframe::App for App {
 
         self.s.ui_scale = self.s.ui_scale.clamp(75, 150);
         self.s.sidebar_width = self.s.sidebar_width.clamp(160, 420);
+        self.s.preview_height = self.s.preview_height.clamp(150, 360);
 
         self.s.sidebar_width = self.s.sidebar_width.clamp(160, 420);
         self.s.sync_active_preset();
