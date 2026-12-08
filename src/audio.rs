@@ -49,6 +49,7 @@ pub struct Audio {
     samples_l: Vec<f32>,
     samples_r: Vec<f32>,
     pub rate: u32,
+    last_restart: Instant,
 }
 
 /// Conserva L/R hasta despues de la FFT. Promediarlos antes puede cancelar
@@ -82,7 +83,7 @@ impl Audio {
         let cfg = dev.default_output_config().map_err(|e| e.to_string())?;
         let rate: u32 = cfg.sample_rate().0;
         let channels = cfg.channels() as usize;
-        let shared = Arc::new(Mutex::new(Shared { buf: VecDeque::with_capacity(N * 2), last: Instant::now() - Duration::from_secs(10) }));
+        let shared = Arc::new(Mutex::new(Shared { buf: VecDeque::with_capacity(N * 2), last: Instant::now() }));
         let sh = shared.clone();
         let err = |e| eprintln!("audio: {e}");
         let stream = match cfg.sample_format() {
@@ -91,8 +92,20 @@ impl Audio {
             f => return Err(format!("formato de audio no soportado: {f:?}")),
         }.map_err(|e| e.to_string())?;
         stream.play().map_err(|e| e.to_string())?;
-        Ok(Audio { _stream: stream, shared, left_spec: Spectrum::new(), right_spec: Spectrum::new(), samples_l: Vec::with_capacity(N), samples_r: Vec::with_capacity(N), rate })
+        Ok(Audio { _stream: stream, shared, left_spec: Spectrum::new(), right_spec: Spectrum::new(), samples_l: Vec::with_capacity(N), samples_r: Vec::with_capacity(N), rate, last_restart: Instant::now() })
     }
+    /// Detecta si WASAPI dejó de entregar callbacks mientras el stream sigue activo.
+    /// El worker puede reconstruir el stream sin exigir pausar y reanudar la música.
+    pub fn should_restart(&mut self) -> bool {
+        let stale = self.shared.lock().unwrap().last.elapsed() > Duration::from_millis(1800);
+        if stale && self.last_restart.elapsed() > Duration::from_secs(10) {
+            self.last_restart = Instant::now();
+            true
+        } else {
+            false
+        }
+    }
+
     /// Combina ambos canales por magnitud, no por suma de muestras.
     pub fn bytes(&mut self) -> Vec<u8> {
         self.samples_l.clear();
