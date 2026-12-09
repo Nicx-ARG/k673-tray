@@ -415,7 +415,11 @@ impl Worker {
                 let changed = n != self.s;
                 let preset_changed = n.preset != self.s.preset;
                 self.s = n;
-                if preset_changed { self.apply_preset(); }
+                if preset_changed {
+                    self.pending_key_events.clear();
+                    self.key_shadow.fill(0.0);
+                    self.apply_preset();
+                }
                 if changed {
                     if let Err(e) = save_settings(&self.dir, &self.s) {
                         log(&self.dir, &format!("no se pudieron guardar los ajustes: {e}"));
@@ -556,6 +560,14 @@ impl Worker {
         let engine_ns = engine_started.elapsed().as_nanos();
 
         if self.needs_audio() && self.s.shadow_keys {
+            let duration = self.s.shadow_duration_ms.clamp(80, 1500) as f32 / 1000.0;
+            let decay = 4.605_170_2 / duration;
+            let strength = self.s.shadow_strength.min(100) as f32 / 100.0;
+            let release = (-dt.max(0.0) * decay).exp();
+            for shadow in &mut self.key_shadow {
+                *shadow *= release;
+            }
+            // La pulsación inicia en intensidad completa, sin consumir un frame de transición.
             for &index in &pressed_keys {
                 if let Some(key) = self.engine.keys().get(index) {
                     if data[key.off..key.off + 3].iter().any(|value| *value > 20) {
@@ -563,12 +575,7 @@ impl Worker {
                     }
                 }
             }
-            let duration = self.s.shadow_duration_ms.clamp(80, 1500) as f32 / 1000.0;
-            let decay = 4.605_170_2 / duration;
-            let strength = self.s.shadow_strength.min(100) as f32 / 100.0;
-            let release = (-dt.max(0.0) * decay).exp();
             for (index, key) in self.engine.keys().iter().enumerate() {
-                self.key_shadow[index] *= release;
                 let factor = 1.0 - self.key_shadow[index].clamp(0.0, 1.0) * strength;
                 for channel in &mut data[key.off..key.off + 3] {
                     *channel = (*channel as f32 * factor).round() as u8;
@@ -731,6 +738,7 @@ pub fn run(rx: Receiver<Cmd>, opener: Opener, dir: PathBuf, shared: Arc<Mutex<Sh
             w.audio = None;  // sin vista previa ni modo en vivo no hace falta capturar audio
             w.key_input_enabled.store(false, Ordering::Release);
             while w.key_rx.try_recv().is_ok() {}
+            w.pending_key_events.clear();
             match w.rx.recv() {
                 Ok(c) => {
                     // La vista previa estaba inactiva: no reproducir pulsaciones anteriores.
@@ -872,9 +880,9 @@ mod tests {
     #[test]
     fn settings_roundtrip_preserves_effect_speed_and_ui_preferences() {
         let dir = tmp("settings-speed");
-        let mut settings = Settings { speed: 175, bass_sens: 210, treble_sens: 185, link_bass_sens: true, link_treble_sens: false, shadow_keys: true, minimize_to_tray: false, ui_scale: 125, sidebar_width: 285, sidebar_open: false, ignored_keys: vec!["Esc".into(), "F1".into()], glass_opacity: 71, glass_mode: "blur".into(), preview_fps: 18, reduce_animations: true, color_picker_shape: "triangle".into(), custom_colors: vec![[12,34,56],[78,90,123]], ..Settings::default() };
+        let mut settings = Settings { speed: 175, bass_sens: 210, treble_sens: 185, link_bass_sens: true, link_treble_sens: false, shadow_keys: true, key_delay_ms: 65, shadow_strength: 88, shadow_duration_ms: 740, minimize_to_tray: false, ui_scale: 125, sidebar_width: 285, sidebar_open: false, ignored_keys: vec!["Esc".into(), "F1".into()], glass_opacity: 71, glass_mode: "blur".into(), preview_fps: 18, reduce_animations: true, color_picker_shape: "triangle".into(), custom_colors: vec![[12,34,56],[78,90,123]], ..Settings::default() };
         settings.set_per_preset(true);
-        settings.preset_options.insert("radial".into(), PresetOptions { speed: 65, ..PresetOptions::default() });
+        settings.preset_options.insert("radial".into(), PresetOptions { speed: 65, key_delay_ms: 30, shadow_strength: 45, shadow_duration_ms: 600, ..PresetOptions::default() });
         save_settings(&dir, &settings).unwrap();
         assert_eq!(load_settings(&dir), settings);
     }
@@ -885,20 +893,32 @@ mod tests {
         settings.set_per_preset(true);
         settings.speed = 175;
         settings.bright = 65;
+        settings.key_delay_ms = 45;
+        settings.shadow_strength = 90;
+        settings.shadow_duration_ms = 900;
 
         settings.select_preset("radial");
         assert_eq!(settings.speed, 175, "un preset nuevo hereda los valores actuales");
         settings.speed = 55;
         settings.bass_sens = 230;
+        settings.key_delay_ms = 110;
+        settings.shadow_strength = 35;
+        settings.shadow_duration_ms = 420;
 
         settings.select_preset("bruma");
         assert_eq!(settings.speed, 175);
         assert_eq!(settings.bright, 65);
         assert_eq!(settings.bass_sens, 140);
+        assert_eq!(settings.key_delay_ms, 45);
+        assert_eq!(settings.shadow_strength, 90);
+        assert_eq!(settings.shadow_duration_ms, 900);
 
         settings.select_preset("radial");
         assert_eq!(settings.speed, 55);
         assert_eq!(settings.bass_sens, 230);
+        assert_eq!(settings.key_delay_ms, 110);
+        assert_eq!(settings.shadow_strength, 35);
+        assert_eq!(settings.shadow_duration_ms, 420);
     }
 
     #[test]
