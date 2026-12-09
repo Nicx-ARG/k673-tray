@@ -179,18 +179,18 @@ fn color_picker_shape(ui: &mut egui::Ui, color: &mut [u8; 3], shape: &str) {
             );
 
             let (mut hue, mut saturation, mut value) = rgb_hsv(*color);
-            if (hue_response.clicked() || hue_response.dragged())
-                && let Some(pointer) = hue_response.interact_pointer_pos()
-            {
-                hue = (1.0 - (pointer.y - hue_rect.top()) / hue_rect.height()).clamp(0.0, 1.0);
-                *color = hsv_rgb(hue, saturation, value);
+            if hue_response.clicked() || hue_response.dragged() {
+                if let Some(pointer) = hue_response.interact_pointer_pos() {
+                    hue = (1.0 - (pointer.y - hue_rect.top()) / hue_rect.height()).clamp(0.0, 1.0);
+                    *color = hsv_rgb(hue, saturation, value);
+                }
             }
-            if (sv_response.clicked() || sv_response.dragged())
-                && let Some(pointer) = sv_response.interact_pointer_pos()
-            {
-                saturation = ((pointer.x - sv_rect.left()) / sv_rect.width()).clamp(0.0, 1.0);
-                value = (1.0 - (pointer.y - sv_rect.top()) / sv_rect.height()).clamp(0.0, 1.0);
-                *color = hsv_rgb(hue, saturation, value);
+            if sv_response.clicked() || sv_response.dragged() {
+                if let Some(pointer) = sv_response.interact_pointer_pos() {
+                    saturation = ((pointer.x - sv_rect.left()) / sv_rect.width()).clamp(0.0, 1.0);
+                    value = (1.0 - (pointer.y - sv_rect.top()) / sv_rect.height()).clamp(0.0, 1.0);
+                    *color = hsv_rgb(hue, saturation, value);
+                }
             }
 
             let painter = ui.painter_at(rect);
@@ -1581,7 +1581,7 @@ impl eframe::App for App {
         let preset_name=self.presets.iter().find(|p|p.id==self.s.preset)
             .map(|p|p.name.replace(" (audio)","")).unwrap_or_else(||"Sin preset".into());
         // Navegación principal: marca, selector segmentado y estado compacto.
-        let palette = palette;
+        let palette = self.palette();
         let status_lower = status.to_lowercase();
         let status_label = if status_lower.contains("reiniciando") || status_lower.contains("sin datos") {
             "Audio reiniciando"
