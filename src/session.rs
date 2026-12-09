@@ -551,7 +551,7 @@ impl Worker {
             if !proto::is_live_patched(&cur) {
                 return Ok("La configuracion actual no tiene cambios del modo en vivo: no se escribe nada".into());
             }
-            restore(&mut *dev, &base, &self.dir)?;
+            self.restore_device(dev, &base)?;
             Ok("Configuracion anterior restaurada y verificada".into())
         })();
         self.say(r.unwrap_or_else(|e| format!("No se pudo restaurar: {e}")));
@@ -637,6 +637,48 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    struct DisconnectedHid;
+    impl Hid for DisconnectedHid {
+        fn send(&mut self, _frame: &[u8]) -> Result<(), String> {
+            Err("HidD_SetFeature: dispositivo no conectado".into())
+        }
+        fn recv(&mut self) -> Result<Vec<u8>, String> {
+            Err("dispositivo no conectado".into())
+        }
+    }
+
+    #[test]
+    fn restore_reopens_the_keyboard_when_the_original_handle_is_disconnected() {
+        let dir = tmp("restore-reconnect");
+        let mut kb = FakeKb::new();
+        let base = proto::query(&mut kb, &proto::CONFIG_Q).unwrap();
+        save_base(&dir, &base).unwrap();
+        let live = proto::live_config(&base).unwrap();
+        proto::write_config_verified(&mut kb, &live).unwrap();
+        let reopened = kb.clone();
+        let mut opener: Opener = Box::new(move || Ok(Box::new(reopened.clone()) as Box<dyn Hid>));
+
+        restore_with_retries(Box::new(DisconnectedHid), &mut opener, &base, &dir).unwrap();
+
+        assert_eq!(kb.0.lock().unwrap().config, base);
+        assert!(!has_pending_base(&dir));
+    }
+
+    #[test]
+    fn restore_keeps_the_backup_when_the_keyboard_cannot_be_reopened() {
+        let dir = tmp("restore-still-disconnected");
+        let mut kb = FakeKb::new();
+        let base = proto::query(&mut kb, &proto::CONFIG_Q).unwrap();
+        save_base(&dir, &base).unwrap();
+        let mut opener: Opener = Box::new(|| Err("K673 no encontrado".into()));
+
+        let error = restore_with_retries(Box::new(DisconnectedHid), &mut opener, &base, &dir)
+            .unwrap_err();
+
+        assert!(error.contains("copia anterior sigue guardada"));
+        assert!(has_pending_base(&dir));
     }
 
     #[test]
