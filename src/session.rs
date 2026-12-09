@@ -961,6 +961,9 @@ mod tests {
         assert_eq!(loaded.sidebar_width, 230);
         assert_eq!(loaded.glass_opacity, 72);
         assert_eq!(loaded.preview_height, 210);
+        assert_eq!(loaded.key_delay_ms, 0);
+        assert_eq!(loaded.shadow_strength, 72);
+        assert_eq!(loaded.shadow_duration_ms, 320);
         assert!(!loaded.per_preset);
         assert!(loaded.preset_options.is_empty());
         assert!(loaded.ignored_keys.is_empty());
