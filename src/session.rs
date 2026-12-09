@@ -549,7 +549,7 @@ impl Worker {
         let opts = self.s.opts();
         let t = now.duration_since(self.t0).as_secs_f32();
         let engine_started = Instant::now();
-        let mut data = match self.engine.frame_with_key_delay(t, dt, bytes, &opts, &pressed_keys, self.s.key_delay_ms) {
+        let mut data = match self.engine.frame_with_keys(t, dt, bytes, &opts, &pressed_keys) {
             Ok(d) => d,
             Err(e) => return self.say(format!("Error del preset: {e}")),
         };
