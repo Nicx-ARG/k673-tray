@@ -606,7 +606,7 @@ mod tests {
     #[test]
     fn settings_roundtrip_preserves_effect_speed_and_ui_preferences() {
         let dir = tmp("settings-speed");
-        let mut settings = Settings { speed: 175, bass_sens: 210, minimize_to_tray: false, ui_scale: 125, sidebar_width: 285, sidebar_open: false, ignored_keys: vec!["Esc".into(), "F1".into()], glass_opacity: 71, ..Settings::default() };
+        let mut settings = Settings { speed: 175, bass_sens: 210, treble_sens: 185, link_bass_sens: true, link_treble_sens: false, shadow_keys: true, minimize_to_tray: false, ui_scale: 125, sidebar_width: 285, sidebar_open: false, ignored_keys: vec!["Esc".into(), "F1".into()], glass_opacity: 71, glass_mode: "blur".into(), preview_fps: 18, reduce_animations: true, color_picker_shape: "triangle".into(), custom_colors: vec![[12,34,56],[78,90,123]], ..Settings::default() };
         settings.set_per_preset(true);
         settings.preset_options.insert("radial".into(), PresetOptions { speed: 65, ..PresetOptions::default() });
         save_settings(&dir, &settings).unwrap();
@@ -642,6 +642,21 @@ mod tests {
         atomic_write(&path, b"old").unwrap();
         atomic_write(&path, b"new").unwrap();
         assert_eq!(fs::read(path).unwrap(), b"new");
+    }
+
+    #[test]
+    fn linked_band_sensitivities_follow_the_general_control() {
+        let mut settings = Settings::default();
+        settings.sens = 175;
+        settings.bass_sens = 70;
+        settings.treble_sens = 230;
+        settings.link_bass_sens = true;
+        settings.link_treble_sens = false;
+        let opts = settings.opts();
+        assert_eq!(opts.bass_sens, 1.75);
+        assert_eq!(opts.treble_sens, 2.30);
+        settings.link_treble_sens = true;
+        assert_eq!(settings.opts().treble_sens, 1.75);
     }
 
     #[test]
