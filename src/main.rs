@@ -10,9 +10,7 @@ mod update;
 use eframe::egui::{self, Align, Button, Color32, Layout, Pos2, Rect, RichText, Sense, Slider, Stroke, StrokeKind, TextEdit, Vec2};
 use engine::{Engine, KeyInfo, PresetInfo};
 use session::{Cmd, Settings, Shared};
-use std::{net::TcpListener, path::PathBuf, sync::{mpsc, Arc, Mutex}, thread::JoinHandle, time::Duration};
-#[cfg(target_os = "windows")]
-use std::time::Instant;
+use std::{net::TcpListener, path::PathBuf, sync::{mpsc, Arc, Mutex}, thread::JoinHandle, time::{Duration, Instant}};
 
 #[cfg(target_os = "windows")]
 use tray_icon::{menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem}, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -209,6 +207,7 @@ struct App {
     preview_drag_origin: Option<u32>,
     preview_height_drag: Option<u32>,
     applied_theme: String,
+    last_preview_ping: Instant,
 
 
     #[cfg(target_os = "windows")]
@@ -472,7 +471,7 @@ impl App {
         let applied_theme = s.theme.clone();
         Ok(App {
             sent:s.clone(), s, shared, tx, handle:Some(handle), presets, keys, dir,
-            pending, last_status:String::new(), window_hidden:false, settings_open:false, scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None, preview_height_drag:None, applied_theme,
+            pending, last_status:String::new(), window_hidden:false, settings_open:false, scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None, preview_height_drag:None, applied_theme, last_preview_ping:Instant::now(),
             update_tx, update_rx, update_busy:false, update_status:String::new(),
             update_available:None, update_downloaded:None,
             #[cfg(target_os = "windows")] tray_icon:None,
@@ -1067,7 +1066,15 @@ impl eframe::App for App {
             ctx.set_zoom_factor(target_zoom);
         }
 
-        if !self.window_hidden {let _=self.tx.send(Cmd::Ping);}
+        // El motor necesita una señal periódica, no una por cada repintado de egui.
+        // Mientras Preferencias está abierta no hay vista previa que mantener activa.
+        let preview_now = Instant::now();
+        if !self.window_hidden && !self.settings_open
+            && preview_now.duration_since(self.last_preview_ping) >= Duration::from_millis(250)
+        {
+            let _ = self.tx.send(Cmd::Ping);
+            self.last_preview_ping = preview_now;
+        }
 
         let (colors,status,running)={
             let sh=self.shared.lock().unwrap();

@@ -10,7 +10,7 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
-    sync::{mpsc::Receiver, Arc, Mutex},
+    sync::{atomic::{AtomicBool, Ordering}, mpsc::Receiver, Arc, Mutex},
     thread::sleep,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -183,6 +183,84 @@ pub struct Shared {
 pub type Opener = Box<dyn FnMut() -> Result<Box<dyn Hid>, String> + Send>;
 pub type Wake = Box<dyn Fn() + Send>;
 
+/// Intenta restaurar con el handle actual y luego con conexiones nuevas.
+/// Si el teclado se desconectó entre el último cuadro y la restauración,
+/// no se pierde la copia de seguridad y se vuelve a enumerar el dispositivo.
+fn restore_with_retries(
+    initial: Box<dyn Hid>,
+    opener: &mut Opener,
+    base: &[u8],
+    dir: &Path,
+) -> Result<(), String> {
+    let mut current = Some(initial);
+    let mut errors = Vec::new();
+    for attempt in 0..4 {
+        if current.is_none() {
+            sleep(Duration::from_millis(150 * (attempt as u64 + 1)));
+            match opener() {
+                Ok(dev) => current = Some(dev),
+                Err(error) => {
+                    errors.push(format!("reconexión {}: {error}", attempt + 1));
+                    continue;
+                }
+            }
+        }
+        let mut dev = current.take().expect("device was opened for this attempt");
+        match restore(&mut *dev, base, dir) {
+            Ok(()) => return Ok(()),
+            Err(error) => errors.push(format!("intento {}: {error}", attempt + 1)),
+        }
+    }
+    Err(format!(
+        "no se pudo restaurar tras cuatro intentos. La copia anterior sigue guardada. {}",
+        errors.join(" | ")
+    ))
+}
+
+/// Recuperación manual: reabre el K673, consulta su estado y solo restaura
+/// si la configuración sigue conteniendo el parche del modo en vivo.
+fn recover_backup_with_retries(
+    opener: &mut Opener,
+    base: &[u8],
+    dir: &Path,
+) -> Result<String, String> {
+    let mut errors = Vec::new();
+    for attempt in 0..4 {
+        if attempt > 0 {
+            sleep(Duration::from_millis(150 * (attempt as u64 + 1)));
+        }
+        let mut dev = match opener() {
+            Ok(dev) => dev,
+            Err(error) => {
+                errors.push(format!("reconexión {}: {error}", attempt + 1));
+                continue;
+            }
+        };
+        let current = match proto::query(&mut *dev, &proto::CONFIG_Q) {
+            Ok(config) => config,
+            Err(error) => {
+                errors.push(format!("lectura {}: {error}", attempt + 1));
+                continue;
+            }
+        };
+        if current == base {
+            let _ = fs::remove_file(base_path(dir));
+            return Ok("El teclado ya tiene la configuración anterior".into());
+        }
+        if !proto::is_live_patched(&current) {
+            return Ok("La configuración actual no tiene cambios del modo en vivo: no se escribe nada".into());
+        }
+        match restore(&mut *dev, base, dir) {
+            Ok(()) => return Ok("Configuración anterior restaurada y verificada".into()),
+            Err(error) => errors.push(format!("restauración {}: {error}", attempt + 1)),
+        }
+    }
+    Err(format!(
+        "no se pudo recuperar el teclado tras cuatro intentos. La copia anterior sigue guardada. {}",
+        errors.join(" | ")
+    ))
+}
+
 pub fn app_dir() -> PathBuf {
     let base = std::env::var("K673_TRAY_DIR").ok().map(PathBuf::from).or_else(|| std::env::var("APPDATA").ok().map(|a| PathBuf::from(a).join("k673-tray")));
     let d = base.unwrap_or_else(|| PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into())).join(".k673-tray"));
@@ -266,6 +344,7 @@ struct Live {
 struct Worker {
     rx: Receiver<Cmd>,
     key_rx: Receiver<String>,
+    key_input_enabled: Arc<AtomicBool>,
     key_shadow: Vec<f32>,
     opener: Opener,
     dir: PathBuf,
@@ -300,6 +379,13 @@ impl Worker {
     }
     fn needs_audio(&self) -> bool {
         self.engine.list().iter().any(|p| p.id == self.s.preset && p.audio)
+    }
+    fn needs_key_events(&self) -> bool {
+        matches!(self.s.preset.as_str(), "onda-tecla" | "destello-tecla" | "rastro-teclas")
+            || (self.needs_audio() && self.s.shadow_keys)
+    }
+    fn restore_device(&mut self, dev: Box<dyn Hid>, base: &[u8]) -> Result<(), String> {
+        restore_with_retries(dev, &mut self.opener, base, &self.dir)
     }
     fn handle(&mut self, c: Cmd) -> bool {
         match c {
@@ -368,14 +454,18 @@ impl Worker {
         let base = proto::query(&mut *dev, &proto::CONFIG_Q)?;
         save_base(&self.dir, &base)?;
         let entered = proto::live_config(&base).and_then(|c| proto::write_config_verified(&mut *dev, &c));
-        if let Err(e) = entered {
-            let _ = restore(&mut *dev, &base, &self.dir);
-            return Err(e);
+        if let Err(error) = entered {
+            return match self.restore_device(dev, &base) {
+                Ok(()) => Err(error),
+                Err(restore_error) => Err(format!("{error}. Además, {restore_error}")),
+            };
         }
         sleep(Duration::from_millis(400));  // el teclado repinta al cambiar de modo
-        if let Err(e) = proto::send_stream(&mut *dev, &[0u8; 378]) {
-            let _ = restore(&mut *dev, &base, &self.dir);
-            return Err(e);
+        if let Err(error) = proto::send_stream(&mut *dev, &[0u8; 378]) {
+            return match self.restore_device(dev, &base) {
+                Ok(()) => Err(error),
+                Err(restore_error) => Err(format!("{error}. Además, {restore_error}")),
+            };
         }
         self.next = Instant::now();
         self.stat_t = Instant::now();
@@ -396,6 +486,11 @@ impl Worker {
         let now = Instant::now();
         let dt = now.duration_since(self.last).as_secs_f32().min(0.25);
         self.last = now;
+        let wants_key_events = self.needs_key_events();
+        let was_enabled = self.key_input_enabled.swap(wants_key_events, Ordering::AcqRel);
+        if !wants_key_events || !was_enabled {
+            while self.key_rx.try_recv().is_ok() {}
+        }
         let mut pressed_keys = Vec::new();
         while let Ok(label) = self.key_rx.try_recv() {
             if let Some(index) = self.engine.keys().iter().position(|key| key.label == label) {
@@ -477,9 +572,9 @@ impl Worker {
     fn stop(&mut self) {
         let Some(mut l) = self.live.take() else { return };
         sleep(Duration::from_millis(100));
-        let msg = match restore(&mut *l.dev, &l.base, &self.dir) {
+        let msg = match self.restore_device(l.dev, &l.base) {
             Ok(()) => format!("Detenido ({} cuadros). Configuracion restaurada y verificada", l.frames),
-            Err(e) => format!("No se pudo restaurar ({e}). Usa Restaurar configuracion anterior"),
+            Err(e) => format!("No se pudo restaurar ({e}). Conecta el K673 y usa Restaurar configuracion anterior"),
         };
         self.shared.lock().unwrap().running = false;
         self.say(msg);
@@ -490,19 +585,7 @@ impl Worker {
             return self.say("Primero detene el modo en vivo");
         }
         let Some(base) = read_base(&self.dir) else { return self.say("No hay configuracion anterior guardada") };
-        let r = (|| -> Result<String, String> {
-            let mut dev = (self.opener)()?;
-            let cur = proto::query(&mut *dev, &proto::CONFIG_Q)?;
-            if cur == base {
-                let _ = fs::remove_file(base_path(&self.dir));
-                return Ok("El teclado ya tiene la configuracion anterior".into());
-            }
-            if !proto::is_live_patched(&cur) {
-                return Ok("La configuracion actual no tiene cambios del modo en vivo: no se escribe nada".into());
-            }
-            restore(&mut *dev, &base, &self.dir)?;
-            Ok("Configuracion anterior restaurada y verificada".into())
-        })();
+        let r = recover_backup_with_retries(&mut self.opener, &base, &self.dir);
         self.say(r.unwrap_or_else(|e| format!("No se pudo restaurar: {e}")));
     }
 }
@@ -527,15 +610,17 @@ pub fn run(rx: Receiver<Cmd>, opener: Opener, dir: PathBuf, shared: Arc<Mutex<Sh
     s.custom_colors.truncate(12);
     normalize_preset(&mut s, &engine);
     let now = Instant::now();
-    let key_rx = crate::hidio::key_events();
+    let (key_rx, key_input_enabled) = crate::hidio::key_events();
     let key_count = engine.keys().len();
-    let mut w = Worker { rx, key_rx, key_shadow: vec![0.0; key_count], opener, dir, shared, wake, s, engine, live: None, audio: None, audio_retry: now, preview_until: now, t0: now, last: now, next: now, stat_t: now, stat_n: 0, frames: 0 };
+    let mut w = Worker { rx, key_rx, key_input_enabled, key_shadow: vec![0.0; key_count], opener, dir, shared, wake, s, engine, live: None, audio: None, audio_retry: now, preview_until: now, t0: now, last: now, next: now, stat_t: now, stat_n: 0, frames: 0 };
     w.apply_preset();
     w.status("Listo".into());
     'main: loop {
         let active = w.live.is_some() || Instant::now() < w.preview_until;
         if !active {
             w.audio = None;  // sin vista previa ni modo en vivo no hace falta capturar audio
+            w.key_input_enabled.store(false, Ordering::Release);
+            while w.key_rx.try_recv().is_ok() {}
             match w.rx.recv() {
                 Ok(c) => {
                     // La vista previa estaba inactiva: no reproducir pulsaciones anteriores.
@@ -555,6 +640,7 @@ pub fn run(rx: Receiver<Cmd>, opener: Opener, dir: PathBuf, shared: Arc<Mutex<Sh
         }
         w.tick();
     }
+    w.key_input_enabled.store(false, Ordering::Release);
     w.stop();
     let mut sh = w.shared.lock().unwrap();
     sh.done = true;
@@ -583,6 +669,74 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    struct DisconnectedHid;
+    impl Hid for DisconnectedHid {
+        fn send(&mut self, _frame: &[u8]) -> Result<(), String> {
+            Err("HidD_SetFeature: dispositivo no conectado".into())
+        }
+        fn recv(&mut self) -> Result<Vec<u8>, String> {
+            Err("dispositivo no conectado".into())
+        }
+    }
+
+    #[test]
+    fn restore_reopens_the_keyboard_when_the_original_handle_is_disconnected() {
+        let dir = tmp("restore-reconnect");
+        let mut kb = FakeKb::new();
+        let base = proto::query(&mut kb, &proto::CONFIG_Q).unwrap();
+        save_base(&dir, &base).unwrap();
+        let live = proto::live_config(&base).unwrap();
+        proto::write_config_verified(&mut kb, &live).unwrap();
+        let reopened = kb.clone();
+        let mut opener: Opener = Box::new(move || Ok(Box::new(reopened.clone()) as Box<dyn Hid>));
+
+        restore_with_retries(Box::new(DisconnectedHid), &mut opener, &base, &dir).unwrap();
+
+        assert_eq!(kb.0.lock().unwrap().config, base);
+        assert!(!has_pending_base(&dir));
+    }
+
+    #[test]
+    fn manual_recovery_reopens_after_the_first_connection_fails() {
+        let dir = tmp("manual-recovery-reconnect");
+        let mut kb = FakeKb::new();
+        let base = proto::query(&mut kb, &proto::CONFIG_Q).unwrap();
+        save_base(&dir, &base).unwrap();
+        let live = proto::live_config(&base).unwrap();
+        proto::write_config_verified(&mut kb, &live).unwrap();
+
+        let mut attempts = 0;
+        let reopened = kb.clone();
+        let mut opener: Opener = Box::new(move || {
+            attempts += 1;
+            if attempts == 1 {
+                Err("HidD_SetFeature: dispositivo no conectado".into())
+            } else {
+                Ok(Box::new(reopened.clone()) as Box<dyn Hid>)
+            }
+        });
+
+        let status = recover_backup_with_retries(&mut opener, &base, &dir).unwrap();
+        assert!(status.contains("restaurada y verificada"));
+        assert_eq!(kb.0.lock().unwrap().config, base);
+        assert!(!has_pending_base(&dir));
+    }
+
+    #[test]
+    fn restore_keeps_the_backup_when_the_keyboard_cannot_be_reopened() {
+        let dir = tmp("restore-still-disconnected");
+        let mut kb = FakeKb::new();
+        let base = proto::query(&mut kb, &proto::CONFIG_Q).unwrap();
+        save_base(&dir, &base).unwrap();
+        let mut opener: Opener = Box::new(|| Err("K673 no encontrado".into()));
+
+        let error = restore_with_retries(Box::new(DisconnectedHid), &mut opener, &base, &dir)
+            .unwrap_err();
+
+        assert!(error.contains("copia anterior sigue guardada"));
+        assert!(has_pending_base(&dir));
     }
 
     #[test]
