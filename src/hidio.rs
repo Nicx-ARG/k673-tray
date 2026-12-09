@@ -80,6 +80,7 @@ pub fn key_events() -> (Receiver<String>, Arc<AtomicBool>) {
             }
 
             if device.is_none() {
+                let _ = api.refresh_devices();
                 for info in api.device_list().filter(|d|
                     d.vendor_id() == 0x258a && d.product_id() == 0x010c &&
                     d.usage_page() == 0x01 && d.usage() == 0x06
