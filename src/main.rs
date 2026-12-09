@@ -684,9 +684,9 @@ impl App {
                         self.s.preset.as_str(),
                         "onda-tecla" | "destello-tecla" | "rastro-teclas" | "halo-tecla" | "eco-tecla"
                     );
-                    if key_reactive {
+                    if key_reactive || (audio && self.s.shadow_keys) {
                         ui.add_space(8.0);
-                        ui.label("Retardo de respuesta").on_hover_text("Espera configurable entre la pulsación física y el inicio del efecto.");
+                        ui.label("Retardo de respuesta").on_hover_text("Espera configurable entre la pulsación física y la reacción del efecto.");
                         ui.add(Slider::new(&mut self.s.key_delay_ms, 0..=150).suffix(" ms").trailing_fill(true));
                     }
                     if audio && self.s.shadow_keys {
