@@ -376,8 +376,8 @@ fn apply_window_backdrop(mode: &str, opacity: u8) -> bool {
     unsafe { EnumWindows(Some(find_app_window), &mut search as *mut _ as isize); }
     if search.hwnd.is_null() { return false; }
 
-    // Mica es un backdrop nativo de DWM (Windows 11). En versiones anteriores
-    // se degrada a Acrylic cálido para no dejar la ventana sin fondo.
+    // Mica es un backdrop nativo de DWM (Windows 11). En Windows 10,
+    // donde no está disponible, se degrada al Acrylic clásico.
     if mode == "mica" {
         let backdrop: u32 = 2; // DWMSBT_MAINWINDOW
         let hr = unsafe {
@@ -401,13 +401,10 @@ fn apply_window_backdrop(mode: &str, opacity: u8) -> bool {
         }
     }
 
-    // Accent policy: Acrylic tiene tres tintes distintos; blur conserva el fondo
-    // oscuro y opaco de Windows. El alpha controla el tinte, no el radio de blur.
+    // Si Mica no está disponible, Accent Policy aplica Acrylic clásico.
+    // Desenfoque conserva su propio modo; el alpha controla el tinte.
     let alpha = ((opacity as u32 * 255) / 100).min(255);
     let (state, rgb) = match mode {
-        "acrylic-warm" => (4, (43u32, 31u32, 23u32)),
-        "acrylic-dark" => (4, (12u32, 14u32, 18u32)),
-        "mica" => (4, (43u32, 31u32, 23u32)),
         "blur" => (3, (12u32, 15u32, 20u32)),
         "none" => (0, (0u32, 0u32, 0u32)),
         _ => (4, (20u32, 22u32, 24u32)),
@@ -952,6 +949,10 @@ impl App {
         let mut s = session::load_settings(&dir);
         if !s.glass_enabled { s.glass_mode = "none".into(); }
         if s.glass_mode == "none" { s.glass_enabled = false; }
+        // Normalizar variantes experimentales anteriores al selector definitivo.
+        if s.glass_mode == "acrylic-warm" || s.glass_mode == "acrylic-dark" {
+            s.glass_mode = "acrylic".into();
+        }
         // La versión anterior guardaba "grafito" aunque el tema visible fuera carbón cálido.
         // Migrarlo conserva la apariencia actual y deja disponibles las variantes anteriores.
         if s.theme == "grafito" { s.theme = "carbon-calido".into(); }
@@ -1424,19 +1425,15 @@ impl App {
                                 .height(140.0)
                                 .selected_text(match self.s.glass_mode.as_str() {
                                     "blur" => "Desenfoque",
-                                    "acrylic-warm" => "Acrylic cálido",
-                                    "acrylic-dark" => "Acrylic oscuro",
-                                    "mica" => "Mica (Windows 11)",
+                                    "mica" => "Mica",
                                     "none" => "Opaco",
-                                    _ => "Acrylic clásico",
+                                    _ => "Acrylic",
                                 })
                                 .show_ui(ui, |ui| {
                                     egui::ScrollArea::vertical().max_height(130.0).show(ui, |ui| {
-                                        ui.selectable_value(&mut self.s.glass_mode, "acrylic".into(), "Acrylic clásico");
-                                        ui.selectable_value(&mut self.s.glass_mode, "acrylic-warm".into(), "Acrylic cálido");
-                                        ui.selectable_value(&mut self.s.glass_mode, "acrylic-dark".into(), "Acrylic oscuro");
+                                        ui.selectable_value(&mut self.s.glass_mode, "acrylic".into(), "Acrylic");
                                         ui.selectable_value(&mut self.s.glass_mode, "blur".into(), "Desenfoque");
-                                        ui.selectable_value(&mut self.s.glass_mode, "mica".into(), "Mica (Windows 11)");
+                                        ui.selectable_value(&mut self.s.glass_mode, "mica".into(), "Mica");
                                         ui.selectable_value(&mut self.s.glass_mode, "none".into(), "Opaco");
                                     });
                                 });
@@ -1446,12 +1443,10 @@ impl App {
                             });
                             ui.label(
                                 RichText::new(match self.s.glass_mode.as_str() {
-                                    "blur" => "Desenfoque básico de Windows, con la paleta del tema.",
-                                    "acrylic-warm" => "Acrylic con un tinte cálido, compatible con todos los temas.",
-                                    "acrylic-dark" => "Acrylic con un tinte oscuro y neutro.",
-                                    "mica" => "Material Mica de Windows 11. En Windows 10 usa Acrylic cálido.",
+                                    "blur" => "Desenfoque básico de Windows, compatible con todos los temas.",
+                                    "mica" => "Material Mica de Windows 11. En Windows 10 se usa Acrylic.",
                                     "none" => "Fondo sólido, sin composición translúcida.",
-                                    _ => "Acrylic clásico con tinte neutro, compatible con todos los temas.",
+                                    _ => "Acrylic con tinte neutro, compatible con todos los temas.",
                                 })
                                 .size(11.0)
                                 .color(palette.muted),
@@ -1630,10 +1625,12 @@ impl eframe::App for App {
             let startup_retry = now < self.glass_retry_until;
             let glass_mode = if self.s.glass_enabled { self.s.glass_mode.as_str() } else { "none" };
             let mode_code = match glass_mode {
-                "acrylic" => 1u32, "blur" => 2u32, "acrylic-warm" => 3u32,
-                "acrylic-dark" => 4u32, "mica" => 5u32, _ => 0u32
+                "acrylic" => 1u32,
+                "blur" => 2u32,
+                "mica" => 3u32,
+                _ => 0u32,
             };
-            let opacity = if mode_code == 0 || mode_code == 5 { 0 } else { self.s.glass_opacity.clamp(20, 90) as u8 };
+            let opacity = if mode_code == 0 || mode_code == 3 { 0 } else { self.s.glass_opacity.clamp(20, 90) as u8 };
             let target_glass = (mode_code << 8) | opacity as u32;
             let settings_changed = self.glass_applied != target_glass;
             if (startup_retry || settings_changed) && now >= self.glass_next_attempt {
