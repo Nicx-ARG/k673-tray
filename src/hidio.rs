@@ -1,7 +1,9 @@
 //! Acceso real al teclado con hidapi. Se prueban las interfaces con el VID:PID hasta que una responda con la identidad.
 use crate::proto::{self, Hid, FRAME_LEN, IDENTITY, IDENTITY_Q, REPORT_ID};
 use hidapi::{HidApi, HidDevice};
-use std::{collections::HashSet, sync::mpsc::{self, Receiver}, thread, time::Duration};
+use std::sync::mpsc::{self, Receiver};
+ #[cfg(target_os = "windows")]
+ use std::{collections::HashSet, thread, time::Duration};
 
 pub struct Dev(HidDevice);
 impl Hid for Dev {
@@ -136,4 +138,19 @@ fn keyboard_label(code: u8) -> Option<&'static str> {
         0xE4 => "RCtrl", 0xE5 => "RShift", 0xE6 => "RAlt",
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod keyboard_tests {
+    use super::keyboard_label;
+
+    #[test]
+    fn standard_hid_usages_map_to_the_keyboard_layout() {
+        assert_eq!(keyboard_label(0x04), Some("A"));
+        assert_eq!(keyboard_label(0x1D), Some("Z"));
+        assert_eq!(keyboard_label(0x33), Some("Ñ"));
+        assert_eq!(keyboard_label(0x3A), Some("F1"));
+        assert_eq!(keyboard_label(0xE5), Some("RShift"));
+        assert_eq!(keyboard_label(0xFF), None);
+    }
 }
