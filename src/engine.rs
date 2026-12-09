@@ -144,7 +144,7 @@ mod tests {
         }
     }
     #[test]
-    fn spectral_waterfall_reacts_to_loud_bytes() {
+    fn equalizer_reacts_to_loud_bytes() {
         let mut e = Engine::new().unwrap();
         e.set_preset("equalizador", 48000).unwrap();
         let quiet = e.frame(0.0, 0.03, vec![0u8; 2048], &opts()).unwrap();
@@ -177,7 +177,7 @@ mod tests {
         let mut full = vec![0u8; 2048];
         for value in full.iter_mut().take(850).skip(2) { *value = 255; }
 
-        for (id, signal) in [("equalizador", full), ("matriz", mids), ("resonancia", full)] {
+        for (id, signal) in [("equalizador", full.clone()), ("matriz", mids), ("resonancia", full)] {
             e.set_preset(id, 48000).unwrap();
             let mut frame = vec![0u8; 378];
             for step in 0..10 {
