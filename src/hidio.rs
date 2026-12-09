@@ -1,6 +1,7 @@
 //! Acceso real al teclado con hidapi. Se prueban las interfaces con el VID:PID hasta que una responda con la identidad.
 use crate::proto::{self, Hid, FRAME_LEN, IDENTITY, IDENTITY_Q, REPORT_ID};
 use hidapi::{HidApi, HidDevice};
+use std::{collections::HashSet, sync::mpsc::{self, Receiver}, thread, time::Duration};
 
 pub struct Dev(HidDevice);
 impl Hid for Dev {
@@ -48,5 +49,91 @@ pub fn opener() -> crate::session::Opener {
             None => api = Some(HidApi::new().map_err(|e| e.to_string())?),
         }
         find(api.as_ref().unwrap()).map(|d| Box::new(d) as Box<dyn Hid>)
+    })
+}
+
+/// Escucha únicamente la colección HID de teclado del K673 (VID/PID propio).
+/// No instala un hook global ni captura lo que se escribe en otras aplicaciones.
+pub fn key_events() -> Receiver<String> {
+    let (tx, rx) = mpsc::channel();
+    #[cfg(target_os = "windows")]
+    thread::spawn(move || {
+        let Ok(mut api) = HidApi::new() else { return; };
+        loop {
+            let mut device = None;
+            for info in api.device_list().filter(|d|
+                d.vendor_id() == 0x258a && d.product_id() == 0x010c &&
+                d.usage_page() == 0x01 && d.usage() == 0x06
+            ) {
+                if let Ok(opened) = api.open_path(info.path()) {
+                    device = Some(opened);
+                    break;
+                }
+            }
+            let Some(mut dev) = device else {
+                let _ = api.refresh_devices();
+                thread::sleep(Duration::from_millis(1200));
+                continue;
+            };
+            let mut previous = HashSet::<u8>::new();
+            let mut report = [0u8; 64];
+            loop {
+                let count = match dev.read_timeout(&mut report, 150) {
+                    Ok(0) => continue,
+                    Ok(n) => n,
+                    Err(_) => break,
+                };
+                // Report estándar de teclado: modificadores, byte reservado y seis usages.
+                // Si el descriptor incluye Report ID, se omite el primer byte.
+                let base = if count >= 9 { 1 } else { 0 };
+                if count < base + 3 { continue; }
+                let mut current = HashSet::<u8>::new();
+                let modifiers = report[base];
+                for bit in 0..8 {
+                    if modifiers & (1 << bit) != 0 {
+                        current.insert(0xE0 + bit as u8);
+                    }
+                }
+                for code in report[base + 2..count.min(base + 8)].iter().copied() {
+                    // 0x01-0x03 representan error/rollover, no una tecla individual.
+                    if code >= 0x04 { current.insert(code); }
+                }
+                for code in current.difference(&previous).copied() {
+                    if let Some(label) = keyboard_label(code) {
+                        if tx.send(label.to_owned()).is_err() { return; }
+                    }
+                }
+                previous = current;
+            }
+            let _ = api.refresh_devices();
+            thread::sleep(Duration::from_millis(250));
+        }
+    });
+    #[cfg(not(target_os = "windows"))]
+    drop(tx);
+    rx
+}
+
+fn keyboard_label(code: u8) -> Option<&'static str> {
+    const LETTERS: [&str; 26] = [
+        "A","B","C","D","E","F","G","H","I","J","K","L","M",
+        "N","O","P","Q","R","S","T","U","V","W","X","Y","Z"
+    ];
+    const DIGITS: [&str; 10] = ["1","2","3","4","5","6","7","8","9","0"];
+    if (0x04..=0x1D).contains(&code) { return Some(LETTERS[(code - 0x04) as usize]); }
+    if (0x1E..=0x27).contains(&code) { return Some(DIGITS[(code - 0x1E) as usize]); }
+    Some(match code {
+        0x28 => "Enter", 0x29 => "Esc", 0x2A => "Backspace", 0x2B => "Tab",
+        0x2C => "Space", 0x2D => "-", 0x2E => "=", 0x2F => "[", 0x30 => "]",
+        0x31 => "\\", 0x33 => "Ñ", 0x34 => "'", 0x35 => "`", 0x36 => ",",
+        0x37 => ".", 0x38 => "/", 0x39 => "CapsLock",
+        0x3A => "F1", 0x3B => "F2", 0x3C => "F3", 0x3D => "F4",
+        0x3E => "F5", 0x3F => "F6", 0x40 => "F7", 0x41 => "F8",
+        0x42 => "F9", 0x43 => "F10", 0x44 => "F11", 0x45 => "F12",
+        0x49 => "Insert", 0x4C => "Delete", 0x4B => "PgUp", 0x4E => "PgDn",
+        0x4F => "Right", 0x50 => "Left", 0x51 => "Down", 0x52 => "Up",
+        0xE0 => "LCtrl", 0xE1 => "LShift", 0xE2 => "LAlt", 0xE3 => "LWin",
+        0xE4 => "RCtrl", 0xE5 => "RShift", 0xE6 => "RAlt",
+        _ => return None,
     })
 }
