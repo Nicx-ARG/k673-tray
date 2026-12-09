@@ -128,30 +128,30 @@ const LIVE = (() => {
 
     // Efectos reactivos: se disparan con pulsaciones recibidas desde el propio K673.
     { id: "onda-tecla", name: "Onda de tecla", audio: false, init: () => ({ waves: [] }),
-      prep: (s, t, dt, a, keys) => {
-        const step = Math.min(Math.max(dt, 0), 0.1);
+      prep: (s,t,dt,a,keys) => {
+        const step = Math.min(Math.max(dt,0),0.1);
+        for (const wave of s.waves) wave.age += step;
         for (const index of keys) {
-          const p = PTS[index];
-          if (p) s.waves.push({ x: p.x, y: p.y, age: 0 });
+          const origin = PTS[index];
+          if (origin) s.waves.push({x:origin.x,y:origin.y,age:0});
         }
         let write = 0;
-        for (let i = 0; i < s.waves.length; i++) {
-          const wave = s.waves[i];
-          wave.age += step;
-          if (wave.age < 0.82) s.waves[write++] = wave;
+        for (let i=0; i<s.waves.length && write<12; i++) {
+          if (s.waves[i].age<0.98) s.waves[write++]=s.waves[i];
         }
-        s.waves.length = Math.min(write, 10);
+        s.waves.length=write;
       },
-      px: (s, p) => {
-        let energy = 0;
-        for (const w of s.waves) {
-          const d = Math.hypot((p.x - w.x) * 0.82, (p.y - w.y) * 2.615);
-          const radius = w.age * 22;
-          const ring = Math.exp(-Math.pow((d - radius) / 5.2, 2)) * Math.exp(-w.age * 3.5);
-          const core = Math.exp(-d * d / 18) * Math.exp(-w.age * 6.0) * 0.22;
-          energy = Math.max(energy, ring, core);
+      px: (s,p) => {
+        let energy=0;
+        for (const wave of s.waves) {
+          const d=Math.hypot((p.x-wave.x)*0.82,(p.y-wave.y)*2.615);
+          const radius=wave.age*29;
+          const outer=Math.exp(-Math.pow((d-radius)/3.8,2))*Math.exp(-wave.age*2.5);
+          const inner=Math.exp(-Math.pow((d-radius*0.72)/5.8,2))*Math.exp(-wave.age*3.8)*0.42;
+          const center=Math.exp(-d*d/13)*Math.exp(-wave.age*8)*0.16;
+          energy=Math.max(energy,outer,inner,center);
         }
-        return hsv(0.54, 0.72, energy * 0.48);
+        return hsv(0.53,0.76,energy*0.72);
       } },
     { id: "destello-tecla", name: "Destello de tecla", audio: false, init: () => ({ light: new Float32Array(PTS.length) }),
       prep: (s, t, dt, a, keys) => {
@@ -160,39 +160,45 @@ const LIVE = (() => {
         for (const index of keys) if (index >= 0 && index < s.light.length) s.light[index] = 1;
       },
       px: (s, p) => hsv(0.52, 0.72, s.light[p.i] * 0.78) },
-    { id: "rastro-teclas", name: "Rastro de teclas", audio: false, init: () => ({ trail: [] }),
-      prep: (s, t, dt, a, keys) => {
-        const step = Math.min(Math.max(dt, 0), 0.1);
-        for (const item of s.trail) item.age += step;
-        for (const index of keys) if (PTS[index]) s.trail.unshift({ index, age: 0 });
-        let write = 0;
-        for (let i = 0; i < s.trail.length && write < 12; i++) {
-          const item = s.trail[i];
-          if (item.age < 1.25) s.trail[write++] = item;
+    { id: "rastro-teclas", name: "Rastro de teclas", audio: false, init: () => ({trail:[],last:null}),
+      prep: (s,t,dt,a,keys) => {
+        const step=Math.min(Math.max(dt,0),0.1);
+        for (const segment of s.trail) segment.age+=step;
+        for (const index of keys) {
+          const point=PTS[index];
+          if (!point) continue;
+          const previous=s.last;
+          const distance=previous ? Math.hypot((point.x-previous.x)*0.82,(point.y-previous.y)*2.615) : Infinity;
+          const from=previous && distance<32 ? previous : {x:point.x-12,y:point.y+3.2};
+          s.trail.unshift({x1:from.x,y1:from.y,x2:point.x,y2:point.y,age:0});
+          s.last={x:point.x,y:point.y};
         }
-        s.trail.length = write;
+        let write=0;
+        for (let i=0;i<s.trail.length && write<9;i++) {
+          if (s.trail[i].age<0.72) s.trail[write++]=s.trail[i];
+        }
+        s.trail.length=write;
       },
-      px: (s, p) => {
-        let energy = 0;
-        for (let i = 0; i < s.trail.length; i++) {
-          const item = s.trail[i];
-          const origin = PTS[item.index];
-          if (!origin) continue;
-          const ageFade = Math.exp(-item.age * 2.7) * Math.pow(0.9, i);
-          const dx = (p.x - origin.x) * 0.82;
-          const dy = (p.y - origin.y) * 2.615;
-          const halo = Math.exp(-(dx * dx + dy * dy) / 34) * ageFade;
-          energy = Math.max(energy, halo);
-          const next = s.trail[i + 1] && PTS[s.trail[i + 1].index];
-          if (next && Math.hypot((next.x - origin.x) * 0.82, (next.y - origin.y) * 2.615) < 22) {
-            const vx = (next.x - origin.x) * 0.82, vy = (next.y - origin.y) * 2.615;
-            const length2 = vx * vx + vy * vy;
-            const projection = length2 > 0 ? clamp((dx * vx + dy * vy) / length2, 0, 1) : 0;
-            const distance2 = (dx - projection * vx) ** 2 + (dy - projection * vy) ** 2;
-            energy = Math.max(energy, Math.exp(-distance2 / 13) * ageFade * 0.62);
-          }
+      px: (s,p) => {
+        let energy=0;
+        for (let i=0;i<s.trail.length;i++) {
+          const segment=s.trail[i];
+          const ax=segment.x1*0.82, ay=segment.y1*2.615;
+          const bx=segment.x2*0.82, by=segment.y2*2.615;
+          const px=p.x*0.82, py=p.y*2.615;
+          const vx=bx-ax, vy=by-ay, length2=vx*vx+vy*vy;
+          const projection=length2>0 ? clamp(((px-ax)*vx+(py-ay)*vy)/length2,0,1) : 1;
+          const dx=px-(ax+projection*vx), dy=py-(ay+projection*vy);
+          const distance2=dx*dx+dy*dy;
+          const fade=Math.exp(-segment.age*3.1)*Math.pow(0.82,i);
+          const ribbon=Math.exp(-distance2/18)*fade*0.58;
+          const travel=clamp(segment.age/0.42);
+          const headX=ax+vx*travel, headY=ay+vy*travel;
+          const headDistance2=(px-headX)**2+(py-headY)**2;
+          const comet=Math.exp(-headDistance2/7.5)*Math.exp(-segment.age*2.1)*0.95;
+          energy=Math.max(energy,ribbon,comet);
         }
-        return hsv(0.59, 0.66, energy * 0.72);
+        return hsv(0.57,0.68,energy*0.82);
       } },
     { id: "halo-tecla", name: "Halo de tecla", audio: false, init: () => ({ pulses: [] }),
       prep: (s, t, dt, a, keys) => {
