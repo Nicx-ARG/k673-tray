@@ -8,11 +8,11 @@ var G = { p: null, st: null, an: null };
 function presetList() { return LIVE.PRESETS.map(p => p.id + "|" + p.name + "|" + (p.audio ? 1 : 0)).join("\n"); }
 function keyList() { return K673.KEYS.map(k => [k.label, k.off, k.x, k.y, k.w, k.h].join("|")).join("\n"); }
 function setPreset(id, rate) { G.p = LIVE.PRESETS.find(x => x.id === id); G.st = G.p.init ? G.p.init() : {}; G.an = LIVE.makeAnalyzer(rate, 4096); }
-function frame(n, bytes) {
-  const a = G.p.audio ? G.an.update(bytes, n[1], n[2], n[10]) : LIVE.SILENT;
+function frame(n, bytes, keys) {
+  const a = G.p.audio ? G.an.update(bytes, n[1], n[2], n[10], n[11]) : LIVE.SILENT;
   const opt = { floor: n[4], tint: n[8] ? [n[5], n[6], n[7]] : null };
   const speed = Math.min(2.0, Math.max(0.25, n[9]));
-  return Array.from(LIVE.renderFrame(G.p, G.st, n[0] * speed, n[1] * speed, a, n[3], opt).data);
+  return Array.from(LIVE.renderFrame(G.p, G.st, n[0] * speed, n[1] * speed, a, n[3], opt, keys).data);
 }
 "#;
 
@@ -40,6 +40,7 @@ pub struct Opts {
     pub tint: Option<[u8; 3]>,
     pub speed: f32,
     pub bass_sens: f32,
+    pub treble_sens: f32,
 }
 
 pub struct Engine {
@@ -93,9 +94,13 @@ impl Engine {
     }
     /// Un cuadro de 378 bytes. `bytes`: espectro de 1024 valores (se ignora si el preset no usa audio).
     pub fn frame(&mut self, t: f32, dt: f32, bytes: Vec<u8>, o: &Opts) -> Result<Vec<u8>, String> {
+        self.frame_with_keys(t, dt, bytes, o, &[])
+    }
+    pub fn frame_with_keys(&mut self, t: f32, dt: f32, bytes: Vec<u8>, o: &Opts, keys: &[usize]) -> Result<Vec<u8>, String> {
         let t3 = o.tint.unwrap_or([0, 0, 0]);
-        let n: Vec<f64> = vec![t as f64, dt as f64, o.sens as f64, o.master as f64, o.floor as f64, t3[0] as f64, t3[1] as f64, t3[2] as f64, o.tint.is_some() as u8 as f64, o.speed as f64, o.bass_sens as f64];
-        let out: Vec<u8> = js(self.ctx.with(|c| c.globals().get::<_, Function>("frame")?.call((n, bytes))))?;
+        let n: Vec<f64> = vec![t as f64, dt as f64, o.sens as f64, o.master as f64, o.floor as f64, t3[0] as f64, t3[1] as f64, t3[2] as f64, o.tint.is_some() as u8 as f64, o.speed as f64, o.bass_sens as f64, o.treble_sens as f64];
+        let key_events = keys.to_vec();
+        let out: Vec<u8> = js(self.ctx.with(|c| c.globals().get::<_, Function>("frame")?.call((n, bytes, key_events))))?;
         if out.len() != 378 {
             return Err(format!("el preset devolvio {} bytes en vez de 378", out.len()));
         }
@@ -107,7 +112,7 @@ impl Engine {
 mod tests {
     use super::*;
     pub fn opts() -> Opts {
-        Opts { sens: 1.0, master: 0.8, floor: 0.0, tint: None, speed: 1.0, bass_sens: 1.4 }
+        Opts { sens: 1.0, master: 0.8, floor: 0.0, tint: None, speed: 1.0, bass_sens: 1.4, treble_sens: 1.0 }
     }
     #[test]
     fn all_presets_render_valid_frames() {
