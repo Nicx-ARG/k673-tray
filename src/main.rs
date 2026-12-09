@@ -960,8 +960,9 @@ impl App {
     fn settings_panel(&mut self, ui: &mut egui::Ui, audio: bool) {
         let palette = self.palette();
         ui.columns(2, |columns| {
-            let controls = &mut columns[0];
-            let color_controls = &mut columns[1];
+            let (left_column, right_column) = columns.split_at_mut(1);
+            let controls = &mut left_column[0];
+            let color_controls = &mut right_column[0];
 
             card(controls, |ui| {
                 ui.label(RichText::new("Ajustes del efecto").size(15.0).strong().color(palette.text));
@@ -1156,17 +1157,19 @@ impl App {
         let side_space = ((ui.available_width() - content_width) * 0.5).max(0.0);
         let keyboard_keys = self.keys.clone();
         let palette = self.palette();
+        let content_height = ui.available_height();
 
         ui.horizontal(|row| {
             row.add_space(side_space);
             row.allocate_ui_with_layout(
-                Vec2::new(content_width, ui.available_height()),
+                Vec2::new(content_width, content_height),
                 Layout::top_down(Align::Min),
                 |content| {
                     content.spacing_mut().item_spacing.x = 16.0;
                     content.columns(2, |columns| {
-                        let appearance = &mut columns[0];
-                        let system = &mut columns[1];
+                        let (left_column, right_column) = columns.split_at_mut(1);
+                        let appearance = &mut left_column[0];
+                        let system = &mut right_column[0];
 
                         card(appearance, |ui| {
                             ui.label(RichText::new("Escala de interfaz").size(15.0).strong().color(palette.text));
