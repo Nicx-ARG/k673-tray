@@ -1027,10 +1027,13 @@ impl eframe::App for App {
         {
             let now = Instant::now();
             let startup_retry = now < self.glass_retry_until;
-            let target_glass = if self.s.glass_enabled { self.s.glass_opacity } else { 0 };
+            let glass_mode = if self.s.glass_enabled { self.s.glass_mode.as_str() } else { "none" };
+            let mode_code = match glass_mode { "acrylic" => 1u32, "blur" => 2u32, _ => 0u32 };
+            let opacity = if mode_code == 0 { 0 } else { self.s.glass_opacity.clamp(20, 90) as u8 };
+            let target_glass = (mode_code << 8) | opacity as u32;
             let settings_changed = self.glass_applied != target_glass;
             if (startup_retry || settings_changed) && now >= self.glass_next_attempt {
-                if apply_acrylic_backdrop(if self.s.glass_enabled { self.s.glass_opacity.clamp(20, 90) as u8 } else { 0 }) {
+                if apply_window_backdrop(glass_mode, opacity) {
                     self.glass_applied = target_glass;
                 }
                 // Windows puede aceptar la política antes de que la ventana termine
@@ -1044,6 +1047,12 @@ impl eframe::App for App {
         if self.applied_theme != self.s.theme {
             configure_theme(ctx, &self.s.theme);
             self.applied_theme = self.s.theme.clone();
+        }
+        let animation_time = if self.s.reduce_animations { 0.0 } else { 0.28 };
+        if (ctx.style().animation_time - animation_time).abs() > 0.001 {
+            let mut style = (*ctx.style()).clone();
+            style.animation_time = animation_time;
+            ctx.set_style(style);
         }
         let zoom_delta = ctx.input(|input| input.zoom_delta());
         if zoom_delta.is_finite() && (zoom_delta - 1.0).abs() > 0.001 {
@@ -1172,7 +1181,7 @@ impl eframe::App for App {
                                                 let selection = library.ctx().animate_bool_with_time(
                                                     egui::Id::new(("preset-selection", p.id.clone())),
                                                     selected,
-                                                    0.18,
+                                                    if self.s.reduce_animations { 0.0 } else { 0.18 },
                                                 );
                                                 let fill = Color32::from_rgb(
                                                     (29.0 + 24.0 * selection) as u8,
