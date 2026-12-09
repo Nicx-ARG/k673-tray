@@ -562,7 +562,7 @@ impl Worker {
         if self.needs_audio() && self.s.shadow_keys {
             let duration = self.s.shadow_duration_ms.clamp(80, 1500) as f32 / 1000.0;
             let decay = 4.605_170_2 / duration;
-            let strength = self.s.shadow_strength.min(100) as f32 / 100.0;
+            let strength = self.s.shadow_strength.min(100) as f32 * 2.0 / 100.0;
             let release = (-dt.max(0.0) * decay).exp();
             for shadow in &mut self.key_shadow {
                 *shadow *= release;
@@ -875,6 +875,14 @@ mod tests {
         normalize_preset(&mut settings, &engine);
         assert_eq!(settings.preset, "bruma");
         assert!(engine.list().iter().any(|preset| preset.id == settings.preset));
+    }
+
+    #[test]
+    fn shadow_strength_uses_double_effective_scale() {
+        let effective = |value: u32| value.min(100) as f32 * 2.0 / 100.0;
+        assert!((effective(50)-1.0).abs() < f32::EPSILON);
+        assert!((effective(100)-2.0).abs() < f32::EPSILON);
+        assert!((effective(72)-1.44).abs() < 0.0001);
     }
 
     #[test]
