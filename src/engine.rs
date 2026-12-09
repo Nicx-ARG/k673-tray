@@ -225,6 +225,38 @@ mod tests {
     }
 
     #[test]
+    fn key_reactive_effects_have_distinct_spatial_signatures() {
+        let mut e = Engine::new().unwrap();
+        let keys = e.keys().to_vec();
+        let origin = 10usize;
+        let origin_key = &keys[origin];
+        let neighbor = keys.iter().enumerate()
+            .filter(|(index, _)| *index != origin)
+            .min_by(|(_, a), (_, b)| {
+                let da = ((a.x - origin_key.x) * 0.82).powi(2) + ((a.y - origin_key.y) * 2.615).powi(2);
+                let db = ((b.x - origin_key.x) * 0.82).powi(2) + ((b.y - origin_key.y) * 2.615).powi(2);
+                da.total_cmp(&db)
+            })
+            .map(|(index, _)| index)
+            .unwrap();
+        let frame_for = |engine: &mut Engine, preset: &str| {
+            engine.set_preset(preset, 48000).unwrap();
+            engine.frame_with_keys(0.0, 0.033, vec![0; 2048], &Opts { master: 1.0, ..opts() }, &[origin]).unwrap()
+        };
+        let direct = frame_for(&mut e, "destello-tecla");
+        let direct_neighbor_energy: u32 = direct[keys[neighbor].off..keys[neighbor].off + 3].iter().map(|v| *v as u32).sum();
+        assert_eq!(direct_neighbor_energy, 0, "Destello solo debe iluminar la tecla pulsada");
+
+        let trail = frame_for(&mut e, "rastro-teclas");
+        let trail_neighbor_energy: u32 = trail[keys[neighbor].off..keys[neighbor].off + 3].iter().map(|v| *v as u32).sum();
+        assert!(trail_neighbor_energy > 0, "Rastro debe extender una estela espacial a teclas cercanas");
+
+        let halo = frame_for(&mut e, "halo-tecla");
+        let halo_neighbor_energy: u32 = halo[keys[neighbor].off..keys[neighbor].off + 3].iter().map(|v| *v as u32).sum();
+        assert!(halo_neighbor_energy > 0, "Halo debe iluminar suavemente las teclas vecinas");
+    }
+
+    #[test]
     fn radial_preset_is_completely_dark_in_silence() {
         let mut e = Engine::new().unwrap();
         e.set_preset("radial", 48000).unwrap();
