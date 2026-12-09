@@ -35,10 +35,134 @@ struct ThemePalette { accent:Color32, text:Color32, muted:Color32, background:Co
 fn theme_palette(theme:&str)->ThemePalette {
     match theme {
         "carbon" => ThemePalette { accent:Color32::from_rgb(190,190,195), text:Color32::from_rgb(245,245,247), muted:Color32::from_rgb(145,145,151), background:Color32::from_rgb(8,8,9), sidebar:Color32::from_rgb(13,13,15), card:Color32::from_rgb(22,22,25), border:Color32::from_rgb(48,48,53), selected:Color32::from_rgb(42,42,47) },
+        "noche" => ThemePalette { accent:Color32::from_rgb(128,160,196), text:Color32::from_rgb(231,237,245), muted:Color32::from_rgb(133,147,166), background:Color32::from_rgb(7,11,18), sidebar:Color32::from_rgb(12,18,28), card:Color32::from_rgb(18,27,40), border:Color32::from_rgb(42,57,76), selected:Color32::from_rgb(30,47,67) },
+        "obsidiana" => ThemePalette { accent:Color32::from_rgb(178,154,190), text:Color32::from_rgb(238,232,242), muted:Color32::from_rgb(155,145,164), background:Color32::from_rgb(13,10,16), sidebar:Color32::from_rgb(20,15,24), card:Color32::from_rgb(29,22,35), border:Color32::from_rgb(58,43,68), selected:Color32::from_rgb(43,32,51) },
+        "petroleo" => ThemePalette { accent:Color32::from_rgb(119,174,168), text:Color32::from_rgb(226,240,237), muted:Color32::from_rgb(137,164,160), background:Color32::from_rgb(7,15,16), sidebar:Color32::from_rgb(12,23,24), card:Color32::from_rgb(18,33,34), border:Color32::from_rgb(40,64,64), selected:Color32::from_rgb(28,49,49) },
+        "hierro" => ThemePalette { accent:Color32::from_rgb(177,187,199), text:Color32::from_rgb(232,237,243), muted:Color32::from_rgb(145,156,170), background:Color32::from_rgb(12,15,20), sidebar:Color32::from_rgb(19,23,30), card:Color32::from_rgb(27,33,42), border:Color32::from_rgb(55,65,80), selected:Color32::from_rgb(40,49,63) },
         "marfil" => ThemePalette { accent:Color32::from_rgb(145,105,67), text:Color32::from_rgb(54,46,39), muted:Color32::from_rgb(125,112,99), background:Color32::from_rgb(239,231,216), sidebar:Color32::from_rgb(229,218,199), card:Color32::from_rgb(247,241,230), border:Color32::from_rgb(204,190,169), selected:Color32::from_rgb(222,207,184) },
         "pizarra" => ThemePalette { accent:Color32::from_rgb(143,174,195), text:Color32::from_rgb(225,233,239), muted:Color32::from_rgb(145,160,172), background:Color32::from_rgb(16,21,27), sidebar:Color32::from_rgb(22,29,37), card:Color32::from_rgb(30,39,49), border:Color32::from_rgb(58,72,85), selected:Color32::from_rgb(43,57,70) },
         "calido" => ThemePalette { accent:Color32::from_rgb(202,145,104), text:Color32::from_rgb(239,226,212), muted:Color32::from_rgb(166,145,126), background:Color32::from_rgb(25,19,16), sidebar:Color32::from_rgb(34,25,21), card:Color32::from_rgb(45,33,27), border:Color32::from_rgb(83,61,48), selected:Color32::from_rgb(62,45,36) },
         _ => ThemePalette { accent:Color32::from_rgb(205,205,210), text:Color32::from_rgb(239,239,242), muted:Color32::from_rgb(153,153,160), background:Color32::from_rgba_premultiplied(12,12,14,158), sidebar:Color32::from_rgba_premultiplied(20,20,23,184), card:Color32::from_rgba_premultiplied(29,29,33,196), border:Color32::from_rgb(62,62,68), selected:Color32::from_rgb(53,53,59) }
+    }
+}
+
+fn hsv_rgb(h: f32, s: f32, v: f32) -> [u8; 3] {
+    let h = h.rem_euclid(1.0) * 6.0;
+    let i = h.floor() as i32;
+    let f = h - i as f32;
+    let p = v * (1.0 - s);
+    let q = v * (1.0 - f * s);
+    let t = v * (1.0 - (1.0 - f) * s);
+    let rgb = match i.rem_euclid(6) {
+        0 => [v, t, p], 1 => [q, v, p], 2 => [p, v, t],
+        3 => [p, q, v], 4 => [t, p, v], _ => [v, p, q],
+    };
+    rgb.map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+fn rgb_hsv(rgb: [u8; 3]) -> (f32, f32, f32) {
+    let r = rgb[0] as f32 / 255.0;
+    let g = rgb[1] as f32 / 255.0;
+    let b = rgb[2] as f32 / 255.0;
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let delta = max - min;
+    let h = if delta <= f32::EPSILON { 0.0 }
+        else if max == r { ((g - b) / delta).rem_euclid(6.0) / 6.0 }
+        else if max == g { ((b - r) / delta + 2.0) / 6.0 }
+        else { ((r - g) / delta + 4.0) / 6.0 };
+    let s = if max <= f32::EPSILON { 0.0 } else { delta / max };
+    (h, s, max)
+}
+
+fn color_picker_shape(ui: &mut egui::Ui, color: &mut [u8; 3], shape: &str) {
+    match shape {
+        "circle" => {
+            let size = 142.0;
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click_and_drag());
+            let painter = ui.painter_at(rect);
+            let center = rect.center();
+            let radius = size * 0.43;
+            for segment in 0..96 {
+                let a0 = segment as f32 / 96.0 * std::f32::consts::TAU;
+                let a1 = (segment + 1) as f32 / 96.0 * std::f32::consts::TAU;
+                let point = |angle: f32| center + Vec2::new(angle.cos(), angle.sin()) * radius;
+                painter.line_segment([point(a0), point(a1)], Stroke::new(9.0, Color32::from_rgb(
+                    hsv_rgb(segment as f32 / 96.0, 0.95, 1.0)[0],
+                    hsv_rgb(segment as f32 / 96.0, 0.95, 1.0)[1],
+                    hsv_rgb(segment as f32 / 96.0, 0.95, 1.0)[2],
+                )));
+            }
+            painter.circle_filled(center, radius - 8.0, Color32::from_rgb(color[0], color[1], color[2]));
+            painter.circle_stroke(center, radius - 8.0, Stroke::new(1.0, Color32::from_gray(210)));
+            if (response.clicked() || response.dragged()) {
+                if let Some(pointer) = response.interact_pointer_pos() {
+                    let delta = pointer - center;
+                    let distance = delta.length();
+                    if distance <= radius + 5.0 && distance > 0.0 {
+                        let hue = (delta.y.atan2(delta.x) / std::f32::consts::TAU).rem_euclid(1.0);
+                        let saturation = ((distance - 9.0) / (radius - 9.0)).clamp(0.0, 1.0);
+                        let (_, _, value) = rgb_hsv(*color);
+                        *color = hsv_rgb(hue, saturation, value.max(0.08));
+                    }
+                }
+            }
+            let (mut hue, mut saturation, mut value) = rgb_hsv(*color);
+            ui.vertical(|ui| {
+                if ui.add(Slider::new(&mut value, 0.08..=1.0).text("Brillo")).changed() {
+                    *color = hsv_rgb(hue, saturation, value);
+                }
+                if ui.add(Slider::new(&mut saturation, 0.0..=1.0).text("Saturación")).changed() {
+                    *color = hsv_rgb(hue, saturation, value);
+                }
+                if ui.add(Slider::new(&mut hue, 0.0..=1.0).text("Tono")).changed() {
+                    *color = hsv_rgb(hue, saturation, value);
+                }
+            });
+        }
+        "triangle" => {
+            let size = 142.0;
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click_and_drag());
+            let painter = ui.painter_at(rect);
+            let top = Pos2::new(rect.center().x, rect.top() + 8.0);
+            let left = Pos2::new(rect.left() + 8.0, rect.bottom() - 8.0);
+            let right = Pos2::new(rect.right() - 8.0, rect.bottom() - 8.0);
+            let (hue, _, _) = rgb_hsv(*color);
+            let hue_rgb = hsv_rgb(hue, 1.0, 1.0);
+            let mut mesh = egui::epaint::Mesh::default();
+            mesh.vertices.push(egui::epaint::Vertex::new(top, egui::epaint::WHITE_UV, Color32::from_rgb(hue_rgb[0], hue_rgb[1], hue_rgb[2])));
+            mesh.vertices.push(egui::epaint::Vertex::new(left, egui::epaint::WHITE_UV, Color32::WHITE));
+            mesh.vertices.push(egui::epaint::Vertex::new(right, egui::epaint::WHITE_UV, Color32::BLACK));
+            mesh.indices.extend_from_slice(&[0, 1, 2]);
+            painter.add(egui::Shape::mesh(mesh));
+            painter.add(egui::Shape::closed_line(vec![top, left, right], Stroke::new(1.0, Color32::from_gray(210))));
+            if response.clicked() || response.dragged() {
+                if let Some(pointer) = response.interact_pointer_pos() {
+                    let v0 = left - top;
+                    let v1 = right - top;
+                    let v2 = pointer - top;
+                    let denom = v0.x * v1.y - v1.x * v0.y;
+                    if denom.abs() > f32::EPSILON {
+                        let wb = (v2.x * v1.y - v1.x * v2.y) / denom;
+                        let wc = (v0.x * v2.y - v2.x * v0.y) / denom;
+                        let wa = 1.0 - wb - wc;
+                        if wa >= 0.0 && wb >= 0.0 && wc >= 0.0 {
+                            *color = [
+                                (hue_rgb[0] as f32 * wa + 255.0 * wb).round() as u8,
+                                (hue_rgb[1] as f32 * wa + 255.0 * wb).round() as u8,
+                                (hue_rgb[2] as f32 * wa + 255.0 * wb).round() as u8,
+                            ];
+                        }
+                    }
+                }
+            }
+            let (mut selected_hue, _, _) = rgb_hsv(*color);
+            if ui.add(Slider::new(&mut selected_hue, 0.0..=1.0).text("Tono del triángulo")).changed() {
+                let (_, saturation, value) = rgb_hsv(*color);
+                *color = hsv_rgb(selected_hue, saturation, value);
+            }
+        }
+        _ => { ui.color_edit_button_srgb(color); }
     }
 }
 
@@ -160,17 +284,22 @@ unsafe extern "system" fn find_app_window(hwnd: *mut std::ffi::c_void, data: isi
 }
 
 #[cfg(target_os = "windows")]
-fn apply_acrylic_backdrop(opacity: u8) -> bool {
+fn apply_window_backdrop(mode: &str, opacity: u8) -> bool {
     let mut search = WindowSearch { pid: unsafe { GetCurrentProcessId() }, hwnd: std::ptr::null_mut() };
     unsafe { EnumWindows(Some(find_app_window), &mut search as *mut _ as isize); }
     if search.hwnd.is_null() { return false; }
 
     // Windows 10 Acrylic blur. The alpha controls the dark tint, not the blur radius.
     let alpha = ((opacity as u32 * 255) / 100).min(255);
+    let (state, rgb) = match mode {
+        "acrylic" => (4, (20u32, 22u32, 24u32)),
+        "blur" => (3, (12u32, 15u32, 20u32)),
+        _ => (0, (0u32, 0u32, 0u32)),
+    };
     let mut policy = AccentPolicy {
-        accent_state: if opacity == 0 { 0 } else { 4 }, // disabled or ACCENT_ENABLE_ACRYLICBLURBEHIND
+        accent_state: state,
         accent_flags: 0,
-        gradient_color: (alpha << 24) | (20 << 16) | (22 << 8) | 24,
+        gradient_color: (alpha << 24) | (rgb.0 << 16) | (rgb.1 << 8) | rgb.2,
         animation_id: 0,
     };
     let mut data = WindowCompositionAttributeData {
@@ -314,6 +443,10 @@ impl App {
         let (presets, keys) = (eng.list().to_vec(), eng.keys().to_vec());
         drop(eng);
         let mut s = session::load_settings(&dir);
+        if !s.glass_enabled { s.glass_mode = "none".into(); }
+        if s.glass_mode == "none" { s.glass_enabled = false; }
+        s.preview_fps = s.preview_fps.clamp(8, 30);
+        s.custom_colors.truncate(12);
         configure_theme(&cc.egui_ctx, &s.theme);
         if !presets.iter().any(|p| p.id == s.preset) { s.preset = Settings::default().preset; }
         s.ui_scale = s.ui_scale.clamp(75, 150);
