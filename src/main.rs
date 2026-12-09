@@ -401,7 +401,6 @@ fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     ui.separator();
 }
 
-#[cfg(target_os = "windows")]
 fn link_control(ui: &mut egui::Ui, linked: bool, label: &str) -> bool {
     let (rect,response) = ui.allocate_exact_size(Vec2::new(142.0,28.0),Sense::click());
     let color = if linked { ACCENT } else { MUTED };
@@ -419,6 +418,7 @@ fn link_control(ui: &mut egui::Ui, linked: bool, label: &str) -> bool {
     response.on_hover_text(if linked {"Desvincular para permitir un valor independiente."} else {"Vincular esta banda a la sensibilidad general."}).clicked()
 }
 
+#[cfg(target_os = "windows")]
 fn build_tray(ctx: &egui::Context, action_tx: mpsc::Sender<TrayAction>) -> Result<(TrayIcon, MenuItem, MenuItem), String> {
     let window_item = MenuItem::with_id("k673-window", "Ocultar ventana", true, None);
     let live_item = MenuItem::with_id("k673-live", "Iniciar en el teclado", true, None);
