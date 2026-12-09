@@ -297,7 +297,11 @@ const LIVE = (() => {
       const bass = clamp((bassRaw / st.bassRef) * sens * bassSens * 0.72);
       const mid = n(midRaw), level = n(levelRaw);
       const bars = new Float32Array(nBars);
-      for (let i = 0; i < nBars; i++) bars[i] = n(band(bytes, edges[i], edges[i + 1]).rms);
+      for (let i = 0; i < nBars; i++) {
+        const centerHz = Math.sqrt(edges[i] * edges[i + 1]);
+        const bandGain = centerHz <= 180 ? bassSens : centerHz >= 2200 ? trebleSens : 1;
+        bars[i] = clamp(n(band(bytes, edges[i], edges[i + 1]).rms) * bandGain);
+      }
 
       // Ataque sensible y baseline lento: los golpes no dependen de que los medios
       // dominen el volumen general de la canción.
