@@ -16,7 +16,7 @@ App de Windows en Rust, con ventana y vista previa, que manda al Redragon K673SP
 - **Escala de interfaz**: ajustala con el control de la aplicación o con Ctrl + rueda del mouse. El rango es de 75% a 150% y se guarda entre sesiones.
 - El Estudio usa una composición vertical de trabajo: encabezado del efecto, galerías horizontales de Audio y RGB, escenario del teclado a ancho completo y controles contextuales desplegables debajo. Preferencias es una pantalla independiente, opaca y sin superponerse al Estudio.
 - **Iniciar en el teclado** lo manda al teclado. **Detener y restaurar** (o cerrar la ventana) devuelve la configuración del teclado y la verifica.
-- **Color**: "Original del preset" o "Un solo color" (selector, paleta o los 10 colores rápidos, con blanco incluido). Con un solo color se conserva el movimiento del efecto pero en ese color.
+- **Color**: "Original del preset" o "Un solo color", con selector cuadrado, rueda circular o triángulo. Incluye 10 colores rápidos y hasta 12 colores personalizados guardados.
 - **Nivel de negro**: apaga del todo los colores muy tenues, que son los que dejaban un fondo de color. Subilo si todavía queda un fondo.
 - Podés minimizar la ventana: el efecto sigue y la vista previa se detiene para no gastar CPU.
 - El audio es lo que suena por la salida de audio predeterminada (incluye notificaciones y Discord).
@@ -61,7 +61,7 @@ En Preferencias también se puede limitar la frecuencia de la vista previa y red
 El registro está en `%APPDATA%\k673-tray\k673-tray.log` (también guarda ahí tus ajustes). Pasámelo.
 
 ## Qué está probado y qué no
-La suite de Windows CI comprueba que los 17 presets generan cuadros válidos, que los visualizadores de audio reaccionan a señales sintéticas, que la velocidad cambia la animación, que los ajustes por preset se aíslan correctamente, que el zoom y las preferencias se serializan y que se conservan los ajustes antiguos con valores predeterminados para los campos nuevos. En Linux se probaron el protocolo con un teclado simulado, la vista previa sin escrituras, el modo en vivo con restauración, la recuperación, el color único y el nivel de negro. El usuario confirmó el funcionamiento del ejecutable y de los visualizadores existentes en Windows. El control de velocidad todavía necesita una prueba física; tampoco se midió el rendimiento sostenido a 45 o 60 FPS.
+La suite de Windows CI comprueba que los 19 presets generan cuadros válidos, que los seis visualizadores de audio reaccionan a señales sintéticas, que los tres efectos reactivos responden a eventos simulados, que la velocidad cambia la animación, que los ajustes por preset se aíslan correctamente y que las preferencias se serializan con valores predeterminados compatibles. En Linux se probaron el protocolo con un teclado simulado, la vista previa sin escrituras, el modo en vivo con restauración y la recuperación. La detección de pulsaciones desde la colección HID del K673, el nuevo selector circular/triangular y los tres efectos de fondo todavía requieren comprobación en Windows con el teclado conectado. Tampoco se midió el rendimiento sostenido a 45 o 60 FPS.
 
 ## Cómo está armado
 `proto.rs` (protocolo), `hidio.rs` (hidapi), `audio.rs` (captura y espectro), `engine.rs` (presets en JavaScript con QuickJS: los mismos archivos de la página), `session.rs` (vista previa, modo en vivo y restauración), `main.rs` (ventana con egui). Fuente del protocolo: HIDra (GPL-3.0). Código propio.
