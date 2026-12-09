@@ -7,7 +7,7 @@ Este documento concentra las decisiones técnicas, restricciones y pruebas neces
 - Aplicación nativa para Windows y Redragon K673SP / K673SP-RGB-PRO.
 - Compatibilidad comprobada: conexión USB cableada. No presentar Bluetooth ni receptor 2.4 GHz como soportados.
 - La app ofrece presets en vivo y vista previa. El editor por tecla y la gestión de perfiles siguen en el software web de Redragon.
-- Priorizar estabilidad, consumo reducido y reactividad visual clara. No añadir presets por cantidad ni efectos RGB aleatorios que no respondan claramente al audio.
+- Priorizar la calidad visual, la fluidez percibida y una identidad clara entre efectos. No optimizar rendimiento preventivamente si no hay una regresión observada ni retirar detalles visuales que ya funcionan.
 
 ## Arquitectura
 
@@ -89,7 +89,7 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 - `minimize_to_tray` y `ui_scale` son preferencias de aplicación, no parámetros de efecto y no deben copiarse a los snapshots.
 - No agregar otro framework visual. Egui ya está integrado.
 - La vista previa representa 81 teclas y no debe enviar escrituras HID.
-- El usuario reportó unos 38 MB de RAM antes de estos cambios. No asegurar que el valor se mantiene sin medir la nueva compilación.
+- El usuario reportó unos 38 MB de RAM en una versión anterior. No usar ese dato como objetivo de optimización si no hay un problema real de rendimiento.
 - No afirmar mejoras de FPS sin una medición repetible.
 
 ## Persistencia y seguridad
@@ -143,7 +143,7 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 - La consulta, descarga y aplicación usan PowerShell como proceso auxiliar en Windows. Todos los procesos se lanzan con `CREATE_NO_WINDOW` (y el instalador también con `-WindowStyle Hidden`) para que no aparezca una consola al usuario.
 - `releases/latest` devuelve HTTP 404 cuando todavía no existe ninguna release publicada. Ese caso se traduce al estado `CheckResult::NoRelease` y se muestra como información normal, no como error. Un 404 no equivale a que el usuario ya tenga la última versión.
 - Una release existente sin `k673-live.exe` se informa como error de empaquetado separado. Los errores HTTP distintos de 404 siguen mostrándose como errores de actualización.
-- La versión de esta iteración es 0.1.2. Para publicar una actualización posterior hay que incrementar `package.version` en Cargo.toml, actualizar Cargo.lock y crear/push un tag coincidente `vX.Y.Z`.
+- La versión de esta iteración es 0.1.7. Para publicar una actualización posterior hay que incrementar `package.version` en Cargo.toml, actualizar Cargo.lock y crear/push un tag coincidente `vX.Y.Z`.
 - La UI mantiene las operaciones de red fuera del hilo de egui. El usuario confirma la instalación antes de cerrar y reiniciar.
 - La release estable actual es `v0.1.2`, publicada en https://github.com/Nicx-ARG/k673-tray/releases/tag/v0.1.2, con el asset `k673-live.exe` (6.3 MiB). El tag apunta al merge de `main` `ce4ca6b6a65a147745b574e4da1c708fa38372e5`. La ejecución de Windows Actions #177 pasó `cargo test --release`, `cargo build --release --locked` y `Publicar release`.
 - Los artefactos de Actions siguen siendo builds de prueba y no forman parte del canal de actualizaciones.
