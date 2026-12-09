@@ -744,7 +744,7 @@ impl App {
                     ui.label("Frecuencia de la vista previa");
                     ui.add(Slider::new(&mut self.s.preview_fps,8..=30).suffix(" FPS").trailing_fill(true));
                     ui.checkbox(&mut self.s.reduce_animations,"Reducir animaciones de la interfaz");
-                    ui.label(RichText::new("Reduce la frecuencia de dibujo de la vista previa y elimina transiciones de la interfaz cuando está activado.").size(11.0).color(self.palette().muted));
+                    ui.label(RichText::new("Desactiva las transiciones animadas de la interfaz, sin afectar la frecuencia del modo en vivo.").size(11.0).color(self.palette().muted));
                 });
                 ui.add_space(12.0);
                 card(ui,|ui|{
