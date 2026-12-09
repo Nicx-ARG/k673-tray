@@ -69,9 +69,7 @@ const LIVE = (() => {
 
   // Cada preset devuelve [r,g,b] de 0 a 255. prep(...) se ejecuta una vez por cuadro.
   const PRESETS = [
-    // RGB sobrios: animaciones de movimiento lento y paletas contenidas.
-    { id: "aurora", name: "Aurora", audio: false,
-      px: (s, p, t) => hsv(0.45 + 0.3 * sin01(p.x * 0.03 + t * 0.1) + 0.08 * Math.sin(p.y * 0.2 + t * 0.7), 0.85, 0.3 + 0.7 * sin01(p.x * 0.09 - t * 0.8 + Math.sin(p.y * 0.3 + t * 0.5) * 1.5)) },
+    // RGB de movimiento continuo, con paletas controladas.
     { id: "fuego", name: "Fuego", audio: false, px: (s, p, t) => fire(p, 0, t, 6) },
     { id: "oceano", name: "Océano", audio: false,
       px: (s, p, t) => hsv(0.5 + 0.12 * sin01(p.x * 0.05 - t * 0.3), 0.9, 0.25 + 0.75 * sin01(p.x * 0.12 + t * 1.2 + p.row * 3)) },
@@ -96,47 +94,81 @@ const LIVE = (() => {
         const hue = (0.02 + (s.head - bestAge * 0.72) / SNAKE_PATH.length * 0.72 + 1) % 1;
         return hsv(hue, 0.82, value);
       } },
-
-    // Nuevos RGB: un solo foco o una gama casi monocromática, sin arcoíris aleatorios.
     { id: "bruma", name: "Bruma", audio: false,
       px: (s, p, t) => {
         const wave = 0.5 + 0.5 * Math.sin(p.x * 0.045 - t * 0.32 + Math.sin(p.y * 0.18 + t * 0.12) * 1.1);
-        const value = 0.08 + 0.48 * Math.pow(wave, 2.2);
-        return hsv(0.57, 0.16, value);
+        return hsv(0.57, 0.16, 0.08 + 0.48 * Math.pow(wave, 2.2));
       } },
     { id: "orbita", name: "Órbita", audio: false,
       px: (s, p, t) => {
-        const angle = t * 0.72;
-        const x = 50 + Math.cos(angle) * 39;
-        const y = H / 2 + Math.sin(angle) * H * 0.31;
+        const angle = t * 0.72, x = 50 + Math.cos(angle) * 39, y = H / 2 + Math.sin(angle) * H * 0.31;
         const d = Math.hypot((p.x - x) * 0.72, (p.y - y) * 2.4);
-        const glow = Math.exp(-d * d / 34);
-        const halo = Math.exp(-d * d / 210) * 0.22;
-        return hsv(0.56, 0.24, 0.025 + glow * 0.78 + halo);
+        return hsv(0.56, 0.24, 0.025 + Math.exp(-d * d / 34) * 0.78 + Math.exp(-d * d / 210) * 0.22);
       } },
     { id: "marquesina", name: "Marquesina", audio: false,
       px: (s, p, t) => {
         const phase = ((p.i - t * 10) % PTS.length + PTS.length) % PTS.length;
         const d = Math.min(phase, PTS.length - phase);
-        const light = Math.exp(-d * d / 5.5);
-        return hsv(0.105, 0.24, 0.025 + light * 0.72);
+        return hsv(0.105, 0.24, 0.025 + Math.exp(-d * d / 5.5) * 0.72);
       } },
-    { id: "ceniza", name: "Ceniza", audio: false,
+    { id: "nebulosa", name: "Nebulosa", audio: false,
       px: (s, p, t) => {
-        const grain = 0.5 + 0.5 * Math.sin(p.i * 12.9898 + Math.sin(t * 0.22 + p.x * 0.03) * 1.7);
-        const drift = 0.5 + 0.5 * Math.sin(p.col * 5.4 - t * 0.16 + p.row * 1.3);
-        return hsv(0.58, 0.07, 0.055 + 0.23 * drift * (0.65 + grain * 0.35));
+        const cloud = 0.5 + 0.5 * Math.sin(p.x * 0.052 + Math.sin(p.y * 0.34 + t * 0.23) * 2.0 - t * 0.18);
+        const core = Math.exp(-Math.pow((p.x - (52 + Math.sin(t * 0.16) * 18)) / 28, 2));
+        return hsv(0.69 + 0.025 * Math.sin(p.y * 0.2 + t * 0.1), 0.58, 0.025 + cloud * 0.22 + core * 0.22);
+      } },
+    { id: "eclipse", name: "Eclipse", audio: false,
+      px: (s, p, t) => {
+        const x = 50 + Math.cos(t * 0.24) * 30, y = H * 0.5 + Math.sin(t * 0.31) * H * 0.22;
+        const d = Math.hypot((p.x - x) * 0.8, (p.y - y) * 2.4);
+        const rim = Math.exp(-Math.pow((d - 9) / 2.4, 2));
+        const shadow = Math.exp(-d * d / 42);
+        return hsv(0.08, 0.58, 0.018 + rim * 0.68 + (1 - shadow) * 0.07);
       } },
 
-    // Visualizadores existentes, conservados por su comportamiento diferenciado.
+    // Efectos reactivos: se disparan con pulsaciones recibidas desde el propio K673.
+    { id: "onda-tecla", name: "Onda de tecla", audio: false, init: () => ({ waves: [] }),
+      prep: (s, t, dt, a, keys) => {
+        for (const index of keys) { const p = PTS[index]; if (p) s.waves.push({ x: p.x, y: p.y, age: 0 }); }
+        for (const wave of s.waves) wave.age += Math.min(Math.max(dt, 0), 0.1);
+        s.waves = s.waves.filter(w => w.age < 1.35);
+      },
+      px: (s, p) => {
+        let energy = 0;
+        for (const w of s.waves) {
+          const d = Math.hypot(p.x - w.x, (p.y - w.y) * 2.615);
+          const ring = Math.exp(-Math.pow((d - w.age * 38) / 3.1, 2)) * Math.exp(-w.age * 2.1);
+          energy = Math.max(energy, ring);
+        }
+        return hsv(0.54, 0.8, energy * 0.92);
+      } },
+    { id: "destello-tecla", name: "Destello de tecla", audio: false, init: () => ({ light: new Float32Array(PTS.length) }),
+      prep: (s, t, dt, a, keys) => {
+        for (let i = 0; i < s.light.length; i++) s.light[i] *= Math.exp(-Math.min(Math.max(dt, 0), 0.1) * 4.8);
+        for (const index of keys) if (index >= 0 && index < s.light.length) s.light[index] = 1;
+      },
+      px: (s, p) => hsv(0.52, 0.78, s.light[p.i] * 0.95) },
+    { id: "rastro-teclas", name: "Rastro de teclas", audio: false, init: () => ({ trail: [] }),
+      prep: (s, t, dt, a, keys) => {
+        for (const item of s.trail) item.age += Math.min(Math.max(dt, 0), 0.1);
+        for (const index of keys) if (PTS[index]) s.trail.unshift({ index, age: 0 });
+        s.trail = s.trail.filter(item => item.age < 1.6).slice(0, 18);
+      },
+      px: (s, p) => {
+        let energy = 0;
+        for (let i = 0; i < s.trail.length; i++) {
+          if (s.trail[i].index === p.i) energy = Math.max(energy, Math.exp(-s.trail[i].age * 2.5) * Math.pow(0.88, i));
+        }
+        return hsv(0.59, 0.72, energy * 0.9);
+      } },
+
+    // Seis visualizadores de audio: tres originales y tres reemplazos.
     { id: "vu", name: "Medidor de nivel (audio)", audio: true,
       px: (s, p, t, a) => p.col <= a.level ? hsv(0.33 - 0.33 * p.col, 1, 1) : hsv(0.5, 1, 0.025) },
-    { id: "impacto", name: "Impacto (audio)", audio: true,
-      init: () => ({ pulse: 0, bass: 0 }),
+    { id: "impacto", name: "Impacto (audio)", audio: true, init: () => ({ pulse: 0, bass: 0 }),
       prep: (s, t, dt, a) => {
         const step = Math.min(Math.max(dt, 0), 0.1);
-        if (a.beat) s.pulse = 1;
-        else s.pulse *= Math.exp(-step * 3.4);
+        if (a.beat) s.pulse = 1; else s.pulse *= Math.exp(-step * 3.4);
         s.bass += (a.bassS - s.bass) * (1 - Math.exp(-step * 5));
       },
       px: (s, p) => {
@@ -147,9 +179,7 @@ const LIVE = (() => {
     { id: "radial", name: "Pulso radial (audio)", audio: true,
       init: () => ({ level: 0, radius: 0, pulse: 0, previous: 0, bands: new Float32Array(18) }),
       prep: (s, t, dt, a) => {
-        const target = clamp(a.level * RADIAL_INTENSITY);
-        const attack = 1 - Math.exp(-dt * 15);
-        const release = 1 - Math.exp(-dt * 4.2);
+        const target = clamp(a.level * RADIAL_INTENSITY), attack = 1 - Math.exp(-dt * 15), release = 1 - Math.exp(-dt * 4.2);
         s.level += (target - s.level) * (target > s.level ? attack : release);
         const rise = Math.max(0, s.level - s.previous);
         s.pulse = Math.max(s.pulse * Math.exp(-dt * 3.6), clamp(rise * 2.4), a.beat ? 0.28 * RADIAL_INTENSITY : 0);
@@ -157,83 +187,67 @@ const LIVE = (() => {
         s.radius = 0.035 + s.level * 0.78 + s.pulse * 0.13;
         for (let i = 0; i < 18; i++) {
           const targetBand = clamp(a.bars[i] * RADIAL_INTENSITY);
-          const k = 1 - Math.exp(-dt * (targetBand > s.bands[i] ? 13 : 4));
-          s.bands[i] += (targetBand - s.bands[i]) * k;
+          s.bands[i] += (targetBand - s.bands[i]) * (1 - Math.exp(-dt * (targetBand > s.bands[i] ? 13 : 4)));
         }
       },
       px: (s, p) => {
         if (s.level < 0.006 && s.pulse < 0.006) return [0, 0, 0];
-        const dx = (p.x - 50) / 56.8, dy = (p.y - H / 2) / 56.8;
-        const d = Math.hypot(dx, dy);
+        const dx = (p.x - 50) / 56.8, dy = (p.y - H / 2) / 56.8, d = Math.hypot(dx, dy);
         const angle = (Math.atan2(dy, dx) + Math.PI) / (2 * Math.PI);
         const band = s.bands[Math.min(17, Math.floor(angle * 18))];
         const radius = s.radius + band * 0.10;
         const edge = Math.exp(-Math.pow((d - radius) / 0.055, 2));
         const inside = d < radius ? 0.18 + 0.58 * (1 - d / Math.max(radius, 0.04)) : 0;
         const glow = Math.max(inside, edge * (0.48 + 0.42 * s.level));
-        const value = clamp(glow * (0.35 + 0.65 * s.level) + s.pulse * edge * 0.35);
-        return hsv(0.57 - 0.055 * band, 0.88, value);
+        return hsv(0.57 - 0.055 * band, 0.88, clamp(glow * (0.35 + 0.65 * s.level) + s.pulse * edge * 0.35));
       } },
-
-    // Nuevos visualizadores: cada uno aísla una zona distinta del espectro.
-    { id: "bassline", name: "Pulso de graves (audio)", audio: true,
-      init: () => ({ energy: 0, phase: 0 }),
-      prep: (s, t, dt, a) => {
-        const step = Math.min(Math.max(dt, 0), 0.1);
-        s.energy += (a.bassS - s.energy) * (1 - Math.exp(-step * (a.bassS > s.energy ? 12 : 3.2)));
-        s.phase = (s.phase + step * (0.35 + s.energy * 1.8)) % 1;
-      },
-      px: (s, p) => {
-        if (s.energy < 0.008) return [0, 0, 0];
-        const wave = Math.exp(-Math.pow((p.col - s.phase) / 0.13, 2));
-        const body = Math.max(0, 1 - Math.abs(p.col - s.phase) * 1.4) * 0.22;
-        return hsv(0.54, 0.72, clamp((wave * 0.72 + body) * s.energy));
-      } },
-    { id: "voces", name: "Voces (audio)", audio: true,
-      init: () => ({ mid: 0 }),
-      prep: (s, t, dt, a) => {
-        const step = Math.min(Math.max(dt, 0), 0.1);
-        s.mid += (a.mid - s.mid) * (1 - Math.exp(-step * (a.mid > s.mid ? 10 : 2.8)));
-      },
-      px: (s, p) => {
-        if (s.mid < 0.008) return [0, 0, 0];
-        const dx = (p.x - 50) / 33, dy = (p.y - H / 2) / (H * 0.48);
-        const focus = Math.exp(-(dx * dx * 1.2 + dy * dy * 1.5));
-        const detail = 0.72 + 0.28 * Math.sin(p.x * 0.22 + p.y * 0.8);
-        return hsv(0.105, 0.48, clamp(s.mid * focus * detail));
-      } },
-    { id: "agudos", name: "Agudos (audio)", audio: true,
-      init: () => ({ treble: 0 }),
-      prep: (s, t, dt, a) => {
-        const step = Math.min(Math.max(dt, 0), 0.1);
-        s.treble += (a.treble - s.treble) * (1 - Math.exp(-step * (a.treble > s.treble ? 15 : 5)));
-      },
-      px: (s, p) => {
-        if (s.treble < 0.012) return [0, 0, 0];
-        const pattern = 0.5 + 0.5 * Math.sin(p.i * 2.17 + p.col * 9.1);
-        const rowBias = 0.32 + 0.68 * (1 - p.row);
-        const sparkle = Math.pow(pattern, 7) * rowBias;
-        return hsv(0.56, 0.22, clamp(s.treble * (0.12 + sparkle * 1.35)));
-      } },
-    { id: "cascada", name: "Cascada espectral (audio)", audio: true,
-      init: () => ({ history: new Float32Array(8 * 18), cursor: 0 }),
-      prep: (s, t, dt, a) => {
-        const base = s.cursor * 18;
-        for (let i = 0; i < 18; i++) s.history[base + i] = a.bars[i];
-        s.cursor = (s.cursor + 1) % 8;
-      },
-      px: (s, p) => {
+    { id: "equalizador", name: "Ecualizador (audio)", audio: true,
+      px: (s, p, t, a) => {
         const band = Math.min(17, Math.floor(p.col * 18));
-        const age = Math.min(7, Math.floor((1 - p.row) * 8));
-        const slot = (s.cursor - 1 - age + 8) % 8;
-        const value = s.history[slot * 18 + band];
-        return hsv(0.56 - band * 0.003, 0.58, value * 0.9);
+        const level = a.bars[band];
+        const height = 0.10 + level * 0.90;
+        const lit = p.row >= 1 - height;
+        const segment = 0.16 + 0.84 * level;
+        return lit ? hsv(0.57 - band * 0.003, 0.78, segment) : hsv(0.58, 0.3, 0.012);
+      } },
+    { id: "matriz", name: "Matriz de frecuencias (audio)", audio: true,
+      init: () => ({ levels: new Float32Array(6), phase: 0 }),
+      prep: (s, t, dt, a) => {
+        const step = Math.min(Math.max(dt, 0), 0.1);
+        for (let zone = 0; zone < 6; zone++) {
+          let peak = 0;
+          for (let j = zone * 3; j < zone * 3 + 3; j++) peak = Math.max(peak, a.bars[j]);
+          s.levels[zone] += (peak - s.levels[zone]) * (1 - Math.exp(-step * (peak > s.levels[zone] ? 13 : 3)));
+        }
+        s.phase = (s.phase + step * (0.25 + a.level * 1.2)) % 1;
+      },
+      px: (s, p) => {
+        const zone = Math.min(5, Math.floor(p.col * 6)), level = s.levels[zone];
+        const cell = (Math.floor(p.row * 5) + zone) % 5;
+        const pulse = 0.5 + 0.5 * Math.sin(s.phase * 6.283 + cell * 1.4 + zone * 0.7);
+        const value = level * (0.25 + 0.75 * pulse) * (p.row > 0.82 ? 0.55 : 1);
+        return hsv(0.47 + zone * 0.018, 0.82, value);
+      } },
+    { id: "resonancia", name: "Resonancia (audio)", audio: true,
+      init: () => ({ level: 0, bass: 0, phase: 0 }),
+      prep: (s, t, dt, a) => {
+        const step = Math.min(Math.max(dt, 0), 0.1);
+        s.level += (a.level - s.level) * (1 - Math.exp(-step * (a.level > s.level ? 10 : 2.8)));
+        s.bass += (a.bassS - s.bass) * (1 - Math.exp(-step * (a.bassS > s.bass ? 14 : 4)));
+        s.phase += step * (0.8 + s.level * 2.8 + (a.beat ? 1.8 : 0));
+      },
+      px: (s, p) => {
+        if (s.level < 0.005) return [0, 0, 0];
+        const wave = 0.5 + 0.5 * Math.sin(p.x * 0.11 - s.phase + Math.sin(p.y * 0.4 + s.phase * 0.45) * 1.3);
+        const ridge = Math.pow(wave, 3.2) * (0.35 + s.level * 0.65);
+        const warmth = 0.12 + s.bass * 0.28;
+        return hsv(0.72 - warmth * 0.08 + p.row * 0.025, 0.72, clamp(ridge * (0.25 + s.level * 0.85)));
       } },
   ];
   // Devuelve los 378 bytes del cuadro (R,G,B en el offset de cada tecla) y los colores para la vista previa.
   // opt.tint: [r,g,b] para usar un solo color. opt.floor: nivel de negro, 0 a 1.
-  function renderFrame(preset, st, t, dt, a, master, opt) {
-    if (preset.prep) preset.prep(st, t, dt, a);
+  function renderFrame(preset, st, t, dt, a, master, opt, keyEvents = []) {
+    if (preset.prep) preset.prep(st, t, dt, a, keyEvents);
     const tint = opt && opt.tint, f = ((opt && opt.floor) || 0) * 255;
     const data = new Uint8Array(378), colors = new Array(PTS.length);
     for (const p of PTS) {
@@ -267,7 +281,7 @@ const LIVE = (() => {
       ref: 0.16, bassRef: 0.07, bassS: 0, bassAvg: 0.08,
       previousBass: 0, since: 1
     };
-    return { update(bytes, dt, sens = 1, bassSens = 1.4) {
+    return { update(bytes, dt, sens = 1, bassSens = 1.4, trebleSens = 1) {
       const step = Math.min(Math.max(dt, 0), 0.1);
       const bassBand = band(bytes, 30, 180);
       const midBand = band(bytes, 180, 2200);
@@ -281,7 +295,7 @@ const LIVE = (() => {
       st.bassRef = Math.max(bassRaw, st.bassRef * Math.exp(-step * 0.95), 0.035);
       const n = v => clamp((v / st.ref) * sens);
       const bass = clamp((bassRaw / st.bassRef) * sens * bassSens * 0.72);
-      const mid = n(midRaw), treble = n(trebleRaw), level = n(levelRaw);
+      const mid = n(midRaw), level = n(levelRaw);
       const bars = new Float32Array(nBars);
       for (let i = 0; i < nBars; i++) bars[i] = n(band(bytes, edges[i], edges[i + 1]).rms);
 
@@ -297,6 +311,7 @@ const LIVE = (() => {
       const baselineRate = bass > st.bassAvg ? 0.38 : 1.5;
       st.bassAvg += (bass - st.bassAvg) * Math.min(1, step * baselineRate);
       st.previousBass = bass;
+      const treble = clamp(n(trebleRaw) * trebleSens);
       return { level, bass, bassS: st.bassS, mid, treble, beat, bars };
     } };
   }
