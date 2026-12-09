@@ -538,6 +538,8 @@ pub fn run(rx: Receiver<Cmd>, opener: Opener, dir: PathBuf, shared: Arc<Mutex<Sh
             w.audio = None;  // sin vista previa ni modo en vivo no hace falta capturar audio
             match w.rx.recv() {
                 Ok(c) => {
+                    // La vista previa estaba inactiva: no reproducir pulsaciones anteriores.
+                    while w.key_rx.try_recv().is_ok() {}
                     if w.handle(c) {
                         break;
                     }
