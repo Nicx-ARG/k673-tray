@@ -99,7 +99,7 @@ impl Engine {
     pub fn frame_with_keys(&mut self, t: f32, dt: f32, bytes: Vec<u8>, o: &Opts, keys: &[usize]) -> Result<Vec<u8>, String> {
         let t3 = o.tint.unwrap_or([0, 0, 0]);
         let n: Vec<f64> = vec![t as f64, dt as f64, o.sens as f64, o.master as f64, o.floor as f64, t3[0] as f64, t3[1] as f64, t3[2] as f64, o.tint.is_some() as u8 as f64, o.speed as f64, o.bass_sens as f64, o.treble_sens as f64];
-        let key_events = keys.to_vec();
+        let key_events: Vec<u32> = keys.iter().map(|&index| index as u32).collect();
         let out: Vec<u8> = js(self.ctx.with(|c| c.globals().get::<_, Function>("frame")?.call((n, bytes, key_events))))?;
         if out.len() != 378 {
             return Err(format!("el preset devolvio {} bytes en vez de 378", out.len()));
