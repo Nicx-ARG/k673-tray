@@ -15,7 +15,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
       - name: Cancelar builds anteriores de esta versión
         if: startsWith(github.ref, 'refs/heads/v')
         uses: actions/github-script@v7
@@ -37,6 +36,7 @@ jobs:
                 });
               }
             }
+      - uses: Swatinem/rust-cache@v2
       - name: Pruebas
         run: cargo test --release
       - name: Compilar
