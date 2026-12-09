@@ -4,6 +4,8 @@ mod audio;
 mod engine;
 mod hidio;
 mod proto;
+#[cfg(target_os = "windows")]
+mod raw_input;
 mod session;
 mod update;
 
