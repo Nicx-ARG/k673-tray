@@ -217,6 +217,50 @@ fn restore_with_retries(
     ))
 }
 
+/// Recuperación manual: reabre el K673, consulta su estado y solo restaura
+/// si la configuración sigue conteniendo el parche del modo en vivo.
+fn recover_backup_with_retries(
+    opener: &mut Opener,
+    base: &[u8],
+    dir: &Path,
+) -> Result<String, String> {
+    let mut errors = Vec::new();
+    for attempt in 0..4 {
+        if attempt > 0 {
+            sleep(Duration::from_millis(150 * (attempt as u64 + 1)));
+        }
+        let mut dev = match opener() {
+            Ok(dev) => dev,
+            Err(error) => {
+                errors.push(format!("reconexión {}: {error}", attempt + 1));
+                continue;
+            }
+        };
+        let current = match proto::query(&mut *dev, &proto::CONFIG_Q) {
+            Ok(config) => config,
+            Err(error) => {
+                errors.push(format!("lectura {}: {error}", attempt + 1));
+                continue;
+            }
+        };
+        if current == base {
+            let _ = fs::remove_file(base_path(dir));
+            return Ok("El teclado ya tiene la configuración anterior".into());
+        }
+        if !proto::is_live_patched(&current) {
+            return Ok("La configuración actual no tiene cambios del modo en vivo: no se escribe nada".into());
+        }
+        match restore(&mut *dev, base, dir) {
+            Ok(()) => return Ok("Configuración anterior restaurada y verificada".into()),
+            Err(error) => errors.push(format!("restauración {}: {error}", attempt + 1)),
+        }
+    }
+    Err(format!(
+        "no se pudo recuperar el teclado tras cuatro intentos. La copia anterior sigue guardada. {}",
+        errors.join(" | ")
+    ))
+}
+
 pub fn app_dir() -> PathBuf {
     let base = std::env::var("K673_TRAY_DIR").ok().map(PathBuf::from).or_else(|| std::env::var("APPDATA").ok().map(|a| PathBuf::from(a).join("k673-tray")));
     let d = base.unwrap_or_else(|| PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into())).join(".k673-tray"));
@@ -541,19 +585,7 @@ impl Worker {
             return self.say("Primero detene el modo en vivo");
         }
         let Some(base) = read_base(&self.dir) else { return self.say("No hay configuracion anterior guardada") };
-        let r = (|| -> Result<String, String> {
-            let mut dev = (self.opener)()?;
-            let cur = proto::query(&mut *dev, &proto::CONFIG_Q)?;
-            if cur == base {
-                let _ = fs::remove_file(base_path(&self.dir));
-                return Ok("El teclado ya tiene la configuracion anterior".into());
-            }
-            if !proto::is_live_patched(&cur) {
-                return Ok("La configuracion actual no tiene cambios del modo en vivo: no se escribe nada".into());
-            }
-            self.restore_device(dev, &base)?;
-            Ok("Configuracion anterior restaurada y verificada".into())
-        })();
+        let r = recover_backup_with_retries(&mut self.opener, &base, &self.dir);
         self.say(r.unwrap_or_else(|e| format!("No se pudo restaurar: {e}")));
     }
 }
@@ -662,6 +694,32 @@ mod tests {
 
         restore_with_retries(Box::new(DisconnectedHid), &mut opener, &base, &dir).unwrap();
 
+        assert_eq!(kb.0.lock().unwrap().config, base);
+        assert!(!has_pending_base(&dir));
+    }
+
+    #[test]
+    fn manual_recovery_reopens_after_the_first_connection_fails() {
+        let dir = tmp("manual-recovery-reconnect");
+        let mut kb = FakeKb::new();
+        let base = proto::query(&mut kb, &proto::CONFIG_Q).unwrap();
+        save_base(&dir, &base).unwrap();
+        let live = proto::live_config(&base).unwrap();
+        proto::write_config_verified(&mut kb, &live).unwrap();
+
+        let mut attempts = 0;
+        let reopened = kb.clone();
+        let mut opener: Opener = Box::new(move || {
+            attempts += 1;
+            if attempts == 1 {
+                Err("HidD_SetFeature: dispositivo no conectado".into())
+            } else {
+                Ok(Box::new(reopened.clone()) as Box<dyn Hid>)
+            }
+        });
+
+        let status = recover_backup_with_retries(&mut opener, &base, &dir).unwrap();
+        assert!(status.contains("restaurada y verificada"));
         assert_eq!(kb.0.lock().unwrap().config, base);
         assert!(!has_pending_base(&dir));
     }
