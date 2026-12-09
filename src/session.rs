@@ -21,6 +21,9 @@ pub struct PresetOptions {
     pub fps: u32,
     pub speed: u32,
     pub bass_sens: u32,
+    pub treble_sens: u32,
+    pub link_bass_sens: bool,
+    pub link_treble_sens: bool,
     pub bright: u32,
     pub sens: u32,
     pub floor: u32,
@@ -29,7 +32,7 @@ pub struct PresetOptions {
 }
 impl Default for PresetOptions {
     fn default() -> Self {
-        Self { fps: 30, speed: 100, bass_sens: 140, bright: 80, sens: 100, floor: 6, use_color: false, color: [255, 255, 255] }
+        Self { fps: 30, speed: 100, bass_sens: 140, treble_sens: 100, link_bass_sens: false, link_treble_sens: false, bright: 80, sens: 100, floor: 6, use_color: false, color: [255, 255, 255] }
     }
 }
 
@@ -40,6 +43,10 @@ pub struct Settings {
     pub fps: u32,
     pub speed: u32,
     pub bass_sens: u32,
+    pub treble_sens: u32,
+    pub link_bass_sens: bool,
+    pub link_treble_sens: bool,
+    pub shadow_keys: bool,
     pub minimize_to_tray: bool,
     pub bright: u32,
     pub sens: u32,
@@ -55,23 +62,32 @@ pub struct Settings {
     pub glass_opacity: u32,
     pub glass_enabled: bool,
     pub theme: String,
+    pub glass_mode: String,
     pub preview_height: u32,
+    pub preview_fps: u32,
+    pub reduce_animations: bool,
+    pub color_picker_shape: String,
+    pub custom_colors: Vec<[u8; 3]>,
 }
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            preset: "bruma".into(), fps: 30, speed: 100, bass_sens: 140,
+            preset: "bruma".into(), fps: 30, speed: 100, bass_sens: 140, treble_sens: 100,
+            link_bass_sens: false, link_treble_sens: false, shadow_keys: false,
             minimize_to_tray: true, bright: 80, sens: 100, floor: 6,
             use_color: false, color: [255, 255, 255], ui_scale: 100,
             per_preset: false, preset_options: BTreeMap::new(),
-            sidebar_open: true, sidebar_width: 230, ignored_keys: Vec::new(), glass_opacity: 72, glass_enabled: true, theme: "grafito".into(), preview_height: 210,
+            sidebar_open: true, sidebar_width: 230, ignored_keys: Vec::new(), glass_opacity: 72, glass_enabled: true,
+            theme: "grafito".into(), glass_mode: "acrylic".into(), preview_height: 210, preview_fps: 24,
+            reduce_animations: false, color_picker_shape: "square".into(), custom_colors: Vec::new(),
         }
     }
 }
 impl Settings {
     fn effect_options(&self) -> PresetOptions {
         PresetOptions {
-            fps: self.fps, speed: self.speed, bass_sens: self.bass_sens,
+            fps: self.fps, speed: self.speed, bass_sens: self.bass_sens, treble_sens: self.treble_sens,
+            link_bass_sens: self.link_bass_sens, link_treble_sens: self.link_treble_sens,
             bright: self.bright, sens: self.sens, floor: self.floor,
             use_color: self.use_color, color: self.color,
         }
@@ -81,6 +97,9 @@ impl Settings {
         self.fps = options.fps;
         self.speed = options.speed;
         self.bass_sens = options.bass_sens;
+        self.treble_sens = options.treble_sens;
+        self.link_bass_sens = options.link_bass_sens;
+        self.link_treble_sens = options.link_treble_sens;
         self.bright = options.bright;
         self.sens = options.sens;
         self.floor = options.floor;
@@ -125,7 +144,8 @@ impl Settings {
             floor: self.floor as f32 / 100.0,
             tint: self.use_color.then_some(self.color),
             speed: self.speed.clamp(25, 200) as f32 / 100.0,
-            bass_sens: self.bass_sens.clamp(50, 300) as f32 / 100.0,
+            bass_sens: (if self.link_bass_sens { self.sens } else { self.bass_sens }).clamp(50, 300) as f32 / 100.0,
+            treble_sens: (if self.link_treble_sens { self.sens } else { self.treble_sens }).clamp(50, 300) as f32 / 100.0,
         }
     }
 }
@@ -245,6 +265,8 @@ struct Live {
 }
 struct Worker {
     rx: Receiver<Cmd>,
+    key_rx: Receiver<String>,
+    key_shadow: Vec<f32>,
     opener: Opener,
     dir: PathBuf,
     shared: Arc<Mutex<Shared>>,
@@ -374,16 +396,40 @@ impl Worker {
         let now = Instant::now();
         let dt = now.duration_since(self.last).as_secs_f32().min(0.25);
         self.last = now;
+        let mut pressed_keys = Vec::new();
+        while let Ok(label) = self.key_rx.try_recv() {
+            if let Some(index) = self.engine.keys().iter().position(|key| key.label == label) {
+                pressed_keys.push(index);
+            }
+        }
         let bytes = match self.audio.as_mut() {
             Some(a) => a.bytes(),
             None => vec![0u8; 2048],
         };
         let opts = self.s.opts();
         let t = now.duration_since(self.t0).as_secs_f32();
-        let mut data = match self.engine.frame(t, dt, bytes, &opts) {
+        let mut data = match self.engine.frame_with_keys(t, dt, bytes, &opts, &pressed_keys) {
             Ok(d) => d,
             Err(e) => return self.say(format!("Error del preset: {e}")),
         };
+        if self.needs_audio() && self.s.shadow_keys {
+            for &index in &pressed_keys {
+                if let Some(key) = self.engine.keys().get(index) {
+                    if data[key.off..key.off + 3].iter().any(|value| *value > 20) {
+                        self.key_shadow[index] = 1.0;
+                    }
+                }
+            }
+            for (index, key) in self.engine.keys().iter().enumerate() {
+                self.key_shadow[index] *= (-dt.max(0.0) * 7.5).exp();
+                let factor = 1.0 - self.key_shadow[index].clamp(0.0, 1.0);
+                for channel in &mut data[key.off..key.off + 3] {
+                    *channel = (*channel as f32 * factor).round() as u8;
+                }
+            }
+        } else {
+            self.key_shadow.fill(0.0);
+        }
         // Las teclas excluidas reciben negro en cada cuadro, tanto en preview como en el teclado.
         if !self.s.ignored_keys.is_empty() {
             apply_key_exclusions(&mut data, self.engine.keys(), &self.s.ignored_keys);
@@ -414,7 +460,7 @@ impl Worker {
             self.stop();
             return;
         }
-        let fps = if self.live.is_some() { self.s.fps.clamp(1, 120) } else { 24 };
+        let fps = if self.live.is_some() { self.s.fps.clamp(1, 120) } else { self.s.preview_fps.clamp(8, 30) };
         let interval = Duration::from_secs_f64(1.0 / fps as f64);
         self.next += interval;
         if self.next < now {
@@ -475,9 +521,15 @@ pub fn run(rx: Receiver<Cmd>, opener: Opener, dir: PathBuf, shared: Arc<Mutex<Sh
         }
     };
     let mut s = load_settings(&dir);
+    if !s.glass_enabled { s.glass_mode = "none".into(); }
+    if s.glass_mode == "none" { s.glass_enabled = false; }
+    s.preview_fps = s.preview_fps.clamp(8, 30);
+    s.custom_colors.truncate(12);
     normalize_preset(&mut s, &engine);
     let now = Instant::now();
-    let mut w = Worker { rx, opener, dir, shared, wake, s, engine, live: None, audio: None, audio_retry: now, preview_until: now, t0: now, last: now, next: now, stat_t: now, stat_n: 0, frames: 0 };
+    let key_rx = crate::hidio::key_events();
+    let key_count = engine.keys().len();
+    let mut w = Worker { rx, key_rx, key_shadow: vec![0.0; key_count], opener, dir, shared, wake, s, engine, live: None, audio: None, audio_retry: now, preview_until: now, t0: now, last: now, next: now, stat_t: now, stat_n: 0, frames: 0 };
     w.apply_preset();
     w.status("Listo".into());
     'main: loop {
