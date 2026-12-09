@@ -48,7 +48,7 @@ La biblioteca incluye 21 presets, separados automáticamente entre 15 RGB y 6 vi
 - **Halo de tecla**: ilumina la tecla pulsada y sus vecinas con un resplandor corto.
 - **Eco de tecla**: envía una onda horizontal por la fila de la tecla pulsada.
 
-Los efectos reactivos reciben pulsaciones con Windows Raw Input y filtran el dispositivo por VID/PID del K673, sin abrir una segunda conexión HID. La respuesta se puede adelantar al siguiente cuadro de animación y el retardo es configurable por preset. Los visualizadores de audio pueden usar **Shadow**, con intensidad, duración y retardo ajustables. La captura de audio se activa únicamente al seleccionar un visualizador de audio.
+Los efectos reactivos reciben pulsaciones con Windows Raw Input y filtran el dispositivo por VID/PID del K673, sin abrir una segunda conexión HID. La respuesta se puede adelantar al siguiente cuadro de animación y el retardo es configurable por preset. Los visualizadores de audio pueden usar **Shadow**, con intensidad, duración y retardo ajustables. La escala de intensidad de v0.1.7 duplica el efecto respecto de la anterior: 50% nuevo equivale a 100% anterior y 100% nuevo equivale a 200% anterior. La captura de audio se activa únicamente al seleccionar un visualizador de audio.
 
 En **Teclas ignoradas** podés seleccionar teclas individuales en una representación ordenada por filas del teclado físico. El mapa muestra **Ñ** en la distribución española. Las teclas excluidas reciben RGB negro en la vista previa y en el modo en vivo.
 
