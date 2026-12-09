@@ -537,6 +537,9 @@ impl App {
         // La versión anterior guardaba "grafito" aunque el tema visible fuera carbón cálido.
         // Migrarlo conserva la apariencia actual y deja disponibles las variantes anteriores.
         if s.theme == "grafito" { s.theme = "carbon-calido".into(); }
+        // La configuración anterior usaba 24 FPS por defecto. Llevar ese valor
+        // predeterminado a 30 hace más fluidas la vista previa y las animaciones.
+        if s.preview_fps == 24 { s.preview_fps = 30; }
         s.preview_fps = s.preview_fps.clamp(8, 30);
         s.custom_colors.truncate(12);
         configure_theme(&cc.egui_ctx, &s.theme);
@@ -553,6 +556,8 @@ impl App {
         let handle = std::thread::spawn(move || {
             session::run(rx, hidio::opener(), d, sh, Box::new(move || ctx.request_repaint()));
         });
+        // Sincronizar el ajuste inicial con el worker, que carga su propia copia.
+        let _ = tx.send(Cmd::Settings(s.clone()));
         let pending = session::has_pending_base(&dir);
         #[cfg(target_os = "windows")]
         let (tray_tx, tray_rx) = mpsc::channel();
@@ -1278,9 +1283,12 @@ impl eframe::App for App {
                                     .auto_shrink([false, false])
                                     .show(library, |library| {
                                     for (title, want_audio) in [("AUDIO", true), ("RGB", false)] {
-                                        let matching: Vec<_> = self.presets.iter()
-                                            .filter(|p| p.audio == want_audio && p.name.to_lowercase().contains(&query))
-                                            .cloned().collect();
+                                        let matching: Vec<usize> = self.presets.iter().enumerate()
+                                            .filter_map(|(index, p)| {
+                                                (p.audio == want_audio && p.name.to_lowercase().contains(&query))
+                                                    .then_some(index)
+                                            })
+                                            .collect();
                                         library.horizontal(|ui| {
                                             ui.label(RichText::new(title).size(10.5).strong().color(self.palette().muted));
                                             ui.label(RichText::new(format!("{:02}", matching.len())).size(9.0).color(self.palette().muted));
@@ -1289,13 +1297,14 @@ impl eframe::App for App {
                                         if matching.is_empty() {
                                             library.label(RichText::new("Sin resultados").size(10.0).color(self.palette().muted));
                                         } else {
-                                            for p in matching {
+                                            for preset_index in matching {
+                                                let p = &self.presets[preset_index];
                                                 let selected = self.s.preset == p.id;
-                                                let label = p.name.replace(" (audio)", "");
-                                                // Realce interpolado al cambiar de preset, sin animar
-                                                // el tamaño del panel ni provocar saltos en la biblioteca.
+                                                let label = p.name.strip_suffix(" (audio)").unwrap_or(&p.name);
+                                                // La biblioteca trabaja con referencias, evita clonar
+                                                // cada definición de preset en cada repintado.
                                                 let selection = library.ctx().animate_bool_with_time(
-                                                    egui::Id::new(("preset-selection", p.id.clone())),
+                                                    egui::Id::new(("preset-selection", p.id.as_str())),
                                                     selected,
                                                     if self.s.reduce_animations { 0.0 } else { 0.18 },
                                                 );
@@ -1308,7 +1317,7 @@ impl eframe::App for App {
                                                         RichText::new(label)
                                                             .size(11.5)
                                                             .strong()
-                                                            .color(if selected { self.palette().text } else { self.palette().muted })
+                                                            .color(if selected { palette.text } else { palette.muted })
                                                     )
                                                     .fill(fill)
                                                     .stroke(Stroke::new(if selected { 1.4 } else { 0.7 }, stroke)),
@@ -1404,7 +1413,7 @@ impl eframe::App for App {
                                 stage.painter().rect_filled(
                                     track,
                                     2.5,
-                                    if active { self.palette().accent } else { Color32::from_gray(78) },
+                                    if active { self.palette().accent } else { self.palette().border },
                                 );
                                 splitter_response.on_hover_text(
                                     "Arrastrá para cambiar el tamaño. Doble clic para restablecer.",
