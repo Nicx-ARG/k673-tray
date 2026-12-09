@@ -251,6 +251,10 @@ mod tests {
         let trail_neighbor_energy: u32 = trail[keys[neighbor].off..keys[neighbor].off + 3].iter().map(|v| *v as u32).sum();
         assert!(trail_neighbor_energy > 0, "Rastro debe extender una estela espacial a teclas cercanas");
 
+        let wave = frame_for(&mut e, "onda-tecla");
+        let echo = frame_for(&mut e, "eco-tecla");
+        assert_ne!(wave, echo, "Onda radial y Eco horizontal deben tener firmas visuales distintas");
+
         let halo = frame_for(&mut e, "halo-tecla");
         let halo_neighbor_energy: u32 = halo[keys[neighbor].off..keys[neighbor].off + 3].iter().map(|v| *v as u32).sum();
         assert!(halo_neighbor_energy > 0, "Halo debe iluminar suavemente las teclas vecinas");
