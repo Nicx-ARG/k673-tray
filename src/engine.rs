@@ -12,7 +12,7 @@ function frame(n, bytes, keys) {
   const a = G.p.audio ? G.an.update(bytes, n[1], n[2], n[10], n[11]) : LIVE.SILENT;
   const opt = { floor: n[4], tint: n[8] ? [n[5], n[6], n[7]] : null };
   const speed = Math.min(2.0, Math.max(0.25, n[9]));
-  return Array.from(LIVE.renderFrame(G.p, G.st, n[0] * speed, n[1] * speed, a, n[3], opt, keys).data);
+  return Array.from(LIVE.renderFrame(G.p, G.st, n[0] * speed, n[1] * speed, a, n[3], opt, keys, false).data);
 }
 "#;
 
