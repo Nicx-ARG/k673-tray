@@ -390,7 +390,7 @@ fn is_k673_device(context: &mut Context, device_id: usize) -> bool {
         return false;
     }
 
-    let copied_chars = (read as usize / size_of::<u16>()).min(name_length);
+    let copied_chars = (read as usize).min(name_length);
     let name = unsafe { std::slice::from_raw_parts(name_ptr, copied_chars) };
     let path = String::from_utf16_lossy(name).to_ascii_uppercase();
     let matches = path.contains("VID_258A&PID_010C");
