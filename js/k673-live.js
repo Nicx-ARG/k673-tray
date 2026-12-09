@@ -330,7 +330,9 @@ const LIVE = (() => {
   // Devuelve los 378 bytes del cuadro (R,G,B en el offset de cada tecla) y los colores para la vista previa.
   // opt.tint: [r,g,b] para usar un solo color. opt.floor: nivel de negro, 0 a 1.
   function renderFrame(preset, st, t, dt, a, master, opt, keyEvents = [], includeColors = true) {
-    if (preset.prep) preset.prep(st, t, dt, a, keyEvents);
+    // Evitar saltos de estado cuando el worker se despierta tarde por I/O o eventos.
+    const step = Math.min(Math.max(dt, 0), 0.1);
+    if (preset.prep) preset.prep(st, t, step, a, keyEvents);
     const tint = opt && opt.tint, f = ((opt && opt.floor) || 0) * 255;
     const data = new Uint8Array(378);
     const colors = includeColors ? new Array(PTS.length) : null;
