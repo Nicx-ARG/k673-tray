@@ -401,21 +401,53 @@ fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     ui.separator();
 }
 
+fn chain_link_points(center: Pos2, half_length: f32, half_width: f32, angle: f32) -> Vec<Pos2> {
+    let radius = half_width;
+    let straight = (half_length - radius).max(0.5);
+    let mut points = Vec::with_capacity(22);
+    for step in 0..=10 {
+        let a = -std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * step as f32 / 10.0;
+        points.push(Pos2::new(straight + radius * a.cos(), radius * a.sin()));
+    }
+    for step in 0..=10 {
+        let a = std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * step as f32 / 10.0;
+        points.push(Pos2::new(-straight + radius * a.cos(), radius * a.sin()));
+    }
+    let (sin, cos) = angle.sin_cos();
+    for point in &mut points {
+        let x = point.x;
+        let y = point.y;
+        *point = Pos2::new(center.x + x * cos - y * sin, center.y + x * sin + y * cos);
+    }
+    points
+}
+
 fn link_control(ui: &mut egui::Ui, linked: bool, label: &str) -> bool {
-    let (rect,response) = ui.allocate_exact_size(Vec2::new(142.0,28.0),Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(142.0, 28.0), Sense::click());
+    let id = ui.id().with(("link_chain", rect.min.x.to_bits(), rect.min.y.to_bits()));
+    let joined = ui.ctx().animate_bool(id, linked);
     let color = if linked { ACCENT } else { MUTED };
     let painter = ui.painter();
-    let y = rect.center().y;
-    let separation = if linked { 6.0 } else { 12.0 };
-    let left = Pos2::new(rect.left()+11.0,y);
-    let right = Pos2::new(rect.left()+11.0+separation,y);
-    painter.circle_stroke(left,4.5,Stroke::new(1.5,color));
-    painter.circle_stroke(right,4.5,Stroke::new(1.5,color));
-    if linked {
-        painter.line_segment([Pos2::new(left.x+2.5,y),Pos2::new(right.x-2.5,y)],Stroke::new(2.0,color));
-    }
-    painter.text(Pos2::new(rect.left()+29.0,y),egui::Align2::LEFT_CENTER,label,egui::FontId::proportional(12.0),color);
-    response.on_hover_text(if linked {"Desvincular para permitir un valor independiente."} else {"Vincular esta banda a la sensibilidad general."}).clicked()
+    let center = Pos2::new(rect.left() + 12.0, rect.center().y);
+    let gap = egui::lerp(12.0..=4.5, joined);
+    let angle = egui::lerp(0.08..=0.66, joined);
+    let left = Pos2::new(center.x - gap * 0.5, center.y);
+    let right = Pos2::new(center.x + gap * 0.5, center.y);
+    let stroke = Stroke::new(1.8, color);
+    painter.add(egui::Shape::line(chain_link_points(left, 7.0, 3.1, -angle), stroke));
+    painter.add(egui::Shape::line(chain_link_points(right, 7.0, 3.1, angle), stroke));
+    painter.text(
+        Pos2::new(rect.left() + 31.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::proportional(12.0),
+        color,
+    );
+    response.on_hover_text(if linked {
+        "Desvincular para ajustar esta banda por separado."
+    } else {
+        "Vincular esta banda a la sensibilidad general."
+    }).clicked()
 }
 
 #[cfg(target_os = "windows")]
