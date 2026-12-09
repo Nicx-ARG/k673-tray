@@ -18,9 +18,9 @@ App de Windows en Rust, con ventana y vista previa, que manda al Redragon K673SP
 - **Iniciar en el teclado** lo manda al teclado. **Detener y restaurar** (o cerrar la ventana) devuelve la configuración del teclado y la verifica.
 - **Color**: "Original del preset" o "Un solo color", con selector cuadrado, rueda circular o triángulo. Incluye 10 colores rápidos y hasta 12 colores personalizados guardados.
 - **Nivel de negro**: apaga del todo los colores muy tenues, que son los que dejaban un fondo de color. Subilo si todavía queda un fondo.
-- Podés minimizar la ventana: el efecto sigue y la vista previa se detiene para no gastar CPU.
+- Podés minimizar la ventana o abrir Preferencias: el efecto en vivo sigue funcionando, pero la vista previa se pausa para no gastar CPU.
 - El audio es lo que suena por la salida de audio predeterminada (incluye notificaciones y Discord).
-- Si la app se cerró a la fuerza en medio del modo en vivo, aparece **Restaurar configuración anterior**. No escribe nada si la configuración actual no tiene los cambios del modo en vivo.
+- Si la app se cerró a la fuerza en medio del modo en vivo, aparece **Restaurar configuración anterior**. No escribe nada si la configuración actual no tiene los cambios del modo en vivo. Al detener normalmente, si Windows perdió el handle USB, la app vuelve a abrir el K673 y reintenta la restauración. Si el teclado sigue desconectado, conserva la copia anterior para que puedas recuperarla al reconectarlo.
 - Windows puede mostrar un aviso de SmartScreen porque el `.exe` no está firmado.
 
 ## Presets
@@ -58,7 +58,7 @@ Hay nueve paletas, con prioridad en variantes oscuras. El fondo de ventana permi
 En Preferencias también se puede limitar la frecuencia de la vista previa y reducir las animaciones de la interfaz.
 
 ## Si algo falla
-El registro está en `%APPDATA%\k673-tray\k673-tray.log` (también guarda ahí tus ajustes). Pasámelo.
+El registro está en `%APPDATA%\\k673-tray\\k673-tray.log` (también guarda ahí tus ajustes). Si vuelve a aparecer un error HID después del reintento automático, pasá ese registro.
 
 ## Qué está probado y qué no
 La suite de Windows CI comprueba que los 19 presets generan cuadros válidos, que los seis visualizadores de audio reaccionan a señales sintéticas, que los tres efectos reactivos responden a eventos simulados, que la velocidad cambia la animación, que los ajustes por preset se aíslan correctamente y que las preferencias se serializan con valores predeterminados compatibles. En Linux se probaron el protocolo con un teclado simulado, la vista previa sin escrituras, el modo en vivo con restauración y la recuperación. La detección de pulsaciones desde la colección HID del K673, el nuevo selector circular/triangular y los tres efectos de fondo todavía requieren comprobación en Windows con el teclado conectado. Tampoco se midió el rendimiento sostenido a 45 o 60 FPS.
@@ -80,4 +80,4 @@ Las decisiones de arquitectura, restricciones del protocolo, lógica del analiza
 
 ## Actualizaciones desde la aplicación
 
-La sección **Actualizaciones** consulta GitHub Releases, descarga la versión estable y la aplica al reiniciar. Las comprobaciones y descargas se ejecutan en segundo plano, sin abrir una ventana de PowerShell. Si todavía no hay ninguna release publicada, la app lo informa como tal, no como un error ni como que ya tenés la última versión. Para que el canal funcione tiene que existir una release estable con el asset `k673-live.exe`. La versión estable anterior `v0.1.3` está publicada en [GitHub Releases](https://github.com/Nicx-ARG/k673-tray/releases/tag/v0.1.3), con el ejecutable `k673-live.exe`. La siguiente publicación usa el mismo canal de actualizaciones, que compara la versión del binario con la etiqueta numérica de GitHub Releases. La app solo descarga versiones superiores a la instalada. La primera instalación de esta función requiere instalar manualmente ese ejecutable si todavía se usa una versión anterior sin actualizador.
+La sección **Actualizaciones** consulta GitHub Releases, descarga la versión estable y la aplica al reiniciar. Las comprobaciones y descargas se ejecutan en segundo plano, sin abrir una ventana de PowerShell. Si todavía no hay ninguna release publicada, la app lo informa como tal, no como un error ni como que ya tenés la última versión. Para que el canal funcione tiene que existir una release estable con el asset `k673-live.exe`. La versión estable anterior `v0.1.4` está publicada en [GitHub Releases](https://github.com/Nicx-ARG/k673-tray/releases/tag/v0.1.4), con el ejecutable `k673-live.exe`. La corrección de reconexión y rendimiento se publicará como `v0.1.5`. La siguiente publicación usa el mismo canal de actualizaciones, que compara la versión del binario con la etiqueta numérica de GitHub Releases. La app solo descarga versiones superiores a la instalada. La primera instalación de esta función requiere instalar manualmente ese ejecutable si todavía se usa una versión anterior sin actualizador.
