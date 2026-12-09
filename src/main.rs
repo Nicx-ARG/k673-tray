@@ -344,6 +344,12 @@ extern "system" {
 }
 
 #[cfg(target_os = "windows")]
+#[link(name = "dwmapi")]
+extern "system" {
+    fn DwmSetWindowAttribute(hwnd: *mut std::ffi::c_void, attribute: u32, value: *const std::ffi::c_void, size: u32) -> i32;
+}
+
+#[cfg(target_os = "windows")]
 #[link(name = "kernel32")]
 extern "system" {
     fn GetCurrentProcessId() -> u32;
@@ -370,12 +376,40 @@ fn apply_window_backdrop(mode: &str, opacity: u8) -> bool {
     unsafe { EnumWindows(Some(find_app_window), &mut search as *mut _ as isize); }
     if search.hwnd.is_null() { return false; }
 
-    // Windows 10 Acrylic blur. The alpha controls the dark tint, not the blur radius.
+    // Mica es un backdrop nativo de DWM (Windows 11). En versiones anteriores
+    // se degrada a Acrylic cálido para no dejar la ventana sin fondo.
+    if mode == "mica" {
+        let backdrop: u32 = 2; // DWMSBT_MAINWINDOW
+        let hr = unsafe {
+            DwmSetWindowAttribute(
+                search.hwnd,
+                38, // DWMWA_SYSTEMBACKDROP_TYPE
+                &backdrop as *const _ as *const std::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            )
+        };
+        if hr >= 0 { return true; }
+    } else {
+        let backdrop: u32 = 1; // DWMSBT_NONE
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                search.hwnd,
+                38,
+                &backdrop as *const _ as *const std::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+
+    // Accent policy: Acrylic tiene tres tintes distintos; blur conserva el fondo
+    // oscuro y opaco de Windows. El alpha controla el tinte, no el radio de blur.
     let alpha = ((opacity as u32 * 255) / 100).min(255);
     let (state, rgb) = match mode {
-        "acrylic" => (4, (20u32, 22u32, 24u32)),
+        "acrylic-warm" => (4, (43u32, 31u32, 23u32)),
+        "acrylic-dark" => (4, (12u32, 14u32, 18u32)),
         "blur" => (3, (12u32, 15u32, 20u32)),
-        _ => (0, (0u32, 0u32, 0u32)),
+        "none" => (0, (0u32, 0u32, 0u32)),
+        _ => (4, (20u32, 22u32, 24u32)),
     };
     let mut policy = AccentPolicy {
         accent_state: state,
@@ -1389,13 +1423,19 @@ impl App {
                                 .height(140.0)
                                 .selected_text(match self.s.glass_mode.as_str() {
                                     "blur" => "Desenfoque",
+                                    "acrylic-warm" => "Acrylic cálido",
+                                    "acrylic-dark" => "Acrylic oscuro",
+                                    "mica" => "Mica (Windows 11)",
                                     "none" => "Opaco",
-                                    _ => "Acrylic",
+                                    _ => "Acrylic clásico",
                                 })
                                 .show_ui(ui, |ui| {
                                     egui::ScrollArea::vertical().max_height(130.0).show(ui, |ui| {
-                                        ui.selectable_value(&mut self.s.glass_mode, "acrylic".into(), "Acrylic");
+                                        ui.selectable_value(&mut self.s.glass_mode, "acrylic".into(), "Acrylic clásico");
+                                        ui.selectable_value(&mut self.s.glass_mode, "acrylic-warm".into(), "Acrylic cálido");
+                                        ui.selectable_value(&mut self.s.glass_mode, "acrylic-dark".into(), "Acrylic oscuro");
                                         ui.selectable_value(&mut self.s.glass_mode, "blur".into(), "Desenfoque");
+                                        ui.selectable_value(&mut self.s.glass_mode, "mica".into(), "Mica (Windows 11)");
                                         ui.selectable_value(&mut self.s.glass_mode, "none".into(), "Opaco");
                                     });
                                 });
@@ -1405,9 +1445,12 @@ impl App {
                             });
                             ui.label(
                                 RichText::new(match self.s.glass_mode.as_str() {
-                                    "blur" => "Desenfoque básico de Windows, sin el tinte de Acrylic.",
+                                    "blur" => "Desenfoque básico de Windows, con la paleta del tema.",
+                                    "acrylic-warm" => "Acrylic con un tinte cálido, compatible con todos los temas.",
+                                    "acrylic-dark" => "Acrylic con un tinte oscuro y neutro.",
+                                    "mica" => "Material Mica de Windows 11. En Windows 10 usa Acrylic cálido.",
                                     "none" => "Fondo sólido, sin composición translúcida.",
-                                    _ => "Acrylic combina desenfoque y tinte translúcido.",
+                                    _ => "Acrylic clásico con tinte neutro, compatible con todos los temas.",
                                 })
                                 .size(11.0)
                                 .color(palette.muted),
@@ -1585,8 +1628,11 @@ impl eframe::App for App {
             let now = Instant::now();
             let startup_retry = now < self.glass_retry_until;
             let glass_mode = if self.s.glass_enabled { self.s.glass_mode.as_str() } else { "none" };
-            let mode_code = match glass_mode { "acrylic" => 1u32, "blur" => 2u32, _ => 0u32 };
-            let opacity = if mode_code == 0 { 0 } else { self.s.glass_opacity.clamp(20, 90) as u8 };
+            let mode_code = match glass_mode {
+                "acrylic" => 1u32, "blur" => 2u32, "acrylic-warm" => 3u32,
+                "acrylic-dark" => 4u32, "mica" => 5u32, _ => 0u32
+            };
+            let opacity = if mode_code == 0 || mode_code == 5 { 0 } else { self.s.glass_opacity.clamp(20, 90) as u8 };
             let target_glass = (mode_code << 8) | opacity as u32;
             let settings_changed = self.glass_applied != target_glass;
             if (startup_retry || settings_changed) && now >= self.glass_next_attempt {
