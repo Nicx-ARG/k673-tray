@@ -1282,38 +1282,6 @@ impl App {
                         });
                         appearance.add_space(10.0);
 
-                        card(appearance, |ui| {
-                            ui.label(RichText::new("Estilo de ventana").size(15.0).strong().color(palette.text));
-                            egui::ComboBox::from_id_salt("glass_mode")
-                                .width(240.0)
-                                .height(140.0)
-                                .selected_text(match self.s.glass_mode.as_str() {
-                                    "blur" => "Desenfoque",
-                                    "none" => "Opaco",
-                                    _ => "Acrylic",
-                                })
-                                .show_ui(ui, |ui| {
-                                    egui::ScrollArea::vertical().max_height(130.0).show(ui, |ui| {
-                                        ui.selectable_value(&mut self.s.glass_mode, "acrylic".into(), "Acrylic");
-                                        ui.selectable_value(&mut self.s.glass_mode, "blur".into(), "Desenfoque");
-                                        ui.selectable_value(&mut self.s.glass_mode, "none".into(), "Opaco");
-                                    });
-                                });
-                            self.s.glass_enabled = self.s.glass_mode != "none";
-                            ui.add_enabled_ui(self.s.glass_enabled, |ui| {
-                                slider_row!(ui, "Intensidad del tinte", &mut self.s.glass_opacity, 20..=90, "%", palette);
-                            });
-                            ui.label(
-                                RichText::new(match self.s.glass_mode.as_str() {
-                                    "blur" => "Desenfoque básico de Windows, sin el tinte de Acrylic.",
-                                    "none" => "Fondo sólido, sin composición translúcida.",
-                                    _ => "Acrylic combina desenfoque y tinte translúcido.",
-                                })
-                                .size(11.0)
-                                .color(palette.muted),
-                            );
-                        });
-
                         card(system, |ui| {
                             ui.label(RichText::new("Actualizaciones").size(15.0).strong().color(palette.text));
                             ui.horizontal_wrapped(|ui| {
@@ -1391,6 +1359,42 @@ impl App {
                                     .color(palette.muted),
                             );
                         });
+                        system.add_space(10.0);
+
+                        system.add_space(10.0);
+
+                        card(appearance, |ui| {
+                            ui.label(RichText::new("Estilo de ventana").size(15.0).strong().color(palette.text));
+                            egui::ComboBox::from_id_salt("glass_mode")
+                                .width(240.0)
+                                .height(140.0)
+                                .selected_text(match self.s.glass_mode.as_str() {
+                                    "blur" => "Desenfoque",
+                                    "none" => "Opaco",
+                                    _ => "Acrylic",
+                                })
+                                .show_ui(ui, |ui| {
+                                    egui::ScrollArea::vertical().max_height(130.0).show(ui, |ui| {
+                                        ui.selectable_value(&mut self.s.glass_mode, "acrylic".into(), "Acrylic");
+                                        ui.selectable_value(&mut self.s.glass_mode, "blur".into(), "Desenfoque");
+                                        ui.selectable_value(&mut self.s.glass_mode, "none".into(), "Opaco");
+                                    });
+                                });
+                            self.s.glass_enabled = self.s.glass_mode != "none";
+                            ui.add_enabled_ui(self.s.glass_enabled, |ui| {
+                                slider_row!(ui, "Intensidad del tinte", &mut self.s.glass_opacity, 20..=90, "%", palette);
+                            });
+                            ui.label(
+                                RichText::new(match self.s.glass_mode.as_str() {
+                                    "blur" => "Desenfoque básico de Windows, sin el tinte de Acrylic.",
+                                    "none" => "Fondo sólido, sin composición translúcida.",
+                                    _ => "Acrylic combina desenfoque y tinte translúcido.",
+                                })
+                                .size(11.0)
+                                .color(palette.muted),
+                            );
+                        });
+
                         system.add_space(10.0);
 
                         card(system, |ui| {
