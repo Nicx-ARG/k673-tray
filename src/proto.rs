@@ -4,6 +4,7 @@ use std::{thread::sleep, time::Duration};
 pub const REPORT_ID: u8 = 6;
 pub const FRAME_LEN: usize = 520;
 pub const IDENTITY: [u8; 6] = [3, 0, 0, 0, 0, 0xba];
+pub const KEYMAP_LEN: usize = 512;
 
 /// Canal HID: `send` manda un feature report de 520 bytes (con Report ID), `recv` lee el feature report 6.
 pub trait Hid {
@@ -19,6 +20,64 @@ pub struct Query {
 }
 pub const IDENTITY_Q: Query = Query { cmd: 0x82, arg: 1, len: 6 };
 pub const CONFIG_Q: Query = Query { cmd: 0x84, arg: 0, len: 128 };
+
+/// Read-only keymap query used by the CDevG5KB family. Its support on the
+/// K673SP .BA firmware is not assumed: callers must treat failure as unsupported.
+pub fn query_keymap(h: &mut dyn Hid, layer: u8) -> Result<Vec<u8>, String> {
+    if layer > 1 {
+        return Err("capa de teclado no válida".into());
+    }
+    let request = frame(0x83, layer, KEYMAP_LEN, &[]);
+    let mut last = String::new();
+    for _ in 0..3 {
+        let result = h.send(&request).and_then(|_| {
+            sleep(Duration::from_millis(50));
+            h.recv()
+        });
+        match result.and_then(|raw| decode_keymap(layer, &raw)) {
+            Ok(data) => return Ok(data),
+            Err(error) => {
+                last = error;
+                sleep(Duration::from_millis(40));
+            }
+        }
+    }
+    Err(format!("el firmware no confirmó la lectura de la capa {layer}: {last}"))
+}
+
+/// Decodes a 0x83 keymap response. Some CDevG5KB firmwares echo 0x03 in the
+/// response command byte. The rest of the request header must match exactly.
+pub fn decode_keymap(layer: u8, raw: &[u8]) -> Result<Vec<u8>, String> {
+    if layer > 1 {
+        return Err("capa de teclado no válida".into());
+    }
+    let expected = header(0x83, layer, KEYMAP_LEN);
+    let mut prefixed = Vec::with_capacity(raw.len() + 1);
+    prefixed.push(REPORT_ID);
+    prefixed.extend_from_slice(raw);
+
+    for candidate in [raw, prefixed.as_slice()] {
+        if candidate.len() < 8 + KEYMAP_LEN || candidate[0] != REPORT_ID {
+            continue;
+        }
+        if ![0x83, 0x03].contains(&candidate[1])
+            || candidate[2..8] != expected[2..8]
+        {
+            continue;
+        }
+        return Ok(candidate[8..8 + KEYMAP_LEN].to_vec());
+    }
+
+    Err(format!("respuesta de keymap inválida o incompleta ({} bytes)", raw.len()))
+}
+
+/// Cuenta códigos HID normales en el mapa. Es una comprobación de plausibilidad,
+/// no una interpretación del layout ni autorización para escribirlo.
+pub fn keymap_basic_key_count(data: &[u8]) -> usize {
+    data.chunks_exact(4)
+        .filter(|entry| entry[0] == 0 && entry[2] == 0 && (0x04..=0x73).contains(&entry[3]))
+        .count()
+}
 
 fn header(cmd: u8, arg: u8, len: usize) -> [u8; 8] {
     [REPORT_ID, cmd, arg, 0, 1, 0, (len & 255) as u8, (len >> 8) as u8]
@@ -112,6 +171,8 @@ pub mod fake {
     use std::sync::{Arc, Mutex};
     pub struct State {
         pub config: Vec<u8>,
+        pub keymap_base: Vec<u8>,
+        pub keymap_fn: Vec<u8>,
         pub frames: usize,
         pub config_writes: usize,
         pub last_frame: Vec<u8>,
@@ -127,7 +188,14 @@ pub mod fake {
             config[9] = 0;
             config[10] = 2;
             config[59] = 0x07;
-            FakeKb(Arc::new(Mutex::new(State { config, frames: 0, config_writes: 0, last_frame: vec![], pending: None })))
+            let mut keymap_base = vec![0u8; KEYMAP_LEN];
+            for slot in 0..32 {
+                keymap_base[slot * 4..slot * 4 + 4].copy_from_slice(&[0, 0, 0, 0x04 + (slot % 26) as u8]);
+            }
+            keymap_base[..4].copy_from_slice(&[0, 0, 0, 0x29]);
+            let mut keymap_fn = vec![0u8; KEYMAP_LEN];
+            keymap_fn[..4].copy_from_slice(&[0, 0, 0, 0x29]);
+            FakeKb(Arc::new(Mutex::new(State { config, keymap_base, keymap_fn, frames: 0, config_writes: 0, last_frame: vec![], pending: None })))
         }
     }
     impl Hid for FakeKb {
@@ -155,6 +223,10 @@ pub mod fake {
             let mut out = p[..8].to_vec();
             match p[1] {
                 0x82 => out.extend_from_slice(&IDENTITY),
+                0x83 => {
+                    let keymap = if p[2] == 0 { &s.keymap_base } else { &s.keymap_fn };
+                    out.extend_from_slice(keymap);
+                }
                 0x84 => out.extend_from_slice(&s.config),
                 _ => return Err("consulta desconocida".into()),
             }
@@ -186,6 +258,30 @@ mod tests {
         assert!(decode(&q, &r[..10]).is_err());
         assert!(decode(&q, &[0u8; 520]).is_err());
     }
+    #[test]
+    fn keymap_read_queries_both_layers_without_writing() {
+        let mut kb = FakeKb::new();
+        let base = query_keymap(&mut kb, 0).unwrap();
+        let function = query_keymap(&mut kb, 1).unwrap();
+        assert_eq!(base.len(), KEYMAP_LEN);
+        assert_eq!(function.len(), KEYMAP_LEN);
+        assert_eq!(&base[..4], &[0, 0, 0, 0x29]);
+        assert_eq!(&function[..4], &[0, 0, 0, 0x29]);
+        assert!(keymap_basic_key_count(&base) >= 20);
+        assert_eq!(kb.0.lock().unwrap().config_writes, 0);
+    }
+
+    #[test]
+    fn keymap_reply_rejects_wrong_layer_and_short_data() {
+        let q = header(0x83, 0, KEYMAP_LEN);
+        let mut response = q.to_vec();
+        response.extend_from_slice(&vec![0x11; KEYMAP_LEN]);
+        assert_eq!(decode_keymap(0, &response).unwrap().len(), KEYMAP_LEN);
+        assert!(decode_keymap(1, &response).is_err());
+        assert!(decode_keymap(0, &response[..100]).is_err());
+        assert!(query_keymap(&mut FakeKb::new(), 2).is_err());
+    }
+
     #[test]
     fn config_needs_marker() {
         let mut r = header(0x84, 0, 128).to_vec();
