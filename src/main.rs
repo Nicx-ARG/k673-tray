@@ -402,6 +402,23 @@ fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 }
 
 #[cfg(target_os = "windows")]
+fn link_control(ui: &mut egui::Ui, linked: bool, label: &str) -> bool {
+    let (rect,response) = ui.allocate_exact_size(Vec2::new(142.0,28.0),Sense::click());
+    let color = if linked { ACCENT } else { MUTED };
+    let painter = ui.painter();
+    let y = rect.center().y;
+    let separation = if linked { 6.0 } else { 12.0 };
+    let left = Pos2::new(rect.left()+11.0,y);
+    let right = Pos2::new(rect.left()+11.0+separation,y);
+    painter.circle_stroke(left,4.5,Stroke::new(1.5,color));
+    painter.circle_stroke(right,4.5,Stroke::new(1.5,color));
+    if linked {
+        painter.line_segment([Pos2::new(left.x+2.5,y),Pos2::new(right.x-2.5,y)],Stroke::new(2.0,color));
+    }
+    painter.text(Pos2::new(rect.left()+29.0,y),egui::Align2::LEFT_CENTER,label,egui::FontId::proportional(12.0),color);
+    response.on_hover_text(if linked {"Desvincular para permitir un valor independiente."} else {"Vincular esta banda a la sensibilidad general."}).clicked()
+}
+
 fn build_tray(ctx: &egui::Context, action_tx: mpsc::Sender<TrayAction>) -> Result<(TrayIcon, MenuItem, MenuItem), String> {
     let window_item = MenuItem::with_id("k673-window", "Ocultar ventana", true, None);
     let live_item = MenuItem::with_id("k673-live", "Iniciar en el teclado", true, None);
@@ -604,102 +621,100 @@ impl App {
 
     fn settings_panel(&mut self, ui: &mut egui::Ui, audio: bool) {
                 ui.add_space(12.0);
-                card(ui,|ui|{
+                card(ui, |ui| {
                     ui.label(RichText::new("Ajustes del efecto").size(15.0).strong());
                     let mut independent = self.s.per_preset;
                     if ui.checkbox(&mut independent, "Guardar ajustes independientes por preset").changed() {
                         self.s.set_per_preset(independent);
                     }
                     ui.label(RichText::new(
-                        if self.s.per_preset {
-                            "Cada efecto recuerda sus FPS, velocidad, brillo, color y sensibilidad."
-                        } else {
-                            "Desactivado: todos los presets comparten los mismos ajustes."
-                        }
+                        if self.s.per_preset { "Cada preset conserva sus propios valores." }
+                        else { "Todos los presets comparten estos valores." }
                     ).size(11.0).color(self.palette().muted));
-                    ui.add_space(8.0);
-                    let compact = ui.available_width() < 390.0;
-                    if compact {
-                        let width=ui.available_width();
-                        ui.label("Cuadros por segundo");
-                        egui::ComboBox::from_id_salt("fps").selected_text(format!("{} FPS",self.s.fps)).width(width).show_ui(ui,|ui|{
-                            for v in [8u32,12,15,20,30,45,60] {ui.selectable_value(&mut self.s.fps,v,format!("{v} FPS"));}
+
+                    ui.add_space(10.0);
+                    ui.group(|ui| {
+                        ui.label(RichText::new("Ritmo e iluminación").strong());
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label("Frecuencia");
+                            egui::ComboBox::from_id_salt("fps")
+                                .selected_text(format!("{} FPS", self.s.fps))
+                                .show_ui(ui, |ui| {
+                                    for value in [8u32,12,15,20,30,45,60] {
+                                        ui.selectable_value(&mut self.s.fps,value,format!("{value} FPS"));
+                                    }
+                                });
                         });
-                        ui.add_space(7.0);
-                        ui.label("Velocidad del efecto").on_hover_text("Cambia el ritmo de la animación, no los FPS enviados.");
-                        ui.add_sized([width,20.0],Slider::new(&mut self.s.speed,25..=200).suffix(" %").trailing_fill(true));
-                        ui.add_space(7.0);
+                        ui.add_space(4.0);
+                        ui.label("Velocidad de animación").on_hover_text("Modifica el ritmo del efecto, no la frecuencia de envío al teclado.");
+                        ui.add(Slider::new(&mut self.s.speed,25..=200).suffix(" %").trailing_fill(true));
                         ui.label("Brillo");
-                        ui.add_sized([width,20.0],Slider::new(&mut self.s.bright,10..=100).suffix(" %").trailing_fill(true));
-                        ui.add_space(7.0);
-                        ui.label("Nivel de negro").on_hover_text("Apaga colores muy tenues que pueden dejar un fondo encendido.");
-                        ui.add_sized([width,20.0],Slider::new(&mut self.s.floor,0..=40).suffix(" %").trailing_fill(true));
-                        if audio {
-                            ui.add_space(7.0);
+                        ui.add(Slider::new(&mut self.s.bright,10..=100).suffix(" %").trailing_fill(true));
+                        ui.label("Nivel de negro").on_hover_text("Reduce los tonos muy tenues para evitar iluminación residual.");
+                        ui.add(Slider::new(&mut self.s.floor,0..=40).suffix(" %").trailing_fill(true));
+                    });
+
+                    if audio {
+                        ui.add_space(8.0);
+                        ui.group(|ui| {
+                            ui.label(RichText::new("Respuesta de audio").strong());
                             ui.label("Sensibilidad general");
-                            if ui.add_sized([width,20.0],Slider::new(&mut self.s.sens,50..=250).suffix(" %").trailing_fill(true)).changed() { self.sync_audio_sensitivity_links(); }
-                            if ui.checkbox(&mut self.s.link_bass_sens,"Vincular graves a la general").changed() && self.s.link_bass_sens { self.s.bass_sens = self.s.sens; }
-                            ui.label("Respuesta de graves").on_hover_text("Ganancia independiente para los golpes de baja frecuencia.");
-                            ui.add_enabled(!self.s.link_bass_sens, Slider::new(&mut self.s.bass_sens,50..=300).suffix(" %").trailing_fill(true));
-                            if ui.checkbox(&mut self.s.link_treble_sens,"Vincular agudos a la general").changed() && self.s.link_treble_sens { self.s.treble_sens = self.s.sens; }
-                            ui.label("Sensibilidad de agudos").on_hover_text("Ganancia independiente para las frecuencias altas.");
-                            ui.add_enabled(!self.s.link_treble_sens, Slider::new(&mut self.s.treble_sens,50..=300).suffix(" %").trailing_fill(true));
-                            ui.checkbox(&mut self.s.shadow_keys,"Shadow: apagar brevemente al pulsar").on_hover_text("En presets de audio, atenúa una tecla iluminada cuando la pulsás y la recupera suavemente.");
-                        }
-                    } else {
-                        egui::Grid::new("opts").num_columns(2).spacing([18.0,10.0]).show(ui,|ui|{
-                            ui.label("Cuadros por segundo");
-                            egui::ComboBox::from_id_salt("fps").selected_text(format!("{} FPS",self.s.fps)).show_ui(ui,|ui|{
-                                for v in [8u32,12,15,20,30,45,60] {ui.selectable_value(&mut self.s.fps,v,format!("{v} FPS"));}
+                            if ui.add(Slider::new(&mut self.s.sens,50..=250).suffix(" %").trailing_fill(true)).changed() {
+                                self.sync_audio_sensitivity_links();
+                            }
+                            ui.add_space(5.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new("Graves").strong());
+                                if link_control(ui,self.s.link_bass_sens,if self.s.link_bass_sens {"Vinculados"} else {"Independientes"}) {
+                                    self.s.link_bass_sens = !self.s.link_bass_sens;
+                                    if self.s.link_bass_sens { self.s.bass_sens = self.s.sens; }
+                                }
                             });
-                            ui.end_row();
-                            ui.label("Velocidad del efecto").on_hover_text("Cambia el ritmo de la animación, no los FPS enviados.");
-                            ui.add(Slider::new(&mut self.s.speed,25..=200).suffix(" %").trailing_fill(true));
-                            ui.end_row();
-                            ui.label("Brillo");
-                            ui.add(Slider::new(&mut self.s.bright,10..=100).suffix(" %").trailing_fill(true));
-                            ui.end_row();
-                            ui.label("Nivel de negro").on_hover_text("Apaga colores muy tenues que pueden dejar un fondo encendido.");
-                            ui.add(Slider::new(&mut self.s.floor,0..=40).suffix(" %").trailing_fill(true));
-                            ui.end_row();
-                            if audio {
-                                ui.label("Sensibilidad general");
-                                if ui.add(Slider::new(&mut self.s.sens,50..=250).suffix(" %").trailing_fill(true)).changed() { self.sync_audio_sensitivity_links(); }
-                                ui.end_row();
-                                ui.label("Respuesta de graves").on_hover_text("Ganancia independiente para los golpes de baja frecuencia.");
-                                ui.add_enabled(!self.s.link_bass_sens, Slider::new(&mut self.s.bass_sens,50..=300).suffix(" %").trailing_fill(true));
-                                ui.end_row();
-                                ui.label("Vincular graves a sensibilidad general");
-                                if ui.checkbox(&mut self.s.link_bass_sens,"Vincular").changed() && self.s.link_bass_sens { self.s.bass_sens = self.s.sens; }
-                                ui.end_row();
-                                ui.label("Sensibilidad de agudos").on_hover_text("Ganancia independiente para las frecuencias altas.");
-                                ui.add_enabled(!self.s.link_treble_sens, Slider::new(&mut self.s.treble_sens,50..=300).suffix(" %").trailing_fill(true));
-                                ui.end_row();
-                                ui.label("Vincular agudos a sensibilidad general");
-                                if ui.checkbox(&mut self.s.link_treble_sens,"Vincular").changed() && self.s.link_treble_sens { self.s.treble_sens = self.s.sens; }
-                                ui.end_row();
-                                ui.label("Shadow");
-                                ui.checkbox(&mut self.s.shadow_keys,"Atenuar al pulsar una tecla iluminada");
-                                ui.end_row();
+                            ui.label(RichText::new(
+                                if self.s.link_bass_sens {"Siguen la sensibilidad general."}
+                                else {"Ajuste propio para golpes y frecuencias bajas."}
+                            ).size(11.0).color(self.palette().muted));
+                            ui.add_enabled(!self.s.link_bass_sens,Slider::new(&mut self.s.bass_sens,50..=300).suffix(" %").trailing_fill(true));
+
+                            ui.add_space(7.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new("Agudos").strong());
+                                if link_control(ui,self.s.link_treble_sens,if self.s.link_treble_sens {"Vinculados"} else {"Independientes"}) {
+                                    self.s.link_treble_sens = !self.s.link_treble_sens;
+                                    if self.s.link_treble_sens { self.s.treble_sens = self.s.sens; }
+                                }
+                            });
+                            ui.label(RichText::new(
+                                if self.s.link_treble_sens {"Siguen la sensibilidad general."}
+                                else {"Ajuste propio para frecuencias altas."}
+                            ).size(11.0).color(self.palette().muted));
+                            ui.add_enabled(!self.s.link_treble_sens,Slider::new(&mut self.s.treble_sens,50..=300).suffix(" %").trailing_fill(true));
+                        });
+
+                        ui.add_space(8.0);
+                        ui.group(|ui| {
+                            ui.label(RichText::new("Shadow").strong());
+                            ui.checkbox(&mut self.s.shadow_keys,"Atenuar teclas iluminadas al pulsarlas")
+                                .on_hover_text("Reduce brevemente la luz de la tecla pulsada y luego la recupera.");
+                            if self.s.shadow_keys {
+                                ui.label("Intensidad");
+                                ui.add(Slider::new(&mut self.s.shadow_strength,0..=100).suffix(" %").trailing_fill(true));
+                                ui.label("Duración de recuperación");
+                                ui.add(Slider::new(&mut self.s.shadow_duration_ms,80..=1500).suffix(" ms").trailing_fill(true));
                             }
                         });
                     }
 
-                    let key_reactive = matches!(
-                        self.s.preset.as_str(),
-                        "onda-tecla" | "destello-tecla" | "rastro-teclas" | "halo-tecla" | "eco-tecla"
-                    );
+                    let key_reactive = matches!(self.s.preset.as_str(),
+                        "onda-tecla" | "destello-tecla" | "rastro-teclas" | "halo-tecla" | "eco-tecla");
                     if key_reactive || (audio && self.s.shadow_keys) {
                         ui.add_space(8.0);
-                        ui.label("Retardo de respuesta").on_hover_text("Espera configurable entre la pulsación física y la reacción del efecto.");
-                        ui.add(Slider::new(&mut self.s.key_delay_ms, 0..=150).suffix(" ms").trailing_fill(true));
-                    }
-                    if audio && self.s.shadow_keys {
-                        ui.add_space(8.0);
-                        ui.label("Intensidad de Shadow").on_hover_text("Cuánto se atenúa la tecla al pulsarla.");
-                        ui.add(Slider::new(&mut self.s.shadow_strength, 0..=100).suffix(" %").trailing_fill(true));
-                        ui.label("Duración de Shadow").on_hover_text("Tiempo aproximado que tarda la tecla en recuperar su brillo.");
-                        ui.add(Slider::new(&mut self.s.shadow_duration_ms, 80..=1500).suffix(" ms").trailing_fill(true));
+                        ui.group(|ui| {
+                            ui.label(RichText::new("Respuesta a pulsaciones").strong());
+                            ui.label("Retardo");
+                            ui.add(Slider::new(&mut self.s.key_delay_ms,0..=150).suffix(" ms").trailing_fill(true));
+                            ui.label(RichText::new("Tiempo entre la pulsación física y la reacción visual.").size(11.0).color(self.palette().muted));
+                        });
                     }
                 });
                 ui.add_space(12.0);
