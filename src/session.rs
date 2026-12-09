@@ -170,6 +170,7 @@ pub enum Cmd {
     Stop,
     Ping,
     Recover,
+    ProbeKeymap,
     Quit,
 }
 /// Estado que lee la ventana.
@@ -404,6 +405,7 @@ impl Worker {
             Cmd::Stop => self.stop(),
             Cmd::Ping => self.preview_until = Instant::now() + Duration::from_millis(700),
             Cmd::Recover => self.recover(),
+            Cmd::ProbeKeymap => self.probe_keymap(),
             Cmd::Quit => {
                 self.stop();
                 if let Err(e) = save_settings(&self.dir, &self.s) {
@@ -579,6 +581,30 @@ impl Worker {
         self.shared.lock().unwrap().running = false;
         self.say(msg);
     }
+    /// Diagnóstico de solo lectura. No modifica el keymap ni el bloque de configuración.
+    fn probe_keymap(&mut self) {
+        if self.live.is_some() {
+            return self.say("Detené el modo en vivo antes de comprobar el remapeo");
+        }
+        let result = (self.opener)().and_then(|mut dev| {
+            let base = proto::query_keymap(&mut *dev, 0)?;
+            let function = proto::query_keymap(&mut *dev, 1)?;
+            let base_keys = proto::keymap_basic_key_count(&base);
+            let fn_keys = proto::keymap_basic_key_count(&function);
+            if base_keys < 20 {
+                return Err(format!(
+                    "el dispositivo respondió a 0x83, pero el mapa base no parece un keymap válido ({base_keys} códigos HID normales). No se habilitó ninguna escritura"
+                ));
+            }
+            Ok(format!(
+                "Lectura confirmada: base y Fn, 512 bytes cada una. Códigos HID reconocidos: base {base_keys}, Fn {fn_keys}. Solo lectura, todavía no se modificó nada"
+            ))
+        });
+        self.say(result.unwrap_or_else(|error| format!(
+            "Remapeo aún no confirmado para este firmware: {error}. No se modificó nada"
+        )));
+    }
+
     /// Solo a pedido del usuario: nunca escribe al conectar. Solo si la configuracion actual todavia tiene los cambios del modo en vivo.
     fn recover(&mut self) {
         if self.live.is_some() {
