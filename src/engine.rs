@@ -194,7 +194,7 @@ mod tests {
         let mut e = Engine::new().unwrap();
         e.set_preset("equalizador", 48000).unwrap();
         let mut highs = vec![0u8; 2048];
-        for value in highs.iter_mut().take(850).skip(188) { *value = 220; }
+        for value in highs.iter_mut().take(850).skip(188) { *value = 20; }
         let normal = e.frame(0.0, 0.05, highs.clone(), &Opts { master: 1.0, treble_sens: 1.0, ..opts() }).unwrap();
         e.set_preset("equalizador", 48000).unwrap();
         let boosted = e.frame(0.0, 0.05, highs, &Opts { master: 1.0, treble_sens: 2.5, ..opts() }).unwrap();
@@ -206,7 +206,7 @@ mod tests {
         let mut e = Engine::new().unwrap();
         e.set_preset("equalizador", 48000).unwrap();
         let mut lows = vec![0u8; 2048];
-        for value in lows.iter_mut().take(16).skip(2) { *value = 220; }
+        for value in lows.iter_mut().take(16).skip(2) { *value = 20; }
         let normal = e.frame(0.0, 0.05, lows.clone(), &Opts { master: 1.0, bass_sens: 1.0, ..opts() }).unwrap();
         e.set_preset("equalizador", 48000).unwrap();
         let boosted = e.frame(0.0, 0.05, lows, &Opts { master: 1.0, bass_sens: 2.5, ..opts() }).unwrap();
