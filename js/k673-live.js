@@ -129,37 +129,114 @@ const LIVE = (() => {
     // Efectos reactivos: se disparan con pulsaciones recibidas desde el propio K673.
     { id: "onda-tecla", name: "Onda de tecla", audio: false, init: () => ({ waves: [] }),
       prep: (s, t, dt, a, keys) => {
-        for (const index of keys) { const p = PTS[index]; if (p) s.waves.push({ x: p.x, y: p.y, age: 0 }); }
-        for (const wave of s.waves) wave.age += Math.min(Math.max(dt, 0), 0.1);
-        s.waves = s.waves.filter(w => w.age < 1.35);
+        const step = Math.min(Math.max(dt, 0), 0.1);
+        for (const index of keys) {
+          const p = PTS[index];
+          if (p) s.waves.push({ x: p.x, y: p.y, age: 0 });
+        }
+        let write = 0;
+        for (let i = 0; i < s.waves.length; i++) {
+          const wave = s.waves[i];
+          wave.age += step;
+          if (wave.age < 0.82) s.waves[write++] = wave;
+        }
+        s.waves.length = Math.min(write, 10);
       },
       px: (s, p) => {
         let energy = 0;
         for (const w of s.waves) {
-          const d = Math.hypot(p.x - w.x, (p.y - w.y) * 2.615);
-          const ring = Math.exp(-Math.pow((d - w.age * 38) / 3.1, 2)) * Math.exp(-w.age * 2.1);
-          energy = Math.max(energy, ring);
+          const d = Math.hypot((p.x - w.x) * 0.82, (p.y - w.y) * 2.615);
+          const radius = w.age * 22;
+          const ring = Math.exp(-Math.pow((d - radius) / 5.2, 2)) * Math.exp(-w.age * 3.5);
+          const core = Math.exp(-d * d / 18) * Math.exp(-w.age * 6.0) * 0.22;
+          energy = Math.max(energy, ring, core);
         }
-        return hsv(0.54, 0.8, energy * 0.92);
+        return hsv(0.54, 0.72, energy * 0.48);
       } },
     { id: "destello-tecla", name: "Destello de tecla", audio: false, init: () => ({ light: new Float32Array(PTS.length) }),
       prep: (s, t, dt, a, keys) => {
-        for (let i = 0; i < s.light.length; i++) s.light[i] *= Math.exp(-Math.min(Math.max(dt, 0), 0.1) * 4.8);
+        const decay = Math.exp(-Math.min(Math.max(dt, 0), 0.1) * 4.0);
+        for (let i = 0; i < s.light.length; i++) s.light[i] *= decay;
         for (const index of keys) if (index >= 0 && index < s.light.length) s.light[index] = 1;
       },
-      px: (s, p) => hsv(0.52, 0.78, s.light[p.i] * 0.95) },
+      px: (s, p) => hsv(0.52, 0.72, s.light[p.i] * 0.78) },
     { id: "rastro-teclas", name: "Rastro de teclas", audio: false, init: () => ({ trail: [] }),
       prep: (s, t, dt, a, keys) => {
-        for (const item of s.trail) item.age += Math.min(Math.max(dt, 0), 0.1);
+        const step = Math.min(Math.max(dt, 0), 0.1);
+        for (const item of s.trail) item.age += step;
         for (const index of keys) if (PTS[index]) s.trail.unshift({ index, age: 0 });
-        s.trail = s.trail.filter(item => item.age < 1.6).slice(0, 18);
+        let write = 0;
+        for (let i = 0; i < s.trail.length && write < 12; i++) {
+          const item = s.trail[i];
+          if (item.age < 1.25) s.trail[write++] = item;
+        }
+        s.trail.length = write;
       },
       px: (s, p) => {
         let energy = 0;
         for (let i = 0; i < s.trail.length; i++) {
-          if (s.trail[i].index === p.i) energy = Math.max(energy, Math.exp(-s.trail[i].age * 2.5) * Math.pow(0.88, i));
+          const item = s.trail[i];
+          const origin = PTS[item.index];
+          if (!origin) continue;
+          const ageFade = Math.exp(-item.age * 2.7) * Math.pow(0.9, i);
+          const dx = (p.x - origin.x) * 0.82;
+          const dy = (p.y - origin.y) * 2.615;
+          const halo = Math.exp(-(dx * dx + dy * dy) / 34) * ageFade;
+          energy = Math.max(energy, halo);
+          const next = s.trail[i + 1] && PTS[s.trail[i + 1].index];
+          if (next && Math.hypot((next.x - origin.x) * 0.82, (next.y - origin.y) * 2.615) < 22) {
+            const vx = (next.x - origin.x) * 0.82, vy = (next.y - origin.y) * 2.615;
+            const length2 = vx * vx + vy * vy;
+            const projection = length2 > 0 ? clamp((dx * vx + dy * vy) / length2, 0, 1) : 0;
+            const distance2 = (dx - projection * vx) ** 2 + (dy - projection * vy) ** 2;
+            energy = Math.max(energy, Math.exp(-distance2 / 13) * ageFade * 0.62);
+          }
         }
-        return hsv(0.59, 0.72, energy * 0.9);
+        return hsv(0.59, 0.66, energy * 0.72);
+      } },
+    { id: "halo-tecla", name: "Halo de tecla", audio: false, init: () => ({ pulses: [] }),
+      prep: (s, t, dt, a, keys) => {
+        const step = Math.min(Math.max(dt, 0), 0.1);
+        for (const pulse of s.pulses) pulse.age += step;
+        for (const index of keys) if (PTS[index]) s.pulses.push({ index, age: 0 });
+        let write = 0;
+        for (let i = 0; i < s.pulses.length && write < 12; i++) {
+          if (s.pulses[i].age < 0.55) s.pulses[write++] = s.pulses[i];
+        }
+        s.pulses.length = write;
+      },
+      px: (s, p) => {
+        let energy = 0;
+        for (const pulse of s.pulses) {
+          const origin = PTS[pulse.index];
+          const d = Math.hypot((p.x - origin.x) * 0.82, (p.y - origin.y) * 2.615);
+          const glow = Math.exp(-d * d / 28) * Math.exp(-pulse.age * 4.2);
+          energy = Math.max(energy, glow);
+        }
+        return hsv(0.36, 0.58, energy * 0.58);
+      } },
+    { id: "eco-tecla", name: "Eco de tecla", audio: false, init: () => ({ echoes: [] }),
+      prep: (s, t, dt, a, keys) => {
+        const step = Math.min(Math.max(dt, 0), 0.1);
+        for (const echo of s.echoes) echo.age += step;
+        for (const index of keys) if (PTS[index]) s.echoes.push({ index, age: 0 });
+        let write = 0;
+        for (let i = 0; i < s.echoes.length && write < 10; i++) {
+          if (s.echoes[i].age < 0.9) s.echoes[write++] = s.echoes[i];
+        }
+        s.echoes.length = write;
+      },
+      px: (s, p) => {
+        let energy = 0;
+        for (const echo of s.echoes) {
+          const origin = PTS[echo.index];
+          const dy = Math.abs(p.y - origin.y) * 2.615;
+          if (dy > 4.5) continue;
+          const dx = Math.abs(p.x - origin.x);
+          const wave = Math.exp(-Math.pow((dx - echo.age * 24) / 4.8, 2)) * Math.exp(-echo.age * 2.8);
+          energy = Math.max(energy, wave);
+        }
+        return hsv(0.08, 0.74, energy * 0.52);
       } },
 
     // Seis visualizadores de audio: tres originales y tres reemplazos.
@@ -246,17 +323,25 @@ const LIVE = (() => {
   ];
   // Devuelve los 378 bytes del cuadro (R,G,B en el offset de cada tecla) y los colores para la vista previa.
   // opt.tint: [r,g,b] para usar un solo color. opt.floor: nivel de negro, 0 a 1.
-  function renderFrame(preset, st, t, dt, a, master, opt, keyEvents = []) {
+  function renderFrame(preset, st, t, dt, a, master, opt, keyEvents = [], includeColors = true) {
     if (preset.prep) preset.prep(st, t, dt, a, keyEvents);
     const tint = opt && opt.tint, f = ((opt && opt.floor) || 0) * 255;
-    const data = new Uint8Array(378), colors = new Array(PTS.length);
+    const data = new Uint8Array(378);
+    const colors = includeColors ? new Array(PTS.length) : null;
     for (const p of PTS) {
-      let c = preset.px(st, p, t, a);
-      if (tint) { const v = Math.max(c[0], c[1], c[2]) / 255; c = [tint[0] * v, tint[1] * v, tint[2] * v]; }
-      const o = c.map(v => Math.round(clamp(v * master - f, 0, 255)));
-      data[p.off] = o[0]; data[p.off + 1] = o[1]; data[p.off + 2] = o[2]; colors[p.i] = o;
+      const c = preset.px(st, p, t, a);
+      let red = c[0], green = c[1], blue = c[2];
+      if (tint) {
+        const value = Math.max(red, green, blue) / 255;
+        red = tint[0] * value; green = tint[1] * value; blue = tint[2] * value;
+      }
+      red = Math.round(clamp(red * master - f, 0, 255));
+      green = Math.round(clamp(green * master - f, 0, 255));
+      blue = Math.round(clamp(blue * master - f, 0, 255));
+      data[p.off] = red; data[p.off + 1] = green; data[p.off + 2] = blue;
+      if (colors) colors[p.i] = [red, green, blue];
     }
-    return { data, colors };
+    return colors ? { data, colors } : { data };
   }
 
   // Analisis del espectro: graves, medios, agudos, 18 barras, nivel y beat.

@@ -4,6 +4,8 @@ mod audio;
 mod engine;
 mod hidio;
 mod proto;
+#[cfg(target_os = "windows")]
+mod raw_input;
 mod session;
 mod update;
 
@@ -208,6 +210,10 @@ struct App {
     preview_height_drag: Option<u32>,
     applied_theme: String,
     last_preview_ping: Instant,
+    ui_perf_since: Instant,
+    ui_perf_frames: u64,
+    ui_perf_total_ns: u128,
+    ui_perf_max_ns: u128,
 
 
     #[cfg(target_os = "windows")]
@@ -472,6 +478,7 @@ impl App {
         Ok(App {
             sent:s.clone(), s, shared, tx, handle:Some(handle), presets, keys, dir,
             pending, last_status:String::new(), window_hidden:false, settings_open:false, scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None, preview_height_drag:None, applied_theme, last_preview_ping:Instant::now(),
+            ui_perf_since:Instant::now(), ui_perf_frames:0, ui_perf_total_ns:0, ui_perf_max_ns:0,
             update_tx, update_rx, update_busy:false, update_status:String::new(),
             update_available:None, update_downloaded:None,
             #[cfg(target_os = "windows")] tray_icon:None,
@@ -676,6 +683,23 @@ impl App {
                                 ui.end_row();
                             }
                         });
+                    }
+
+                    let key_reactive = matches!(
+                        self.s.preset.as_str(),
+                        "onda-tecla" | "destello-tecla" | "rastro-teclas" | "halo-tecla" | "eco-tecla"
+                    );
+                    if key_reactive || (audio && self.s.shadow_keys) {
+                        ui.add_space(8.0);
+                        ui.label("Retardo de respuesta").on_hover_text("Espera configurable entre la pulsación física y la reacción del efecto.");
+                        ui.add(Slider::new(&mut self.s.key_delay_ms, 0..=150).suffix(" ms").trailing_fill(true));
+                    }
+                    if audio && self.s.shadow_keys {
+                        ui.add_space(8.0);
+                        ui.label("Intensidad de Shadow").on_hover_text("Cuánto se atenúa la tecla al pulsarla.");
+                        ui.add(Slider::new(&mut self.s.shadow_strength, 0..=100).suffix(" %").trailing_fill(true));
+                        ui.label("Duración de Shadow").on_hover_text("Tiempo aproximado que tarda la tecla en recuperar su brillo.");
+                        ui.add(Slider::new(&mut self.s.shadow_duration_ms, 80..=1500).suffix(" ms").trailing_fill(true));
                     }
                 });
                 ui.add_space(12.0);
@@ -994,6 +1018,7 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, root_ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ui_started = Instant::now();
         let ctx = root_ui.ctx();
         while let Ok(message) = self.update_rx.try_recv() {
             self.update_busy = false;
@@ -1321,16 +1346,33 @@ impl eframe::App for App {
         self.s.ui_scale = self.s.ui_scale.clamp(75, 150);
         self.s.sidebar_width = self.s.sidebar_width.clamp(160, 420);
         self.s.preview_height = self.s.preview_height.clamp(130, 520);
-
-        self.s.sidebar_width = self.s.sidebar_width.clamp(160, 420);
-        self.s.sync_active_preset();
         let target_zoom = self.s.ui_scale as f32 / 100.0;
         if !self.scale_dragging && (ctx.zoom_factor() - target_zoom).abs() > 0.005 {
             ctx.set_zoom_factor(target_zoom);
         }
         if self.s!=self.sent {
+            self.s.sync_active_preset();
             let _=self.tx.send(Cmd::Settings(self.s.clone()));
             self.sent=self.s.clone();
+        }
+
+        let ui_ns = ui_started.elapsed().as_nanos();
+        self.ui_perf_frames += 1;
+        self.ui_perf_total_ns += ui_ns;
+        self.ui_perf_max_ns = self.ui_perf_max_ns.max(ui_ns);
+        let ui_now = Instant::now();
+        if ui_now.duration_since(self.ui_perf_since) >= Duration::from_secs(5) && self.ui_perf_frames > 0 {
+            let count = self.ui_perf_frames as f64;
+            session::log(&self.dir, &format!(
+                "Perf UI: {:.2} ms promedio, {:.2} ms máximo, {} repintados",
+                self.ui_perf_total_ns as f64 / count / 1_000_000.0,
+                self.ui_perf_max_ns as f64 / 1_000_000.0,
+                self.ui_perf_frames
+            ));
+            self.ui_perf_since = ui_now;
+            self.ui_perf_frames = 0;
+            self.ui_perf_total_ns = 0;
+            self.ui_perf_max_ns = 0;
         }
     }
 

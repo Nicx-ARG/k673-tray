@@ -25,7 +25,7 @@ App de Windows en Rust, con ventana y vista previa, que manda al Redragon K673SP
 
 ## Presets
 
-La biblioteca incluye 19 presets, separados automáticamente entre 13 RGB y 6 visualizadores de audio.
+La biblioteca incluye 21 presets, separados automáticamente entre 15 RGB y 6 visualizadores de audio.
 
 ### Audio
 - **Medidor de nivel**: lectura horizontal del volumen general.
@@ -44,9 +44,11 @@ La biblioteca incluye 19 presets, separados automáticamente entre 13 RGB y 6 vi
 - **Eclipse**: un foco cálido y un borde de luz recorren el teclado.
 - **Onda de tecla**: cada pulsación genera una onda que se propaga desde la tecla.
 - **Destello de tecla**: la tecla pulsada se ilumina y se desvanece.
-- **Rastro de teclas**: conserva una estela breve de las últimas teclas pulsadas.
+- **Rastro de teclas**: conecta suavemente las últimas teclas pulsadas con una estela espacial.
+- **Halo de tecla**: ilumina la tecla pulsada y sus vecinas con un resplandor corto.
+- **Eco de tecla**: envía una onda horizontal por la fila de la tecla pulsada.
 
-Los efectos reactivos reciben pulsaciones desde la interfaz HID del K673 conectado por USB, no desde un hook global de Windows. Los visualizadores de audio pueden usar **Shadow** para apagar brevemente una tecla iluminada cuando se pulsa y devolverle el brillo con una transición corta. La captura de audio se activa únicamente al seleccionar un visualizador de audio.
+Los efectos reactivos reciben pulsaciones con Windows Raw Input y filtran el dispositivo por VID/PID del K673, sin abrir una segunda conexión HID. La respuesta se puede adelantar al siguiente cuadro de animación y el retardo es configurable por preset. Los visualizadores de audio pueden usar **Shadow**, con intensidad, duración y retardo ajustables. La captura de audio se activa únicamente al seleccionar un visualizador de audio.
 
 En **Teclas ignoradas** podés seleccionar teclas individuales en una representación ordenada por filas del teclado físico. El mapa muestra **Ñ** en la distribución española. Las teclas excluidas reciben RGB negro en la vista previa y en el modo en vivo.
 
@@ -61,7 +63,7 @@ En Preferencias también se puede limitar la frecuencia de la vista previa y red
 El registro está en `%APPDATA%\\k673-tray\\k673-tray.log` (también guarda ahí tus ajustes). Si vuelve a aparecer un error HID después del reintento automático, pasá ese registro.
 
 ## Qué está probado y qué no
-La suite de Windows CI comprueba que los 19 presets generan cuadros válidos, que los seis visualizadores de audio reaccionan a señales sintéticas, que los tres efectos reactivos responden a eventos simulados, que la velocidad cambia la animación, que los ajustes por preset se aíslan correctamente y que las preferencias se serializan con valores predeterminados compatibles. En Linux se probaron el protocolo con un teclado simulado, la vista previa sin escrituras, el modo en vivo con restauración y la recuperación. La detección de pulsaciones desde la colección HID del K673, el nuevo selector circular/triangular y los tres efectos de fondo todavía requieren comprobación en Windows con el teclado conectado. Tampoco se midió el rendimiento sostenido a 45 o 60 FPS.
+La suite de Windows CI comprueba que los 21 presets generan cuadros válidos, que los seis visualizadores de audio reaccionan a señales sintéticas, que los cinco efectos reactivos responden a eventos simulados, que la velocidad cambia la animación y que los ajustes por preset se serializan con valores predeterminados compatibles. La medición interna registra cada cinco segundos el tiempo de captura de audio, motor JavaScript, envío HID, cuadro completo y construcción de la interfaz. El comportamiento físico de los nuevos efectos y la latencia deben validarse con el K673 conectado.
 
 ## Cómo está armado
 `proto.rs` (protocolo), `hidio.rs` (hidapi), `audio.rs` (captura y espectro), `engine.rs` (presets en JavaScript con QuickJS: los mismos archivos de la página), `session.rs` (vista previa, modo en vivo y restauración), `main.rs` (ventana con egui). Fuente del protocolo: HIDra (GPL-3.0). Código propio.
@@ -80,4 +82,4 @@ Las decisiones de arquitectura, restricciones del protocolo, lógica del analiza
 
 ## Actualizaciones desde la aplicación
 
-La sección **Actualizaciones** consulta GitHub Releases, descarga la versión estable y la aplica al reiniciar. Las comprobaciones y descargas se ejecutan en segundo plano, sin abrir una ventana de PowerShell. Si todavía no hay ninguna release publicada, la app lo informa como tal, no como un error ni como que ya tenés la última versión. Para que el canal funcione tiene que existir una release estable con el asset `k673-live.exe`. La versión estable anterior `v0.1.4` está publicada en [GitHub Releases](https://github.com/Nicx-ARG/k673-tray/releases/tag/v0.1.4), con el ejecutable `k673-live.exe`. La corrección de reconexión y rendimiento se publicará como `v0.1.5`. La siguiente publicación usa el mismo canal de actualizaciones, que compara la versión del binario con la etiqueta numérica de GitHub Releases. La app solo descarga versiones superiores a la instalada. La primera instalación de esta función requiere instalar manualmente ese ejecutable si todavía se usa una versión anterior sin actualizador.
+La sección **Actualizaciones** consulta GitHub Releases, descarga la versión estable y la aplica al reiniciar. Las comprobaciones y descargas se ejecutan en segundo plano, sin abrir una ventana de PowerShell. Si todavía no hay ninguna release publicada, la app lo informa como tal, no como un error ni como que ya tenés la última versión. Para que el canal funcione tiene que existir una release estable con el asset `k673-live.exe`. La versión estable anterior `v0.1.4` está publicada en [GitHub Releases](https://github.com/Nicx-ARG/k673-tray/releases/tag/v0.1.4), con el ejecutable `k673-live.exe`. La actualización con mejoras de respuesta, efectos reactivos y medición de rendimiento se prepara como `v0.1.6`. La siguiente publicación usa el mismo canal de actualizaciones, que compara la versión del binario con la etiqueta numérica de GitHub Releases. La app solo descarga versiones superiores a la instalada. La primera instalación de esta función requiere instalar manualmente ese ejecutable si todavía se usa una versión anterior sin actualizador.

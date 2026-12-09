@@ -12,7 +12,7 @@ function frame(n, bytes, keys) {
   const a = G.p.audio ? G.an.update(bytes, n[1], n[2], n[10], n[11]) : LIVE.SILENT;
   const opt = { floor: n[4], tint: n[8] ? [n[5], n[6], n[7]] : null };
   const speed = Math.min(2.0, Math.max(0.25, n[9]));
-  return Array.from(LIVE.renderFrame(G.p, G.st, n[0] * speed, n[1] * speed, a, n[3], opt, keys).data);
+  return Array.from(LIVE.renderFrame(G.p, G.st, n[0] * speed, n[1] * speed, a, n[3], opt, keys, false).data);
 }
 "#;
 
@@ -122,7 +122,7 @@ mod tests {
         assert_eq!(ids, vec![
             "fuego", "oceano", "chispas", "lava", "retro-snake",
             "bruma", "orbita", "marquesina", "nebulosa", "eclipse",
-            "onda-tecla", "destello-tecla", "rastro-teclas",
+            "onda-tecla", "destello-tecla", "rastro-teclas", "halo-tecla", "eco-tecla",
             "vu", "impacto", "radial", "equalizador", "matriz", "resonancia",
         ]);
         assert_eq!(list.iter().filter(|p| p.audio).count(), 6);
@@ -216,12 +216,44 @@ mod tests {
     #[test]
     fn key_reactive_presets_change_when_the_k673_reports_a_press() {
         let mut e = Engine::new().unwrap();
-        for id in ["onda-tecla", "destello-tecla", "rastro-teclas"] {
+        for id in ["onda-tecla", "destello-tecla", "rastro-teclas", "halo-tecla", "eco-tecla"] {
             e.set_preset(id, 48000).unwrap();
             let quiet = e.frame_with_keys(0.0, 0.033, vec![0; 2048], &Opts { master: 1.0, ..opts() }, &[]).unwrap();
             let pressed = e.frame_with_keys(0.0, 0.033, vec![0; 2048], &Opts { master: 1.0, ..opts() }, &[10]).unwrap();
             assert_ne!(quiet, pressed, "{id} debe reaccionar a una pulsación");
         }
+    }
+
+    #[test]
+    fn key_reactive_effects_have_distinct_spatial_signatures() {
+        let mut e = Engine::new().unwrap();
+        let keys = e.keys().to_vec();
+        let origin = 10usize;
+        let origin_key = &keys[origin];
+        let neighbor = keys.iter().enumerate()
+            .filter(|(index, _)| *index != origin)
+            .min_by(|(_, a), (_, b)| {
+                let da = ((a.x - origin_key.x) * 0.82).powi(2) + ((a.y - origin_key.y) * 2.615).powi(2);
+                let db = ((b.x - origin_key.x) * 0.82).powi(2) + ((b.y - origin_key.y) * 2.615).powi(2);
+                da.total_cmp(&db)
+            })
+            .map(|(index, _)| index)
+            .unwrap();
+        let frame_for = |engine: &mut Engine, preset: &str| {
+            engine.set_preset(preset, 48000).unwrap();
+            engine.frame_with_keys(0.0, 0.033, vec![0; 2048], &Opts { master: 1.0, ..opts() }, &[origin]).unwrap()
+        };
+        let direct = frame_for(&mut e, "destello-tecla");
+        let direct_neighbor_energy: u32 = direct[keys[neighbor].off..keys[neighbor].off + 3].iter().map(|v| *v as u32).sum();
+        assert_eq!(direct_neighbor_energy, 0, "Destello solo debe iluminar la tecla pulsada");
+
+        let trail = frame_for(&mut e, "rastro-teclas");
+        let trail_neighbor_energy: u32 = trail[keys[neighbor].off..keys[neighbor].off + 3].iter().map(|v| *v as u32).sum();
+        assert!(trail_neighbor_energy > 0, "Rastro debe extender una estela espacial a teclas cercanas");
+
+        let halo = frame_for(&mut e, "halo-tecla");
+        let halo_neighbor_energy: u32 = halo[keys[neighbor].off..keys[neighbor].off + 3].iter().map(|v| *v as u32).sum();
+        assert!(halo_neighbor_energy > 0, "Halo debe iluminar suavemente las teclas vecinas");
     }
 
     #[test]
