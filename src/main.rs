@@ -286,6 +286,10 @@ struct App {
     #[cfg(target_os = "windows")]
     tray_attempted: bool,
     #[cfg(target_os = "windows")]
+    last_tray_window_hidden: Option<bool>,
+    #[cfg(target_os = "windows")]
+    last_tray_running: Option<bool>,
+    #[cfg(target_os = "windows")]
     glass_applied: u32,
     #[cfg(target_os = "windows")]
     glass_retry_until: Instant,
@@ -943,6 +947,8 @@ impl App {
             #[cfg(target_os = "windows")] tray_tx:Some(tray_tx),
             #[cfg(target_os = "windows")] tray_rx,
             #[cfg(target_os = "windows")] tray_attempted:false,
+            #[cfg(target_os = "windows")] last_tray_window_hidden:None,
+            #[cfg(target_os = "windows")] last_tray_running:None,
             #[cfg(target_os = "windows")] glass_applied:u32::MAX,
             #[cfg(target_os = "windows")] glass_retry_until:glass_start + Duration::from_millis(1600),
             #[cfg(target_os = "windows")] glass_next_attempt:glass_start,
@@ -1500,11 +1506,17 @@ impl App {
             } else { self.exit_requested=true; }
         }
         let running=self.shared.lock().map(|s|s.running).unwrap_or(false);
-        if let Some(item)=&self.tray_window_item {
-            item.set_text(if self.window_hidden {"Mostrar K673 en vivo"} else {"Ocultar ventana"});
+        if self.last_tray_window_hidden != Some(self.window_hidden) {
+            if let Some(item) = &self.tray_window_item {
+                item.set_text(if self.window_hidden { "Mostrar K673 en vivo" } else { "Ocultar ventana" });
+            }
+            self.last_tray_window_hidden = Some(self.window_hidden);
         }
-        if let Some(item)=&self.tray_live_item {
-            item.set_text(if running {"Detener y restaurar teclado"} else {"Iniciar en el teclado"});
+        if self.last_tray_running != Some(running) {
+            if let Some(item) = &self.tray_live_item {
+                item.set_text(if running { "Detener y restaurar teclado" } else { "Iniciar en el teclado" });
+            }
+            self.last_tray_running = Some(running);
         }
         if self.window_hidden {ctx.request_repaint_after(Duration::from_secs(2));}
     }
