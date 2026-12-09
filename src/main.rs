@@ -490,7 +490,7 @@ fn mix_color(from: Color32, to: Color32, amount: f32) -> Color32 {
 fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     // Superficies discretas: agrupan ajustes sin líneas que atraviesen toda la ventana.
     let surface = mix_color(ui.visuals().panel_fill, Color32::WHITE, 0.035);
-    let outline = Color32::from_rgba_premultiplied(255, 255, 255, 16);
+    let outline = Color32::from_rgba_unmultiplied(255, 255, 255, 22);
     egui::Frame::new()
         .fill(surface)
         .stroke(Stroke::new(1.0, outline))
@@ -504,17 +504,23 @@ macro_rules! slider_row {
         $ui.label($label);
         let palette = $palette;
         $ui.horizontal(|ui| {
-            let value_width = 58.0;
+            let value_width = 68.0;
             let slider_width = (ui.available_width() - value_width - 8.0).max(72.0);
             let response = ui.add_sized(
                 [slider_width, 22.0],
                 Slider::new($value, $range).show_value(false).trailing_fill(true),
             );
-            ui.label(
-                RichText::new(format!("{} {}", *$value, $unit))
-                    .size(11.0)
-                    .monospace()
-                    .color(palette.text),
+            ui.allocate_ui_with_layout(
+                Vec2::new(value_width, 22.0),
+                Layout::right_to_left(Align::Center),
+                |ui| {
+                    ui.label(
+                        RichText::new(format!("{} {}", *$value, $unit))
+                            .size(11.5)
+                            .monospace()
+                            .color(palette.text),
+                    );
+                },
             );
             response
         }).inner
@@ -575,7 +581,6 @@ fn preset_row(
     label: &str,
     id: &str,
     selected: bool,
-    audio: bool,
     reduce_animations: bool,
     palette: ThemePalette,
 ) -> egui::Response {
@@ -614,11 +619,6 @@ fn preset_row(
         egui::FontId::proportional(11.5),
         if selected { palette.text } else { palette.muted },
     );
-    painter.circle_filled(
-        Pos2::new(rect.right() - 11.0, rect.center().y),
-        2.2,
-        if audio { palette.accent } else { palette.muted },
-    );
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -627,6 +627,7 @@ fn draw_keyboard_canvas(
     rect: Rect,
     keys: &[KeyInfo],
     led_colors: Option<&[[u8; 3]]>,
+    ignored_labels: &[String],
     ignored_keys: Option<&mut Vec<String>>,
     palette: ThemePalette,
 ) {
@@ -673,10 +674,7 @@ fn draw_keyboard_canvas(
         )
         .shrink(0.25);
 
-        let is_ignored = ignored_keys
-            .as_ref()
-            .map(|list| list.iter().any(|label| label == &key.label))
-            .unwrap_or(false);
+        let is_ignored = ignored_labels.iter().any(|label| label == &key.label);
         let response = if interactive {
             Some(ui.interact(
                 key_rect,
@@ -724,8 +722,8 @@ fn draw_keyboard_canvas(
         } else {
             mix_color(base, led, (brightness * 0.86).clamp(0.0, 0.86))
         };
-        let edge = if interactive && is_ignored {
-            palette.accent
+        let edge = if is_ignored {
+            if interactive { palette.accent } else { mix_color(palette.accent, base, 0.42) }
         } else if brightness > 0.08 {
             mix_color(Color32::from_rgb(58, 58, 62), led, 0.35)
         } else {
@@ -742,9 +740,16 @@ fn draw_keyboard_canvas(
         painter.rect_stroke(
             key_rect,
             3.0,
-            Stroke::new(0.8, edge),
+            Stroke::new(if is_ignored && !interactive { 1.1 } else { 0.8 }, edge),
             StrokeKind::Inside,
         );
+        if is_ignored && !interactive {
+            painter.circle_filled(
+                key_rect.right_top() + Vec2::new(-3.0, 3.0),
+                1.35,
+                palette.accent,
+            );
+        }
 
         let display_label = match key.label.as_str() {
             "Backspace" => "Back",
@@ -759,8 +764,8 @@ fn draw_keyboard_canvas(
             "Right" => "→",
             "Up" => "↑",
             "Down" => "↓",
-            "PgUp" => "Pg↑",
-            "PgDn" => "Pg↓",
+            "PgUp" => "PU",
+            "PgDn" => "PD",
             "Space" => "",
             other => other,
         };
@@ -778,7 +783,11 @@ fn draw_keyboard_canvas(
             } else {
                 Color32::from_gray(95)
             };
-            let label_size = (key_rect.height() * 0.38).clamp(7.0, 10.0);
+            let natural_size = (key_rect.height() * 0.38).clamp(7.0, 10.0);
+            let width_fit = ((key_rect.width() - 6.0).max(7.0)
+                / (display_label.chars().count().max(1) as f32 * 0.62))
+                .clamp(7.0, 10.0);
+            let label_size = natural_size.min(width_fit);
             painter.text(
                 key_rect.left_top() + Vec2::new(3.0, 2.0),
                 egui::Align2::LEFT_TOP,
@@ -954,7 +963,15 @@ impl App {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
         // El lienzo es transparente. El chasis se calcula desde la proporción real
         // del teclado, no desde el ancho completo del panel.
-        draw_keyboard_canvas(ui, rect, &self.keys, Some(colors), None, self.palette());
+        draw_keyboard_canvas(
+            ui,
+            rect,
+            &self.keys,
+            Some(colors),
+            &self.s.ignored_keys,
+            None,
+            self.palette(),
+        );
     }
 
     fn settings_panel(&mut self, ui: &mut egui::Ui, audio: bool) {
@@ -1111,12 +1128,15 @@ impl App {
                                 ui.selectable_value(&mut self.s.color_picker_shape, "triangle".into(), "Triángulo");
                             });
                     });
-                    ui.horizontal_wrapped(|ui| {
+                    ui.horizontal(|ui| {
                         color_picker_shape(ui, &mut self.s.color, &self.s.color_picker_shape);
+                    });
+                    ui.add_space(8.0);
+                    ui.horizontal_wrapped(|ui| {
                         for (name, color) in SWATCHES {
                             let swatch = Button::new("")
                                 .fill(Color32::from_rgb(color[0], color[1], color[2]))
-                                .min_size(Vec2::new(23.0, 23.0));
+                                .min_size(Vec2::new(24.0, 24.0));
                             if ui.add(swatch).on_hover_text(name).clicked() {
                                 self.s.color = color;
                             }
@@ -1173,20 +1193,30 @@ impl App {
 
                         card(appearance, |ui| {
                             ui.label(RichText::new("Escala de interfaz").size(15.0).strong().color(palette.text));
-                            let scale_response = ui.add(
-                                Slider::new(&mut self.s.ui_scale, 75..=150)
-                                    .show_value(false)
-                                    .trailing_fill(true),
-                            );
-                            self.scale_dragging = scale_response.dragged();
                             ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new(format!("{} %", self.s.ui_scale))
-                                        .size(11.0)
-                                        .monospace()
-                                        .color(palette.text),
+                                let value_width = 54.0;
+                                let reset_width = 78.0;
+                                let slider_width = (ui.available_width() - value_width - reset_width - 18.0).max(80.0);
+                                let scale_response = ui.add_sized(
+                                    [slider_width, 22.0],
+                                    Slider::new(&mut self.s.ui_scale, 75..=150)
+                                        .show_value(false)
+                                        .trailing_fill(true),
                                 );
-                                if ui.button("Restablecer").on_hover_text("Volver al 100 %").clicked() {
+                                self.scale_dragging = scale_response.dragged();
+                                ui.add_sized(
+                                    [value_width, 22.0],
+                                    egui::Label::new(
+                                        RichText::new(format!("{} %", self.s.ui_scale))
+                                            .size(11.5)
+                                            .monospace()
+                                            .color(palette.text),
+                                    ),
+                                );
+                                if ui.add_sized([reset_width, 26.0], Button::new("Restablecer"))
+                                    .on_hover_text("Volver al 100 %")
+                                    .clicked()
+                                {
                                     self.s.ui_scale = 100;
                                 }
                             });
@@ -1354,6 +1384,12 @@ impl App {
                                 "La integración con el área de notificación no está disponible en esta compilación."
                             };
                             ui.label(RichText::new(description).size(11.0).color(palette.muted));
+                            ui.add_space(6.0);
+                            ui.label(
+                                RichText::new("Usá el teclado por USB y cerrá la web de Redragon antes de iniciar. El audio se toma de la salida predeterminada de Windows.")
+                                    .small()
+                                    .color(palette.muted),
+                            );
                         });
                         system.add_space(10.0);
 
@@ -1383,11 +1419,13 @@ impl App {
                                 Vec2::new(ui.available_width(), 190.0),
                                 Sense::hover(),
                             );
+                            let ignored_snapshot = self.s.ignored_keys.clone();
                             draw_keyboard_canvas(
                                 ui,
                                 keyboard_rect,
                                 &keyboard_keys,
                                 None,
+                                &ignored_snapshot,
                                 Some(&mut self.s.ignored_keys),
                                 palette,
                             );
@@ -1405,12 +1443,7 @@ impl App {
                                 });
                             });
                         }
-                        system.add_space(10.0);
-                        system.label(
-                            RichText::new("Usá el teclado por USB y cerrá la web de Redragon antes de iniciar. El audio se toma de la salida predeterminada de Windows.")
-                                .small()
-                                .color(palette.muted),
-                        );
+
                     });
                 },
             );
@@ -1674,7 +1707,9 @@ impl eframe::App for App {
                     // El contenido usa todo el ancho disponible, sin una tarjeta angosta
                     // ni un max_width que deje la mayor parte de la ventana vacía.
                     egui::ScrollArea::vertical().id_salt("preferences_workspace").auto_shrink([false, false]).show(ui, |ui| {
+                        ui.add_space(4.0);
                         self.app_settings_panel(ui, ctx, running);
+                        ui.add_space(4.0);
                     });
                 } else {
                     let workspace_height = ui.available_height();
@@ -1730,7 +1765,6 @@ impl eframe::App for App {
                                                     label,
                                                     &p.id,
                                                     selected,
-                                                    p.audio,
                                                     self.s.reduce_animations,
                                                     palette,
                                                 );
@@ -1758,17 +1792,9 @@ impl eframe::App for App {
                                         ui.label(RichText::new(if audio { "Audio" } else { "RGB" }).size(10.0).strong().color(self.palette().muted));
                                         ui.heading(RichText::new(&preset_name).size(24.0).strong().color(self.palette().text));
                                     });
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        ui.label(RichText::new(if running { "En el teclado" } else { "Vista previa" })
-                                            .size(10.0).strong().color(if running { self.palette().accent } else { self.palette().muted }));
-                                    });
                                 });
                                 stage.add_space(8.0);
                                 stage.separator();
-                                stage.add_space(8.0);
-                                stage.horizontal(|ui| {
-                                    ui.label(RichText::new("Teclado").size(11.0).strong().color(self.palette().text));
-                                });
                                 stage.add_space(8.0);
                                 let preview_height = self
                                     .preview_height_drag
@@ -1833,7 +1859,9 @@ impl eframe::App for App {
                                 // El panel de ajustes tiene su propio scroll, independiente
                                 // de la biblioteca y del escenario.
                                 egui::ScrollArea::vertical().id_salt("effect_controls").auto_shrink([false, false]).show(stage, |controls| {
+                                    controls.add_space(4.0);
                                     self.settings_panel(controls, audio);
+                                    controls.add_space(4.0);
                                 });
                             },
                         );
