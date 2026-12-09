@@ -65,7 +65,11 @@ pub fn decode_keymap(layer: u8, raw: &[u8]) -> Result<Vec<u8>, String> {
         {
             continue;
         }
-        return Ok(candidate[8..8 + KEYMAP_LEN].to_vec());
+        let data = &candidate[8..8 + KEYMAP_LEN];
+        if data[KEYMAP_LEN - 2..] != [0x5a, 0xa5] {
+            return Err("el keymap no contiene el marcador 5A A5".into());
+        }
+        return Ok(data.to_vec());
     }
 
     Err(format!("respuesta de keymap inválida o incompleta ({} bytes)", raw.len()))
@@ -193,8 +197,10 @@ pub mod fake {
                 keymap_base[slot * 4..slot * 4 + 4].copy_from_slice(&[0, 0, 0, 0x04 + (slot % 26) as u8]);
             }
             keymap_base[..4].copy_from_slice(&[0, 0, 0, 0x29]);
+            keymap_base[KEYMAP_LEN - 2..].copy_from_slice(&[0x5a, 0xa5]);
             let mut keymap_fn = vec![0u8; KEYMAP_LEN];
             keymap_fn[..4].copy_from_slice(&[0, 0, 0, 0x29]);
+            keymap_fn[KEYMAP_LEN - 2..].copy_from_slice(&[0x5a, 0xa5]);
             FakeKb(Arc::new(Mutex::new(State { config, keymap_base, keymap_fn, frames: 0, config_writes: 0, last_frame: vec![], pending: None })))
         }
     }
@@ -275,10 +281,15 @@ mod tests {
     fn keymap_reply_rejects_wrong_layer_and_short_data() {
         let q = header(0x83, 0, KEYMAP_LEN);
         let mut response = q.to_vec();
-        response.extend_from_slice(&vec![0x11; KEYMAP_LEN]);
+        let mut data = vec![0x11; KEYMAP_LEN];
+        data[KEYMAP_LEN - 2..].copy_from_slice(&[0x5a, 0xa5]);
+        response.extend_from_slice(&data);
         assert_eq!(decode_keymap(0, &response).unwrap().len(), KEYMAP_LEN);
         assert!(decode_keymap(1, &response).is_err());
         assert!(decode_keymap(0, &response[..100]).is_err());
+        let mut bad_marker = q.to_vec();
+        bad_marker.extend_from_slice(&vec![0x11; KEYMAP_LEN]);
+        assert!(decode_keymap(0, &bad_marker).is_err());
         assert!(query_keymap(&mut FakeKb::new(), 2).is_err());
     }
 
