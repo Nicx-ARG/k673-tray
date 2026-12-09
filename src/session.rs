@@ -764,7 +764,7 @@ mod tests {
         let kb = FakeKb::new();
         let original = kb.0.lock().unwrap().config.clone();
         let (tx, h, _) = spawn(&kb, &dir);
-        tx.send(Cmd::Settings(Settings { preset: "aurora".into(), ..Settings::default() })).unwrap();
+        tx.send(Cmd::Settings(Settings { preset: "fuego".into(), ..Settings::default() })).unwrap();
         tx.send(Cmd::Start).unwrap();
         sleep(Duration::from_millis(900));
         tx.send(Cmd::Quit).unwrap();
