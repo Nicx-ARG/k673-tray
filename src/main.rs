@@ -407,6 +407,7 @@ fn apply_window_backdrop(mode: &str, opacity: u8) -> bool {
     let (state, rgb) = match mode {
         "acrylic-warm" => (4, (43u32, 31u32, 23u32)),
         "acrylic-dark" => (4, (12u32, 14u32, 18u32)),
+        "mica" => (4, (43u32, 31u32, 23u32)),
         "blur" => (3, (12u32, 15u32, 20u32)),
         "none" => (0, (0u32, 0u32, 0u32)),
         _ => (4, (20u32, 22u32, 24u32)),
@@ -1440,7 +1441,7 @@ impl App {
                                     });
                                 });
                             self.s.glass_enabled = self.s.glass_mode != "none";
-                            ui.add_enabled_ui(self.s.glass_enabled, |ui| {
+                            ui.add_enabled_ui(self.s.glass_enabled && self.s.glass_mode != "mica", |ui| {
                                 slider_row!(ui, "Intensidad del tinte", &mut self.s.glass_opacity, 20..=90, "%", palette);
                             });
                             ui.label(
