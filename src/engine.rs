@@ -122,7 +122,7 @@ mod tests {
         assert_eq!(ids, vec![
             "fuego", "oceano", "chispas", "lava", "retro-snake",
             "bruma", "orbita", "marquesina", "nebulosa", "eclipse",
-            "onda-tecla", "destello-tecla", "rastro-teclas",
+            "onda-tecla", "destello-tecla", "rastro-teclas", "halo-tecla", "eco-tecla",
             "vu", "impacto", "radial", "equalizador", "matriz", "resonancia",
         ]);
         assert_eq!(list.iter().filter(|p| p.audio).count(), 6);
@@ -216,7 +216,7 @@ mod tests {
     #[test]
     fn key_reactive_presets_change_when_the_k673_reports_a_press() {
         let mut e = Engine::new().unwrap();
-        for id in ["onda-tecla", "destello-tecla", "rastro-teclas"] {
+        for id in ["onda-tecla", "destello-tecla", "rastro-teclas", "halo-tecla", "eco-tecla"] {
             e.set_preset(id, 48000).unwrap();
             let quiet = e.frame_with_keys(0.0, 0.033, vec![0; 2048], &Opts { master: 1.0, ..opts() }, &[]).unwrap();
             let pressed = e.frame_with_keys(0.0, 0.033, vec![0; 2048], &Opts { master: 1.0, ..opts() }, &[10]).unwrap();
