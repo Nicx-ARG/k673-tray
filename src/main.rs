@@ -629,7 +629,7 @@ impl App {
                             ui.add_space(7.0);
                             ui.label("Sensibilidad general");
                             if ui.add_sized([width,20.0],Slider::new(&mut self.s.sens,50..=250).suffix(" %").trailing_fill(true)).changed() { self.sync_audio_sensitivity_links(); }
-                            ui.checkbox(&mut self.s.link_bass_sens,"Vincular graves a la general");
+                            if ui.checkbox(&mut self.s.link_bass_sens,"Vincular graves a la general").changed() && self.s.link_bass_sens { self.s.bass_sens = self.s.sens; }
                             ui.label("Respuesta de graves").on_hover_text("Ganancia independiente para los golpes de baja frecuencia.");
                             ui.add_enabled(!self.s.link_bass_sens, Slider::new(&mut self.s.bass_sens,50..=300).suffix(" %").trailing_fill(true));
                             if ui.checkbox(&mut self.s.link_treble_sens,"Vincular agudos a la general").changed() && self.s.link_treble_sens { self.s.treble_sens = self.s.sens; }
@@ -736,29 +736,63 @@ impl App {
                     ui.label(RichText::new("También podés mantener Ctrl y mover la rueda del mouse.").size(11.0).color(self.palette().muted));
                 });
                 ui.add_space(12.0);
-                let previous_theme = self.s.theme.clone();
+                card(ui,|ui|{
+                    ui.label(RichText::new("Rendimiento y movimiento").size(15.0).strong());
+                    ui.label("Frecuencia de la vista previa");
+                    ui.add(Slider::new(&mut self.s.preview_fps,8..=30).suffix(" FPS").trailing_fill(true));
+                    ui.checkbox(&mut self.s.reduce_animations,"Reducir animaciones de la interfaz");
+                    ui.label(RichText::new("Reduce la frecuencia de dibujo de la vista previa y elimina transiciones de la interfaz cuando está activado.").size(11.0).color(self.palette().muted));
+                });
+                ui.add_space(12.0);
                 card(ui,|ui|{
                     ui.label(RichText::new("Tema visual").size(15.0).strong());
                     egui::ComboBox::from_id_salt("app_theme")
-                        .selected_text(match self.s.theme.as_str() { "carbon"=>"Carbón", "marfil"=>"Marfil", "pizarra"=>"Pizarra", "calido"=>"Cálido", _=>"Grafito" })
+                        .width(240.0)
+                        .height(190.0)
+                        .selected_text(match self.s.theme.as_str() {
+                            "carbon"=>"Carbón", "noche"=>"Noche", "obsidiana"=>"Obsidiana",
+                            "petroleo"=>"Petróleo", "hierro"=>"Hierro", "marfil"=>"Marfil",
+                            "pizarra"=>"Pizarra", "calido"=>"Cálido", _=>"Grafito"
+                        })
                         .show_ui(ui,|ui|{
-                            ui.selectable_value(&mut self.s.theme,"grafito".into(),"Grafito");
-                            ui.selectable_value(&mut self.s.theme,"carbon".into(),"Carbón");
-                            ui.selectable_value(&mut self.s.theme,"marfil".into(),"Marfil");
-                            ui.selectable_value(&mut self.s.theme,"pizarra".into(),"Pizarra");
-                            ui.selectable_value(&mut self.s.theme,"calido".into(),"Cálido");
+                            egui::ScrollArea::vertical().max_height(180.0).auto_shrink([false,false]).show(ui,|ui|{
+                                ui.label(RichText::new("OSCUROS").size(9.0).strong().color(self.palette().muted));
+                                ui.selectable_value(&mut self.s.theme,"grafito".into(),"Grafito");
+                                ui.selectable_value(&mut self.s.theme,"carbon".into(),"Carbón");
+                                ui.selectable_value(&mut self.s.theme,"noche".into(),"Noche");
+                                ui.selectable_value(&mut self.s.theme,"obsidiana".into(),"Obsidiana");
+                                ui.selectable_value(&mut self.s.theme,"petroleo".into(),"Petróleo");
+                                ui.selectable_value(&mut self.s.theme,"hierro".into(),"Hierro");
+                                ui.selectable_value(&mut self.s.theme,"pizarra".into(),"Pizarra");
+                                ui.selectable_value(&mut self.s.theme,"calido".into(),"Cálido");
+                                ui.separator();
+                                ui.label(RichText::new("CLÁSICO").size(9.0).strong().color(self.palette().muted));
+                                ui.selectable_value(&mut self.s.theme,"marfil".into(),"Marfil");
+                            });
                         });
-                    ui.label(RichText::new("Paletas completas con fondos opacos o translúcidos.").size(11.0).color(self.palette().muted));
+                    ui.label(RichText::new("Variantes oscuras con contrastes discretos y acentos moderados.").size(11.0).color(self.palette().muted));
                 });
-                if self.s.theme != previous_theme {
-                    self.s.glass_enabled = matches!(self.s.theme.as_str(), "grafito" | "pizarra" | "calido");
-                }
                 ui.add_space(12.0);
                 card(ui,|ui|{
-                    ui.label(RichText::new("Fondo de vidrio").size(15.0).strong());
-                    ui.checkbox(&mut self.s.glass_enabled,"Usar fondo translúcido Acrylic");
+                    ui.label(RichText::new("Estilo de ventana").size(15.0).strong());
+                    egui::ComboBox::from_id_salt("glass_mode")
+                        .width(240.0)
+                        .height(140.0)
+                        .selected_text(match self.s.glass_mode.as_str() { "blur"=>"Desenfoque", "none"=>"Opaco", _=>"Acrylic" })
+                        .show_ui(ui,|ui|{
+                            egui::ScrollArea::vertical().max_height(130.0).show(ui,|ui|{
+                                ui.selectable_value(&mut self.s.glass_mode,"acrylic".into(),"Acrylic");
+                                ui.selectable_value(&mut self.s.glass_mode,"blur".into(),"Desenfoque");
+                                ui.selectable_value(&mut self.s.glass_mode,"none".into(),"Opaco");
+                            });
+                        });
+                    self.s.glass_enabled = self.s.glass_mode != "none";
                     ui.add_enabled(self.s.glass_enabled, Slider::new(&mut self.s.glass_opacity, 20..=90).suffix(" %").trailing_fill(true));
-                    ui.label(RichText::new(if self.s.glass_enabled {"Ajusta la intensidad del tinte translúcido. El desenfoque lo aplica Windows."} else {"Fondo opaco, sin desenfoque de Windows."}).size(11.0).color(self.palette().muted));
+                    ui.label(RichText::new(match self.s.glass_mode.as_str() {
+                        "blur" => "Desenfoque básico de Windows, sin el tinte de Acrylic.",
+                        "none" => "Fondo sólido, sin composición translúcida.",
+                        _ => "Acrylic combina desenfoque y tinte translúcido. La intensidad controla el tinte."
+                    }).size(11.0).color(self.palette().muted));
                 });
                 ui.add_space(12.0);
                 card(ui,|ui|{
