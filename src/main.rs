@@ -23,9 +23,13 @@ const DANGER: Color32 = Color32::from_rgb(177, 119, 96);
 
 #[derive(Clone, Copy)]
 struct ThemePalette { accent:Color32, text:Color32, muted:Color32, background:Color32, sidebar:Color32, card:Color32, border:Color32, selected:Color32 }
-fn theme_palette(theme:&str)->ThemePalette {
-    match theme {
-        "carbon-calido" => ThemePalette { accent:Color32::from_rgb(196,164,124), text:Color32::from_rgb(235,230,221), muted:Color32::from_rgb(181,171,157), background:Color32::from_rgba_premultiplied(16,15,13,158), sidebar:Color32::from_rgba_premultiplied(26,23,19,184), card:Color32::from_rgba_premultiplied(33,29,25,196), border:Color32::from_rgb(76,67,57), selected:Color32::from_rgb(62,52,42) },
+fn translucent(color: Color32, alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha)
+}
+
+fn theme_palette(theme:&str, glass: bool)->ThemePalette {
+    let mut palette = match theme {
+        "carbon-calido" => ThemePalette { accent:Color32::from_rgb(196,164,124), text:Color32::from_rgb(235,230,221), muted:Color32::from_rgb(181,171,157), background:Color32::from_rgb(26,24,21), sidebar:Color32::from_rgb(36,32,27), card:Color32::from_rgb(43,38,32), border:Color32::from_rgb(76,67,57), selected:Color32::from_rgb(62,52,42) },
         "carbon" => ThemePalette { accent:Color32::from_rgb(190,190,195), text:Color32::from_rgb(245,245,247), muted:Color32::from_rgb(165,165,171), background:Color32::from_rgb(8,8,9), sidebar:Color32::from_rgb(13,13,15), card:Color32::from_rgb(22,22,25), border:Color32::from_rgb(58,58,63), selected:Color32::from_rgb(42,42,47) },
         "noche" => ThemePalette { accent:Color32::from_rgb(128,160,196), text:Color32::from_rgb(231,237,245), muted:Color32::from_rgb(157,171,190), background:Color32::from_rgb(7,11,18), sidebar:Color32::from_rgb(12,18,28), card:Color32::from_rgb(18,27,40), border:Color32::from_rgb(52,68,88), selected:Color32::from_rgb(30,47,67) },
         "obsidiana" => ThemePalette { accent:Color32::from_rgb(178,154,190), text:Color32::from_rgb(238,232,242), muted:Color32::from_rgb(174,163,182), background:Color32::from_rgb(13,10,16), sidebar:Color32::from_rgb(20,15,24), card:Color32::from_rgb(29,22,35), border:Color32::from_rgb(68,53,78), selected:Color32::from_rgb(43,32,51) },
@@ -34,8 +38,15 @@ fn theme_palette(theme:&str)->ThemePalette {
         "marfil" => ThemePalette { accent:Color32::from_rgb(145,105,67), text:Color32::from_rgb(54,46,39), muted:Color32::from_rgb(111,96,81), background:Color32::from_rgb(239,231,216), sidebar:Color32::from_rgb(229,218,199), card:Color32::from_rgb(247,241,230), border:Color32::from_rgb(190,174,151), selected:Color32::from_rgb(222,207,184) },
         "pizarra" => ThemePalette { accent:Color32::from_rgb(143,174,195), text:Color32::from_rgb(225,233,239), muted:Color32::from_rgb(164,179,191), background:Color32::from_rgb(16,21,27), sidebar:Color32::from_rgb(22,29,37), card:Color32::from_rgb(30,39,49), border:Color32::from_rgb(68,82,95), selected:Color32::from_rgb(43,57,70) },
         "calido" => ThemePalette { accent:Color32::from_rgb(202,145,104), text:Color32::from_rgb(239,226,212), muted:Color32::from_rgb(184,161,142), background:Color32::from_rgb(25,19,16), sidebar:Color32::from_rgb(34,25,21), card:Color32::from_rgb(45,33,27), border:Color32::from_rgb(93,70,56), selected:Color32::from_rgb(62,45,36) },
-        _ => ThemePalette { accent:Color32::from_rgb(205,205,210), text:Color32::from_rgb(239,239,242), muted:Color32::from_rgb(171,171,178), background:Color32::from_rgba_premultiplied(12,12,14,158), sidebar:Color32::from_rgba_premultiplied(20,20,23,184), card:Color32::from_rgba_premultiplied(29,29,33,196), border:Color32::from_rgb(70,70,76), selected:Color32::from_rgb(53,53,59) }
+        _ => ThemePalette { accent:Color32::from_rgb(205,205,210), text:Color32::from_rgb(239,239,242), muted:Color32::from_rgb(171,171,178), background:Color32::from_rgb(20,20,23), sidebar:Color32::from_rgb(29,29,33), card:Color32::from_rgb(38,38,43), border:Color32::from_rgb(70,70,76), selected:Color32::from_rgb(53,53,59) }
+    };
+    if glass {
+        palette.background = translucent(palette.background, 154);
+        palette.sidebar = translucent(palette.sidebar, 178);
+        palette.card = translucent(palette.card, 190);
+        palette.selected = translucent(palette.selected, 205);
     }
+    palette
 }
 
 fn hsv_rgb(h: f32, s: f32, v: f32) -> [u8; 3] {
@@ -266,6 +277,7 @@ struct App {
     preview_drag_origin: Option<u32>,
     preview_height_drag: Option<u32>,
     applied_theme: String,
+    applied_glass: bool,
     last_preview_ping: Instant,
     ui_perf_since: Instant,
     ui_perf_frames: u64,
@@ -411,8 +423,8 @@ fn configure_system_font(ctx: &egui::Context) {
     }
 }
 
-fn configure_theme(ctx: &egui::Context, theme: &str) {
-    let p = theme_palette(theme);
+fn configure_theme(ctx: &egui::Context, theme: &str, glass: bool) {
+    let p = theme_palette(theme, glass);
     let mut visuals = egui::Visuals::dark();
     visuals.override_text_color = Some(p.text);
     visuals.weak_text_color = Some(p.muted);
@@ -913,7 +925,7 @@ impl App {
         if s.preview_fps == 24 { s.preview_fps = 30; }
         s.preview_fps = s.preview_fps.clamp(8, 30);
         s.custom_colors.truncate(12);
-        configure_theme(&cc.egui_ctx, &s.theme);
+        configure_theme(&cc.egui_ctx, &s.theme, s.glass_enabled);
         if !presets.iter().any(|p| p.id == s.preset) { s.preset = Settings::default().preset; }
         s.ui_scale = s.ui_scale.clamp(75, 150);
         s.sync_active_preset();
@@ -935,9 +947,10 @@ impl App {
         #[cfg(target_os = "windows")]
         let glass_start = Instant::now();
         let applied_theme = s.theme.clone();
+        let applied_glass = s.glass_enabled;
         Ok(App {
             sent:s.clone(), s, shared, tx, handle:Some(handle), presets, keys, dir,
-            pending, last_status:String::new(), window_hidden:false, settings_open:false, scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None, preview_height_drag:None, applied_theme, last_preview_ping:Instant::now(),
+            pending, last_status:String::new(), window_hidden:false, settings_open:false, scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None, preview_height_drag:None, applied_theme, applied_glass, last_preview_ping:Instant::now(),
             ui_perf_since:Instant::now(), ui_perf_frames:0, ui_perf_total_ns:0, ui_perf_max_ns:0,
             update_tx, update_rx, update_busy:false, update_status:String::new(),
             update_available:None, update_downloaded:None,
@@ -956,7 +969,7 @@ impl App {
         })
     }
 
-    fn palette(&self)->ThemePalette { theme_palette(&self.s.theme) }
+    fn palette(&self)->ThemePalette { theme_palette(&self.s.theme, self.s.glass_enabled) }
 
     fn sync_audio_sensitivity_links(&mut self) {
         if self.s.link_bass_sens { self.s.bass_sens = self.s.sens; }
@@ -1588,9 +1601,10 @@ impl eframe::App for App {
                 ctx.request_repaint_after(Duration::from_millis(120));
             }
         }
-        if self.applied_theme != self.s.theme {
-            configure_theme(ctx, &self.s.theme);
+        if self.applied_theme != self.s.theme || self.applied_glass != self.s.glass_enabled {
+            configure_theme(ctx, &self.s.theme, self.s.glass_enabled);
             self.applied_theme = self.s.theme.clone();
+            self.applied_glass = self.s.glass_enabled;
         }
         let animation_time = if self.s.reduce_animations { 0.0 } else { 0.28 };
         if (ctx.style().animation_time - animation_time).abs() > 0.001 {
