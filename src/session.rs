@@ -11,7 +11,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     sync::{atomic::{AtomicBool, Ordering}, mpsc::Receiver, Arc, Mutex},
-    thread::sleep,
+    thread::{park_timeout, sleep},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -29,10 +29,13 @@ pub struct PresetOptions {
     pub floor: u32,
     pub use_color: bool,
     pub color: [u8; 3],
+    pub key_delay_ms: u32,
+    pub shadow_strength: u32,
+    pub shadow_duration_ms: u32,
 }
 impl Default for PresetOptions {
     fn default() -> Self {
-        Self { fps: 30, speed: 100, bass_sens: 140, treble_sens: 100, link_bass_sens: false, link_treble_sens: false, bright: 80, sens: 100, floor: 6, use_color: false, color: [255, 255, 255] }
+        Self { fps: 30, speed: 100, bass_sens: 140, treble_sens: 100, link_bass_sens: false, link_treble_sens: false, bright: 80, sens: 100, floor: 6, use_color: false, color: [255, 255, 255], key_delay_ms: 0, shadow_strength: 72, shadow_duration_ms: 320 }
     }
 }
 
@@ -47,6 +50,9 @@ pub struct Settings {
     pub link_bass_sens: bool,
     pub link_treble_sens: bool,
     pub shadow_keys: bool,
+    pub key_delay_ms: u32,
+    pub shadow_strength: u32,
+    pub shadow_duration_ms: u32,
     pub minimize_to_tray: bool,
     pub bright: u32,
     pub sens: u32,
@@ -74,6 +80,7 @@ impl Default for Settings {
         Settings {
             preset: "bruma".into(), fps: 30, speed: 100, bass_sens: 140, treble_sens: 100,
             link_bass_sens: false, link_treble_sens: false, shadow_keys: false,
+            key_delay_ms: 0, shadow_strength: 72, shadow_duration_ms: 320,
             minimize_to_tray: true, bright: 80, sens: 100, floor: 6,
             use_color: false, color: [255, 255, 255], ui_scale: 100,
             per_preset: false, preset_options: BTreeMap::new(),
@@ -90,6 +97,8 @@ impl Settings {
             link_bass_sens: self.link_bass_sens, link_treble_sens: self.link_treble_sens,
             bright: self.bright, sens: self.sens, floor: self.floor,
             use_color: self.use_color, color: self.color,
+            key_delay_ms: self.key_delay_ms, shadow_strength: self.shadow_strength,
+            shadow_duration_ms: self.shadow_duration_ms,
         }
     }
 
@@ -105,6 +114,9 @@ impl Settings {
         self.floor = options.floor;
         self.use_color = options.use_color;
         self.color = options.color;
+        self.key_delay_ms = options.key_delay_ms;
+        self.shadow_strength = options.shadow_strength;
+        self.shadow_duration_ms = options.shadow_duration_ms;
     }
 
     /// Switches preset while keeping an independent settings snapshot when enabled.
@@ -343,9 +355,19 @@ struct Live {
 }
 struct Worker {
     rx: Receiver<Cmd>,
-    key_rx: Receiver<String>,
+    key_rx: Receiver<u8>,
     key_input_enabled: Arc<AtomicBool>,
+    key_map: [Option<usize>; 256],
+    pending_key_events: Vec<(Instant, usize)>,
     key_shadow: Vec<f32>,
+    last_ui_wake: Instant,
+    perf_since: Instant,
+    perf_frames: u64,
+    perf_audio_ns: u128,
+    perf_engine_ns: u128,
+    perf_hid_ns: u128,
+    perf_total_ns: u128,
+    perf_max_total_ns: u128,
     opener: Opener,
     dir: PathBuf,
     shared: Arc<Mutex<Shared>>,
@@ -474,6 +496,7 @@ impl Worker {
     }
     /// Un cuadro: se calcula, se muestra en la vista previa y, si hay modo en vivo, se manda al teclado.
     fn tick(&mut self) {
+        let frame_started = Instant::now();
         if self.needs_audio() && self.audio.is_none() && Instant::now() >= self.audio_retry {
             self.start_audio();
         }
@@ -483,6 +506,7 @@ impl Worker {
             self.audio = None;
             self.start_audio();
         }
+
         let now = Instant::now();
         let dt = now.duration_since(self.last).as_secs_f32().min(0.25);
         self.last = now;
@@ -490,23 +514,47 @@ impl Worker {
         let was_enabled = self.key_input_enabled.swap(wants_key_events, Ordering::AcqRel);
         if !wants_key_events || !was_enabled {
             while self.key_rx.try_recv().is_ok() {}
+            self.pending_key_events.clear();
         }
+
+        let delay = Duration::from_millis(self.s.key_delay_ms.min(150) as u64);
         let mut pressed_keys = Vec::new();
-        while let Ok(label) = self.key_rx.try_recv() {
-            if let Some(index) = self.engine.keys().iter().position(|key| key.label == label) {
-                pressed_keys.push(index);
+        while let Ok(usage) = self.key_rx.try_recv() {
+            if let Some(index) = self.key_map[usage as usize] {
+                if delay.is_zero() {
+                    pressed_keys.push(index);
+                } else {
+                    self.pending_key_events.push((now + delay, index));
+                }
             }
         }
+        let mut pending_index = 0;
+        while pending_index < self.pending_key_events.len() {
+            if self.pending_key_events[pending_index].0 <= now {
+                pressed_keys.push(self.pending_key_events.swap_remove(pending_index).1);
+            } else {
+                pending_index += 1;
+            }
+        }
+        pressed_keys.sort_unstable();
+        pressed_keys.dedup();
+
+        let audio_started = Instant::now();
         let bytes = match self.audio.as_mut() {
             Some(a) => a.bytes(),
             None => vec![0u8; 2048],
         };
+        let audio_ns = audio_started.elapsed().as_nanos();
+
         let opts = self.s.opts();
         let t = now.duration_since(self.t0).as_secs_f32();
-        let mut data = match self.engine.frame_with_keys(t, dt, bytes, &opts, &pressed_keys) {
+        let engine_started = Instant::now();
+        let mut data = match self.engine.frame_with_key_delay(t, dt, bytes, &opts, &pressed_keys, self.s.key_delay_ms) {
             Ok(d) => d,
             Err(e) => return self.say(format!("Error del preset: {e}")),
         };
+        let engine_ns = engine_started.elapsed().as_nanos();
+
         if self.needs_audio() && self.s.shadow_keys {
             for &index in &pressed_keys {
                 if let Some(key) = self.engine.keys().get(index) {
@@ -515,9 +563,13 @@ impl Worker {
                     }
                 }
             }
+            let duration = self.s.shadow_duration_ms.clamp(80, 1500) as f32 / 1000.0;
+            let decay = 4.605_170_2 / duration;
+            let strength = self.s.shadow_strength.min(100) as f32 / 100.0;
+            let release = (-dt.max(0.0) * decay).exp();
             for (index, key) in self.engine.keys().iter().enumerate() {
-                self.key_shadow[index] *= (-dt.max(0.0) * 7.5).exp();
-                let factor = 1.0 - self.key_shadow[index].clamp(0.0, 1.0);
+                self.key_shadow[index] *= release;
+                let factor = 1.0 - self.key_shadow[index].clamp(0.0, 1.0) * strength;
                 for channel in &mut data[key.off..key.off + 3] {
                     *channel = (*channel as f32 * factor).round() as u8;
                 }
@@ -525,7 +577,7 @@ impl Worker {
         } else {
             self.key_shadow.fill(0.0);
         }
-        // Las teclas excluidas reciben negro en cada cuadro, tanto en preview como en el teclado.
+
         if !self.s.ignored_keys.is_empty() {
             apply_key_exclusions(&mut data, self.engine.keys(), &self.s.ignored_keys);
         }
@@ -533,8 +585,16 @@ impl Worker {
             let mut sh = self.shared.lock().unwrap();
             sh.colors = self.engine.keys().iter().map(|k| [data[k.off], data[k.off + 1], data[k.off + 2]]).collect();
         }
-        (self.wake)();
+
+        // La salida física conserva sus FPS. La vista previa solo necesita su propia frecuencia.
+        let ui_interval = Duration::from_secs_f64(1.0 / self.s.preview_fps.clamp(8, 30) as f64);
+        if now.duration_since(self.last_ui_wake) >= ui_interval {
+            (self.wake)();
+            self.last_ui_wake = now;
+        }
+
         let mut fail = None;
+        let hid_started = Instant::now();
         if let Some(l) = self.live.as_mut() {
             match proto::send_stream(&mut *l.dev, &data) {
                 Ok(()) => {
@@ -550,24 +610,58 @@ impl Worker {
                 }
             }
         }
+        let hid_ns = hid_started.elapsed().as_nanos();
         if let Some(e) = fail {
             self.say(format!("Se detuvo por errores de envio: {e}"));
             self.stop();
             return;
         }
+
         let fps = if self.live.is_some() { self.s.fps.clamp(1, 120) } else { self.s.preview_fps.clamp(8, 30) };
         let interval = Duration::from_secs_f64(1.0 / fps as f64);
+        if !pressed_keys.is_empty() && delay.is_zero() {
+            self.next = now;
+        }
         self.next += interval;
         if self.next < now {
-            self.next = now + interval;  // si se atrasa no acumula
+            self.next = now + interval;
         }
+
+        let total_ns = frame_started.elapsed().as_nanos();
+        self.perf_frames += 1;
+        self.perf_audio_ns += audio_ns;
+        self.perf_engine_ns += engine_ns;
+        self.perf_hid_ns += hid_ns;
+        self.perf_total_ns += total_ns;
+        self.perf_max_total_ns = self.perf_max_total_ns.max(total_ns);
+        if now.duration_since(self.perf_since) >= Duration::from_secs(5) && self.perf_frames > 0 {
+            let count = self.perf_frames as f64;
+            log(&self.dir, &format!(
+                "Perf {}: audio {:.2} ms, motor {:.2} ms, HID {:.2} ms, cuadro {:.2} ms promedio, {:.2} ms máximo",
+                self.name(),
+                self.perf_audio_ns as f64 / count / 1_000_000.0,
+                self.perf_engine_ns as f64 / count / 1_000_000.0,
+                self.perf_hid_ns as f64 / count / 1_000_000.0,
+                self.perf_total_ns as f64 / count / 1_000_000.0,
+                self.perf_max_total_ns as f64 / 1_000_000.0
+            ));
+            self.perf_since = now;
+            self.perf_frames = 0;
+            self.perf_audio_ns = 0;
+            self.perf_engine_ns = 0;
+            self.perf_hid_ns = 0;
+            self.perf_total_ns = 0;
+            self.perf_max_total_ns = 0;
+        }
+
         if self.live.is_some() && now.duration_since(self.stat_t) >= Duration::from_secs(3) {
             let r = (self.frames - self.stat_n) as f64 / now.duration_since(self.stat_t).as_secs_f64();
             self.stat_t = now;
             self.stat_n = self.frames;
             self.status(format!("En vivo: {} ({r:.0} cuadros por segundo)", self.name()));
         }
-        sleep(self.next.saturating_duration_since(Instant::now()));
+
+        park_timeout(self.next.saturating_duration_since(Instant::now()));
     }
     fn stop(&mut self) {
         let Some(mut l) = self.live.take() else { return };
@@ -610,9 +704,25 @@ pub fn run(rx: Receiver<Cmd>, opener: Opener, dir: PathBuf, shared: Arc<Mutex<Sh
     s.custom_colors.truncate(12);
     normalize_preset(&mut s, &engine);
     let now = Instant::now();
+    let mut key_map = [None; 256];
+    for usage in 0..=255u16 {
+        if let Some(label) = crate::hidio::keyboard_label(usage as u8) {
+            if let Some(index) = engine.keys().iter().position(|key| key.label == label) {
+                key_map[usage as usize] = Some(index);
+            }
+        }
+    }
     let (key_rx, key_input_enabled) = crate::hidio::key_events();
     let key_count = engine.keys().len();
-    let mut w = Worker { rx, key_rx, key_input_enabled, key_shadow: vec![0.0; key_count], opener, dir, shared, wake, s, engine, live: None, audio: None, audio_retry: now, preview_until: now, t0: now, last: now, next: now, stat_t: now, stat_n: 0, frames: 0 };
+    let mut w = Worker {
+        rx, key_rx, key_input_enabled, key_map, pending_key_events: Vec::with_capacity(32),
+        key_shadow: vec![0.0; key_count], last_ui_wake: now,
+        perf_since: now, perf_frames: 0, perf_audio_ns: 0, perf_engine_ns: 0,
+        perf_hid_ns: 0, perf_total_ns: 0, perf_max_total_ns: 0,
+        opener, dir, shared, wake, s, engine, live: None, audio: None,
+        audio_retry: now, preview_until: now, t0: now, last: now, next: now,
+        stat_t: now, stat_n: 0, frames: 0
+    };
     w.apply_preset();
     w.status("Listo".into());
     'main: loop {
