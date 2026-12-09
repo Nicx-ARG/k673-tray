@@ -679,6 +679,23 @@ impl App {
                             }
                         });
                     }
+
+                    let key_reactive = matches!(
+                        self.s.preset.as_str(),
+                        "onda-tecla" | "destello-tecla" | "rastro-teclas" | "halo-tecla" | "eco-tecla"
+                    );
+                    if key_reactive {
+                        ui.add_space(8.0);
+                        ui.label("Retardo de respuesta").on_hover_text("Espera configurable entre la pulsación física y el inicio del efecto.");
+                        ui.add(Slider::new(&mut self.s.key_delay_ms, 0..=150).suffix(" ms").trailing_fill(true));
+                    }
+                    if audio && self.s.shadow_keys {
+                        ui.add_space(8.0);
+                        ui.label("Intensidad de Shadow").on_hover_text("Cuánto se atenúa la tecla al pulsarla.");
+                        ui.add(Slider::new(&mut self.s.shadow_strength, 0..=100).suffix(" %").trailing_fill(true));
+                        ui.label("Duración de Shadow").on_hover_text("Tiempo aproximado que tarda la tecla en recuperar su brillo.");
+                        ui.add(Slider::new(&mut self.s.shadow_duration_ms, 80..=1500).suffix(" ms").trailing_fill(true));
+                    }
                 });
                 ui.add_space(12.0);
                 card(ui,|ui|{
