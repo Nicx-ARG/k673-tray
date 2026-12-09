@@ -31,16 +31,18 @@ const DANGER: Color32 = Color32::from_rgb(177, 119, 96);
 
 #[derive(Clone, Copy)]
 struct ThemePalette { accent:Color32, text:Color32, muted:Color32, background:Color32, sidebar:Color32, card:Color32, border:Color32, selected:Color32 }
-fn theme_palette(_theme:&str)->ThemePalette {
-    ThemePalette {
-        accent: ACCENT,
-        text: TEXT,
-        muted: MUTED,
-        background: BACKGROUND,
-        sidebar: SIDEBAR,
-        card: CARD,
-        border: BORDER,
-        selected: SELECTED,
+fn theme_palette(theme:&str)->ThemePalette {
+    match theme {
+        "carbon-calido" => ThemePalette { accent:Color32::from_rgb(196,164,124), text:Color32::from_rgb(235,230,221), muted:Color32::from_rgb(181,171,157), background:Color32::from_rgba_premultiplied(16,15,13,158), sidebar:Color32::from_rgba_premultiplied(26,23,19,184), card:Color32::from_rgba_premultiplied(33,29,25,196), border:Color32::from_rgb(76,67,57), selected:Color32::from_rgb(62,52,42) },
+        "carbon" => ThemePalette { accent:Color32::from_rgb(190,190,195), text:Color32::from_rgb(245,245,247), muted:Color32::from_rgb(165,165,171), background:Color32::from_rgb(8,8,9), sidebar:Color32::from_rgb(13,13,15), card:Color32::from_rgb(22,22,25), border:Color32::from_rgb(58,58,63), selected:Color32::from_rgb(42,42,47) },
+        "noche" => ThemePalette { accent:Color32::from_rgb(128,160,196), text:Color32::from_rgb(231,237,245), muted:Color32::from_rgb(157,171,190), background:Color32::from_rgb(7,11,18), sidebar:Color32::from_rgb(12,18,28), card:Color32::from_rgb(18,27,40), border:Color32::from_rgb(52,68,88), selected:Color32::from_rgb(30,47,67) },
+        "obsidiana" => ThemePalette { accent:Color32::from_rgb(178,154,190), text:Color32::from_rgb(238,232,242), muted:Color32::from_rgb(174,163,182), background:Color32::from_rgb(13,10,16), sidebar:Color32::from_rgb(20,15,24), card:Color32::from_rgb(29,22,35), border:Color32::from_rgb(68,53,78), selected:Color32::from_rgb(43,32,51) },
+        "petroleo" => ThemePalette { accent:Color32::from_rgb(119,174,168), text:Color32::from_rgb(226,240,237), muted:Color32::from_rgb(157,183,179), background:Color32::from_rgb(7,15,16), sidebar:Color32::from_rgb(12,23,24), card:Color32::from_rgb(18,33,34), border:Color32::from_rgb(50,75,75), selected:Color32::from_rgb(28,49,49) },
+        "hierro" => ThemePalette { accent:Color32::from_rgb(177,187,199), text:Color32::from_rgb(232,237,243), muted:Color32::from_rgb(165,176,190), background:Color32::from_rgb(12,15,20), sidebar:Color32::from_rgb(19,23,30), card:Color32::from_rgb(27,33,42), border:Color32::from_rgb(65,75,90), selected:Color32::from_rgb(40,49,63) },
+        "marfil" => ThemePalette { accent:Color32::from_rgb(145,105,67), text:Color32::from_rgb(54,46,39), muted:Color32::from_rgb(111,96,81), background:Color32::from_rgb(239,231,216), sidebar:Color32::from_rgb(229,218,199), card:Color32::from_rgb(247,241,230), border:Color32::from_rgb(190,174,151), selected:Color32::from_rgb(222,207,184) },
+        "pizarra" => ThemePalette { accent:Color32::from_rgb(143,174,195), text:Color32::from_rgb(225,233,239), muted:Color32::from_rgb(164,179,191), background:Color32::from_rgb(16,21,27), sidebar:Color32::from_rgb(22,29,37), card:Color32::from_rgb(30,39,49), border:Color32::from_rgb(68,82,95), selected:Color32::from_rgb(43,57,70) },
+        "calido" => ThemePalette { accent:Color32::from_rgb(202,145,104), text:Color32::from_rgb(239,226,212), muted:Color32::from_rgb(184,161,142), background:Color32::from_rgb(25,19,16), sidebar:Color32::from_rgb(34,25,21), card:Color32::from_rgb(45,33,27), border:Color32::from_rgb(93,70,56), selected:Color32::from_rgb(62,45,36) },
+        _ => ThemePalette { accent:Color32::from_rgb(205,205,210), text:Color32::from_rgb(239,239,242), muted:Color32::from_rgb(171,171,178), background:Color32::from_rgba_premultiplied(12,12,14,158), sidebar:Color32::from_rgba_premultiplied(20,20,23,184), card:Color32::from_rgba_premultiplied(29,29,33,196), border:Color32::from_rgb(70,70,76), selected:Color32::from_rgb(53,53,59) }
     }
 }
 
@@ -365,9 +367,9 @@ fn configure_theme(ctx: &egui::Context, theme:&str) {
     visuals.selection.stroke = Stroke::new(1.0, p.accent);
     visuals.widgets.noninteractive.bg_fill = p.card;
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.border);
-    visuals.widgets.inactive.bg_fill = p.card;
+    visuals.widgets.inactive.bg_fill = p.selected;
     visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, p.border);
-    visuals.widgets.hovered.bg_fill = p.selected;
+    visuals.widgets.hovered.bg_fill = p.border;
     visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, p.accent);
     visuals.widgets.active.bg_fill = p.accent;
     visuals.widgets.active.bg_stroke = Stroke::new(1.0, p.accent);
@@ -392,10 +394,10 @@ fn configure_theme(ctx: &egui::Context, theme:&str) {
     ctx.set_style(style);
 }
 
-fn section_heading(ui: &mut egui::Ui, title: &str) {
+fn section_heading(ui: &mut egui::Ui, title: &str, palette: ThemePalette) {
     ui.add_space(12.0);
     ui.horizontal(|ui| {
-        ui.label(RichText::new(title).size(12.5).strong().color(TEXT));
+        ui.label(RichText::new(title).size(12.5).strong().color(palette.text));
         ui.add_space(10.0);
         let (line, _) = ui.allocate_exact_size(
             Vec2::new(ui.available_width(), 1.0),
@@ -403,7 +405,7 @@ fn section_heading(ui: &mut egui::Ui, title: &str) {
         );
         ui.painter().line_segment(
             [line.left_center(), line.right_center()],
-            Stroke::new(1.0, BORDER),
+            Stroke::new(1.0, palette.border),
         );
     });
     ui.add_space(7.0);
@@ -452,11 +454,11 @@ fn chain_link_points(center: Pos2, half_length: f32, half_width: f32, angle: f32
     points
 }
 
-fn link_control(ui: &mut egui::Ui, linked: bool, label: &str) -> bool {
+fn link_control(ui: &mut egui::Ui, linked: bool, label: &str, palette: ThemePalette) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(142.0, 28.0), Sense::click());
     let id = ui.id().with(("link_chain", rect.min.x.to_bits(), rect.min.y.to_bits()));
     let joined = ui.ctx().animate_bool(id, linked);
-    let color = if linked { ACCENT } else { MUTED };
+    let color = if linked { palette.accent } else { palette.muted };
     let painter = ui.painter();
     let center = Pos2::new(rect.left() + 12.0, rect.center().y);
     let gap = egui::lerp(12.0..=4.5, joined);
@@ -532,6 +534,9 @@ impl App {
         let mut s = session::load_settings(&dir);
         if !s.glass_enabled { s.glass_mode = "none".into(); }
         if s.glass_mode == "none" { s.glass_enabled = false; }
+        // La versión anterior guardaba "grafito" aunque el tema visible fuera carbón cálido.
+        // Migrarlo conserva la apariencia actual y deja disponibles las variantes anteriores.
+        if s.theme == "grafito" { s.theme = "carbon-calido".into(); }
         s.preview_fps = s.preview_fps.clamp(8, 30);
         s.custom_colors.truncate(12);
         configure_theme(&cc.egui_ctx, &s.theme);
@@ -695,7 +700,7 @@ impl App {
                     ).size(11.0).color(self.palette().muted));
 
                     ui.add_space(10.0);
-                    section_heading(ui, "Ritmo e iluminación");
+                    section_heading(ui, "Ritmo e iluminación", self.palette());
                     ui.vertical(|ui| {
                         ui.horizontal_wrapped(|ui| {
                             ui.label("Frecuencia");
@@ -718,7 +723,7 @@ impl App {
 
                     if audio {
                         ui.add_space(8.0);
-                        section_heading(ui, "Respuesta de audio");
+                        section_heading(ui, "Respuesta de audio", self.palette());
                         ui.vertical(|ui| {
                             ui.label("Sensibilidad general");
                             if ui.add(Slider::new(&mut self.s.sens,50..=250).suffix(" %").trailing_fill(true)).changed() {
@@ -727,7 +732,7 @@ impl App {
                             ui.add_space(5.0);
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(RichText::new("Graves").strong());
-                                if link_control(ui,self.s.link_bass_sens,if self.s.link_bass_sens {"Vinculados"} else {"Independientes"}) {
+                                if link_control(ui,self.s.link_bass_sens,if self.s.link_bass_sens {"Vinculados"} else {"Independientes"},self.palette()) {
                                     self.s.link_bass_sens = !self.s.link_bass_sens;
                                     if self.s.link_bass_sens { self.s.bass_sens = self.s.sens; }
                                 }
@@ -741,7 +746,7 @@ impl App {
                             ui.add_space(7.0);
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(RichText::new("Agudos").strong());
-                                if link_control(ui,self.s.link_treble_sens,if self.s.link_treble_sens {"Vinculados"} else {"Independientes"}) {
+                                if link_control(ui,self.s.link_treble_sens,if self.s.link_treble_sens {"Vinculados"} else {"Independientes"},self.palette()) {
                                     self.s.link_treble_sens = !self.s.link_treble_sens;
                                     if self.s.link_treble_sens { self.s.treble_sens = self.s.sens; }
                                 }
@@ -754,7 +759,7 @@ impl App {
                         });
 
                         ui.add_space(8.0);
-                        section_heading(ui, "Al pulsar una tecla");
+                        section_heading(ui, "Al pulsar una tecla", self.palette());
                         ui.vertical(|ui| {
                             ui.checkbox(&mut self.s.shadow_keys,"Atenuar teclas iluminadas al pulsarlas")
                                 .on_hover_text("Reduce brevemente la luz de la tecla pulsada y luego la recupera.");
@@ -771,7 +776,7 @@ impl App {
                         "onda-tecla" | "destello-tecla" | "rastro-teclas" | "halo-tecla" | "eco-tecla");
                     if key_reactive || (audio && self.s.shadow_keys) {
                         ui.add_space(8.0);
-                        section_heading(ui, "Respuesta a pulsaciones");
+                        section_heading(ui, "Respuesta a pulsaciones", self.palette());
                         ui.vertical(|ui| {
                             ui.label("Retardo");
                             ui.add(Slider::new(&mut self.s.key_delay_ms,0..=150).suffix(" ms").trailing_fill(true));
@@ -842,6 +847,36 @@ impl App {
                     ui.add(Slider::new(&mut self.s.preview_fps,8..=30).suffix(" FPS").trailing_fill(true));
                     ui.checkbox(&mut self.s.reduce_animations,"Reducir animaciones de la interfaz");
                     ui.label(RichText::new("Desactiva las transiciones animadas de la interfaz, sin afectar la frecuencia del modo en vivo.").size(11.0).color(self.palette().muted));
+                });
+                ui.add_space(12.0);
+                card(ui,|ui|{
+                    ui.label(RichText::new("Tema visual").size(15.0).strong());
+                    egui::ComboBox::from_id_salt("app_theme")
+                        .width(240.0)
+                        .height(190.0)
+                        .selected_text(match self.s.theme.as_str() {
+                            "carbon-calido"=>"Carbón cálido", "carbon"=>"Carbón", "noche"=>"Noche",
+                            "obsidiana"=>"Obsidiana", "petroleo"=>"Petróleo", "hierro"=>"Hierro",
+                            "marfil"=>"Marfil", "pizarra"=>"Pizarra", "calido"=>"Cálido", _=>"Grafito"
+                        })
+                        .show_ui(ui,|ui|{
+                            egui::ScrollArea::vertical().max_height(190.0).auto_shrink([false,false]).show(ui,|ui|{
+                                ui.label(RichText::new("OSCUROS").size(9.0).strong().color(self.palette().muted));
+                                ui.selectable_value(&mut self.s.theme,"carbon-calido".into(),"Carbón cálido");
+                                ui.selectable_value(&mut self.s.theme,"carbon".into(),"Carbón");
+                                ui.selectable_value(&mut self.s.theme,"noche".into(),"Noche");
+                                ui.selectable_value(&mut self.s.theme,"obsidiana".into(),"Obsidiana");
+                                ui.selectable_value(&mut self.s.theme,"petroleo".into(),"Petróleo");
+                                ui.selectable_value(&mut self.s.theme,"hierro".into(),"Hierro");
+                                ui.selectable_value(&mut self.s.theme,"pizarra".into(),"Pizarra");
+                                ui.selectable_value(&mut self.s.theme,"calido".into(),"Cálido");
+                                ui.separator();
+                                ui.label(RichText::new("CLÁSICO").size(9.0).strong().color(self.palette().muted));
+                                ui.selectable_value(&mut self.s.theme,"marfil".into(),"Marfil");
+                                ui.selectable_value(&mut self.s.theme,"grafito".into(),"Grafito");
+                            });
+                        });
+                    ui.label(RichText::new("Podés cambiar la apariencia sin alterar los colores de los efectos.").size(11.0).color(self.palette().muted));
                 });
                 ui.add_space(12.0);
                 card(ui,|ui|{
