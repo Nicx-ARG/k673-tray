@@ -1,7 +1,6 @@
 //! Captura pulsaciones con Windows Raw Input, sin abrir una segunda conexión HID.
 //! Solo se aceptan eventos cuyo dispositivo de origen sea el Redragon K673 (258A:010C).
 
-use crate::hidio::keyboard_label;
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
@@ -142,8 +141,9 @@ extern "system" {
 }
 
 struct Context {
-    sender: SyncSender<String>,
+    sender: SyncSender<u8>,
     enabled: Arc<AtomicBool>,
+    worker_thread: thread::Thread,
     device_matches: HashMap<usize, bool>,
     keys_down: HashSet<(usize, u16)>,
 }
@@ -154,20 +154,21 @@ thread_local! {
 
 /// Inicia un hilo con una ventana de mensajes oculta. Raw Input entrega el identificador
 /// del dispositivo físico de origen, lo que permite descartar todos los teclados ajenos.
-pub fn spawn_listener(sender: SyncSender<String>, enabled: Arc<AtomicBool>) {
+pub fn spawn_listener(sender: SyncSender<u8>, enabled: Arc<AtomicBool>, worker_thread: thread::Thread) {
     thread::spawn(move || {
-        if let Err(error) = run_message_loop(sender, enabled) {
+        if let Err(error) = run_message_loop(sender, enabled, worker_thread) {
             let dir = crate::session::app_dir();
             crate::session::log(&dir, &format!("Raw Input no pudo iniciarse: {error}"));
         }
     });
 }
 
-fn run_message_loop(sender: SyncSender<String>, enabled: Arc<AtomicBool>) -> Result<(), String> {
+fn run_message_loop(sender: SyncSender<u8>, enabled: Arc<AtomicBool>, worker_thread: thread::Thread) -> Result<(), String> {
     CONTEXT.with(|slot| {
         *slot.borrow_mut() = Some(Context {
             sender,
             enabled,
+            worker_thread,
             device_matches: HashMap::new(),
             keys_down: HashSet::new(),
         });
@@ -344,8 +345,9 @@ unsafe fn handle_raw_input(raw_input_handle: isize) {
         // Las repeticiones automáticas de Windows no generan eventos nuevos.
         if context.keys_down.insert(key) && context.enabled.load(Ordering::Acquire) {
             if let Some(usage) = virtual_key_to_hid_usage(keyboard.VKey) {
-                if let Some(label) = keyboard_label(usage) {
-                    let _ = context.sender.try_send(label.to_owned());
+                if context.sender.try_send(usage).is_ok() {
+                    // Despierta el worker para procesar la pulsación sin esperar al siguiente frame.
+                    context.worker_thread.unpark();
                 }
             }
         }
