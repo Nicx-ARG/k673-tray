@@ -35,10 +35,137 @@ struct ThemePalette { accent:Color32, text:Color32, muted:Color32, background:Co
 fn theme_palette(theme:&str)->ThemePalette {
     match theme {
         "carbon" => ThemePalette { accent:Color32::from_rgb(190,190,195), text:Color32::from_rgb(245,245,247), muted:Color32::from_rgb(145,145,151), background:Color32::from_rgb(8,8,9), sidebar:Color32::from_rgb(13,13,15), card:Color32::from_rgb(22,22,25), border:Color32::from_rgb(48,48,53), selected:Color32::from_rgb(42,42,47) },
+        "noche" => ThemePalette { accent:Color32::from_rgb(128,160,196), text:Color32::from_rgb(231,237,245), muted:Color32::from_rgb(133,147,166), background:Color32::from_rgb(7,11,18), sidebar:Color32::from_rgb(12,18,28), card:Color32::from_rgb(18,27,40), border:Color32::from_rgb(42,57,76), selected:Color32::from_rgb(30,47,67) },
+        "obsidiana" => ThemePalette { accent:Color32::from_rgb(178,154,190), text:Color32::from_rgb(238,232,242), muted:Color32::from_rgb(155,145,164), background:Color32::from_rgb(13,10,16), sidebar:Color32::from_rgb(20,15,24), card:Color32::from_rgb(29,22,35), border:Color32::from_rgb(58,43,68), selected:Color32::from_rgb(43,32,51) },
+        "petroleo" => ThemePalette { accent:Color32::from_rgb(119,174,168), text:Color32::from_rgb(226,240,237), muted:Color32::from_rgb(137,164,160), background:Color32::from_rgb(7,15,16), sidebar:Color32::from_rgb(12,23,24), card:Color32::from_rgb(18,33,34), border:Color32::from_rgb(40,64,64), selected:Color32::from_rgb(28,49,49) },
+        "hierro" => ThemePalette { accent:Color32::from_rgb(177,187,199), text:Color32::from_rgb(232,237,243), muted:Color32::from_rgb(145,156,170), background:Color32::from_rgb(12,15,20), sidebar:Color32::from_rgb(19,23,30), card:Color32::from_rgb(27,33,42), border:Color32::from_rgb(55,65,80), selected:Color32::from_rgb(40,49,63) },
         "marfil" => ThemePalette { accent:Color32::from_rgb(145,105,67), text:Color32::from_rgb(54,46,39), muted:Color32::from_rgb(125,112,99), background:Color32::from_rgb(239,231,216), sidebar:Color32::from_rgb(229,218,199), card:Color32::from_rgb(247,241,230), border:Color32::from_rgb(204,190,169), selected:Color32::from_rgb(222,207,184) },
         "pizarra" => ThemePalette { accent:Color32::from_rgb(143,174,195), text:Color32::from_rgb(225,233,239), muted:Color32::from_rgb(145,160,172), background:Color32::from_rgb(16,21,27), sidebar:Color32::from_rgb(22,29,37), card:Color32::from_rgb(30,39,49), border:Color32::from_rgb(58,72,85), selected:Color32::from_rgb(43,57,70) },
         "calido" => ThemePalette { accent:Color32::from_rgb(202,145,104), text:Color32::from_rgb(239,226,212), muted:Color32::from_rgb(166,145,126), background:Color32::from_rgb(25,19,16), sidebar:Color32::from_rgb(34,25,21), card:Color32::from_rgb(45,33,27), border:Color32::from_rgb(83,61,48), selected:Color32::from_rgb(62,45,36) },
         _ => ThemePalette { accent:Color32::from_rgb(205,205,210), text:Color32::from_rgb(239,239,242), muted:Color32::from_rgb(153,153,160), background:Color32::from_rgba_premultiplied(12,12,14,158), sidebar:Color32::from_rgba_premultiplied(20,20,23,184), card:Color32::from_rgba_premultiplied(29,29,33,196), border:Color32::from_rgb(62,62,68), selected:Color32::from_rgb(53,53,59) }
+    }
+}
+
+fn hsv_rgb(h: f32, s: f32, v: f32) -> [u8; 3] {
+    let h = h.rem_euclid(1.0) * 6.0;
+    let i = h.floor() as i32;
+    let f = h - i as f32;
+    let p = v * (1.0 - s);
+    let q = v * (1.0 - f * s);
+    let t = v * (1.0 - (1.0 - f) * s);
+    let rgb = match i.rem_euclid(6) {
+        0 => [v, t, p], 1 => [q, v, p], 2 => [p, v, t],
+        3 => [p, q, v], 4 => [t, p, v], _ => [v, p, q],
+    };
+    rgb.map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+fn rgb_hsv(rgb: [u8; 3]) -> (f32, f32, f32) {
+    let r = rgb[0] as f32 / 255.0;
+    let g = rgb[1] as f32 / 255.0;
+    let b = rgb[2] as f32 / 255.0;
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let delta = max - min;
+    let h = if delta <= f32::EPSILON { 0.0 }
+        else if max == r { ((g - b) / delta).rem_euclid(6.0) / 6.0 }
+        else if max == g { ((b - r) / delta + 2.0) / 6.0 }
+        else { ((r - g) / delta + 4.0) / 6.0 };
+    let s = if max <= f32::EPSILON { 0.0 } else { delta / max };
+    (h, s, max)
+}
+
+fn color_picker_shape(ui: &mut egui::Ui, color: &mut [u8; 3], shape: &str) {
+    match shape {
+        "circle" => {
+            let size = 142.0;
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click_and_drag());
+            let painter = ui.painter_at(rect);
+            let center = rect.center();
+            let radius = size * 0.43;
+            for segment in 0..96 {
+                let a0 = segment as f32 / 96.0 * std::f32::consts::TAU;
+                let a1 = (segment + 1) as f32 / 96.0 * std::f32::consts::TAU;
+                let point = |angle: f32| center + Vec2::new(angle.cos(), angle.sin()) * radius;
+                let hue_color = hsv_rgb(segment as f32 / 96.0, 0.95, 1.0);
+                painter.line_segment(
+                    [point(a0), point(a1)],
+                    Stroke::new(9.0, Color32::from_rgb(hue_color[0], hue_color[1], hue_color[2])),
+                );
+            }
+            painter.circle_filled(center, radius - 8.0, Color32::from_rgb(color[0], color[1], color[2]));
+            painter.circle_stroke(center, radius - 8.0, Stroke::new(1.0, Color32::from_gray(210)));
+            if (response.clicked() || response.dragged()) {
+                if let Some(pointer) = response.interact_pointer_pos() {
+                    let delta = pointer - center;
+                    let distance = delta.length();
+                    if distance <= radius + 5.0 && distance > 0.0 {
+                        let hue = (delta.y.atan2(delta.x) / std::f32::consts::TAU).rem_euclid(1.0);
+                        let saturation = ((distance - 9.0) / (radius - 9.0)).clamp(0.0, 1.0);
+                        let (_, _, value) = rgb_hsv(*color);
+                        *color = hsv_rgb(hue, saturation, value.max(0.08));
+                    }
+                }
+            }
+            let (mut hue, mut saturation, mut value) = rgb_hsv(*color);
+            ui.vertical(|ui| {
+                if ui.add(Slider::new(&mut value, 0.08..=1.0).text("Brillo")).changed() {
+                    *color = hsv_rgb(hue, saturation, value);
+                }
+                if ui.add(Slider::new(&mut saturation, 0.0..=1.0).text("Saturación")).changed() {
+                    *color = hsv_rgb(hue, saturation, value);
+                }
+                if ui.add(Slider::new(&mut hue, 0.0..=1.0).text("Tono")).changed() {
+                    *color = hsv_rgb(hue, saturation, value);
+                }
+            });
+        }
+        "triangle" => {
+            let size = 142.0;
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click_and_drag());
+            let painter = ui.painter_at(rect);
+            let top = Pos2::new(rect.center().x, rect.top() + 8.0);
+            let left = Pos2::new(rect.left() + 8.0, rect.bottom() - 8.0);
+            let right = Pos2::new(rect.right() - 8.0, rect.bottom() - 8.0);
+            let (hue, _, _) = rgb_hsv(*color);
+            let hue_rgb = hsv_rgb(hue, 1.0, 1.0);
+            let mut mesh = egui::epaint::Mesh::default();
+            mesh.vertices.push(egui::epaint::Vertex::untextured(top, Color32::from_rgb(hue_rgb[0], hue_rgb[1], hue_rgb[2])));
+            mesh.vertices.push(egui::epaint::Vertex::untextured(left, Color32::WHITE));
+            mesh.vertices.push(egui::epaint::Vertex::untextured(right, Color32::BLACK));
+            mesh.indices.extend_from_slice(&[0, 1, 2]);
+            painter.add(egui::Shape::mesh(mesh));
+            let edge = Stroke::new(1.0, Color32::from_gray(210));
+            painter.line_segment([top, left], edge);
+            painter.line_segment([left, right], edge);
+            painter.line_segment([right, top], edge);
+            if response.clicked() || response.dragged() {
+                if let Some(pointer) = response.interact_pointer_pos() {
+                    let v0 = left - top;
+                    let v1 = right - top;
+                    let v2 = pointer - top;
+                    let denom = v0.x * v1.y - v1.x * v0.y;
+                    if denom.abs() > f32::EPSILON {
+                        let wb = (v2.x * v1.y - v1.x * v2.y) / denom;
+                        let wc = (v0.x * v2.y - v2.x * v0.y) / denom;
+                        let wa = 1.0 - wb - wc;
+                        if wa >= 0.0 && wb >= 0.0 && wc >= 0.0 {
+                            *color = [
+                                (hue_rgb[0] as f32 * wa + 255.0 * wb).round() as u8,
+                                (hue_rgb[1] as f32 * wa + 255.0 * wb).round() as u8,
+                                (hue_rgb[2] as f32 * wa + 255.0 * wb).round() as u8,
+                            ];
+                        }
+                    }
+                }
+            }
+            let (mut selected_hue, _, _) = rgb_hsv(*color);
+            if ui.add(Slider::new(&mut selected_hue, 0.0..=1.0).text("Tono del triángulo")).changed() {
+                let (_, saturation, value) = rgb_hsv(*color);
+                *color = hsv_rgb(selected_hue, saturation, value);
+            }
+        }
+        _ => { ui.color_edit_button_srgb(color); }
     }
 }
 
@@ -160,17 +287,22 @@ unsafe extern "system" fn find_app_window(hwnd: *mut std::ffi::c_void, data: isi
 }
 
 #[cfg(target_os = "windows")]
-fn apply_acrylic_backdrop(opacity: u8) -> bool {
+fn apply_window_backdrop(mode: &str, opacity: u8) -> bool {
     let mut search = WindowSearch { pid: unsafe { GetCurrentProcessId() }, hwnd: std::ptr::null_mut() };
     unsafe { EnumWindows(Some(find_app_window), &mut search as *mut _ as isize); }
     if search.hwnd.is_null() { return false; }
 
     // Windows 10 Acrylic blur. The alpha controls the dark tint, not the blur radius.
     let alpha = ((opacity as u32 * 255) / 100).min(255);
+    let (state, rgb) = match mode {
+        "acrylic" => (4, (20u32, 22u32, 24u32)),
+        "blur" => (3, (12u32, 15u32, 20u32)),
+        _ => (0, (0u32, 0u32, 0u32)),
+    };
     let mut policy = AccentPolicy {
-        accent_state: if opacity == 0 { 0 } else { 4 }, // disabled or ACCENT_ENABLE_ACRYLICBLURBEHIND
+        accent_state: state,
         accent_flags: 0,
-        gradient_color: (alpha << 24) | (20 << 16) | (22 << 8) | 24,
+        gradient_color: (alpha << 24) | (rgb.0 << 16) | (rgb.1 << 8) | rgb.2,
         animation_id: 0,
     };
     let mut data = WindowCompositionAttributeData {
@@ -314,6 +446,10 @@ impl App {
         let (presets, keys) = (eng.list().to_vec(), eng.keys().to_vec());
         drop(eng);
         let mut s = session::load_settings(&dir);
+        if !s.glass_enabled { s.glass_mode = "none".into(); }
+        if s.glass_mode == "none" { s.glass_enabled = false; }
+        s.preview_fps = s.preview_fps.clamp(8, 30);
+        s.custom_colors.truncate(12);
         configure_theme(&cc.egui_ctx, &s.theme);
         if !presets.iter().any(|p| p.id == s.preset) { s.preset = Settings::default().preset; }
         s.ui_scale = s.ui_scale.clamp(75, 150);
@@ -353,6 +489,11 @@ impl App {
     }
 
     fn palette(&self)->ThemePalette { theme_palette(&self.s.theme) }
+
+    fn sync_audio_sensitivity_links(&mut self) {
+        if self.s.link_bass_sens { self.s.bass_sens = self.s.sens; }
+        if self.s.link_treble_sens { self.s.treble_sens = self.s.sens; }
+    }
 
     fn preview(&self, ui: &mut egui::Ui, colors: &[[u8;3]], requested_height: f32) {
         let width = ui.available_width().min(1240.0);
@@ -490,10 +631,14 @@ impl App {
                         if audio {
                             ui.add_space(7.0);
                             ui.label("Sensibilidad general");
-                            ui.add_sized([width,20.0],Slider::new(&mut self.s.sens,50..=250).suffix(" %").trailing_fill(true));
-                            ui.add_space(7.0);
+                            if ui.add_sized([width,20.0],Slider::new(&mut self.s.sens,50..=250).suffix(" %").trailing_fill(true)).changed() { self.sync_audio_sensitivity_links(); }
+                            if ui.checkbox(&mut self.s.link_bass_sens,"Vincular graves a la general").changed() && self.s.link_bass_sens { self.s.bass_sens = self.s.sens; }
                             ui.label("Respuesta de graves").on_hover_text("Ganancia independiente para los golpes de baja frecuencia.");
-                            ui.add_sized([width,20.0],Slider::new(&mut self.s.bass_sens,50..=300).suffix(" %").trailing_fill(true));
+                            ui.add_enabled(!self.s.link_bass_sens, Slider::new(&mut self.s.bass_sens,50..=300).suffix(" %").trailing_fill(true));
+                            if ui.checkbox(&mut self.s.link_treble_sens,"Vincular agudos a la general").changed() && self.s.link_treble_sens { self.s.treble_sens = self.s.sens; }
+                            ui.label("Sensibilidad de agudos").on_hover_text("Ganancia independiente para las frecuencias altas.");
+                            ui.add_enabled(!self.s.link_treble_sens, Slider::new(&mut self.s.treble_sens,50..=300).suffix(" %").trailing_fill(true));
+                            ui.checkbox(&mut self.s.shadow_keys,"Shadow: apagar brevemente al pulsar").on_hover_text("En presets de audio, atenúa una tecla iluminada cuando la pulsás y la recupera suavemente.");
                         }
                     } else {
                         egui::Grid::new("opts").num_columns(2).spacing([18.0,10.0]).show(ui,|ui|{
@@ -513,10 +658,22 @@ impl App {
                             ui.end_row();
                             if audio {
                                 ui.label("Sensibilidad general");
-                                ui.add(Slider::new(&mut self.s.sens,50..=250).suffix(" %").trailing_fill(true));
+                                if ui.add(Slider::new(&mut self.s.sens,50..=250).suffix(" %").trailing_fill(true)).changed() { self.sync_audio_sensitivity_links(); }
                                 ui.end_row();
                                 ui.label("Respuesta de graves").on_hover_text("Ganancia independiente para los golpes de baja frecuencia.");
-                                ui.add(Slider::new(&mut self.s.bass_sens,50..=300).suffix(" %").trailing_fill(true));
+                                ui.add_enabled(!self.s.link_bass_sens, Slider::new(&mut self.s.bass_sens,50..=300).suffix(" %").trailing_fill(true));
+                                ui.end_row();
+                                ui.label("Vincular graves a sensibilidad general");
+                                if ui.checkbox(&mut self.s.link_bass_sens,"Vincular").changed() && self.s.link_bass_sens { self.s.bass_sens = self.s.sens; }
+                                ui.end_row();
+                                ui.label("Sensibilidad de agudos").on_hover_text("Ganancia independiente para las frecuencias altas.");
+                                ui.add_enabled(!self.s.link_treble_sens, Slider::new(&mut self.s.treble_sens,50..=300).suffix(" %").trailing_fill(true));
+                                ui.end_row();
+                                ui.label("Vincular agudos a sensibilidad general");
+                                if ui.checkbox(&mut self.s.link_treble_sens,"Vincular").changed() && self.s.link_treble_sens { self.s.treble_sens = self.s.sens; }
+                                ui.end_row();
+                                ui.label("Shadow");
+                                ui.checkbox(&mut self.s.shadow_keys,"Atenuar al pulsar una tecla iluminada");
                                 ui.end_row();
                             }
                         });
@@ -530,12 +687,35 @@ impl App {
                         ui.radio_value(&mut self.s.use_color,true,"Un solo color");
                     });
                     if self.s.use_color {
-                        ui.horizontal_wrapped(|ui|{
-                            ui.color_edit_button_srgb(&mut self.s.color);
+                        ui.horizontal(|ui| {
+                            ui.label("Selector");
+                            egui::ComboBox::from_id_salt("color_picker_shape")
+                                .selected_text(match self.s.color_picker_shape.as_str() { "circle" => "Círculo", "triangle" => "Triángulo", _ => "Cuadrado" })
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut self.s.color_picker_shape, "square".into(), "Cuadrado");
+                                    ui.selectable_value(&mut self.s.color_picker_shape, "circle".into(), "Círculo");
+                                    ui.selectable_value(&mut self.s.color_picker_shape, "triangle".into(), "Triángulo");
+                                });
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            color_picker_shape(ui, &mut self.s.color, &self.s.color_picker_shape);
                             for (name,c) in SWATCHES {
                                 let b=Button::new("").fill(Color32::from_rgb(c[0],c[1],c[2])).min_size(Vec2::new(23.0,23.0));
                                 if ui.add(b).on_hover_text(name).clicked(){self.s.color=c;}
                             }
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button("+ Guardar color").clicked() && !self.s.custom_colors.contains(&self.s.color) && self.s.custom_colors.len() < 12 {
+                                self.s.custom_colors.push(self.s.color);
+                            }
+                            for index in 0..self.s.custom_colors.len() {
+                                let rgb = self.s.custom_colors[index];
+                                let response = ui.add(Button::new("").fill(Color32::from_rgb(rgb[0],rgb[1],rgb[2])).min_size(Vec2::new(24.0,24.0)))
+                                    .on_hover_text("Color guardado, clic para usar, clic derecho para quitar");
+                                if response.clicked() { self.s.color = rgb; }
+                                if response.secondary_clicked() { self.s.custom_colors.remove(index); break; }
+                            }
+                            if self.s.custom_colors.len() >= 12 { ui.label("Máximo 12 colores guardados"); }
                         });
                     }
                 });
@@ -559,29 +739,63 @@ impl App {
                     ui.label(RichText::new("También podés mantener Ctrl y mover la rueda del mouse.").size(11.0).color(self.palette().muted));
                 });
                 ui.add_space(12.0);
-                let previous_theme = self.s.theme.clone();
+                card(ui,|ui|{
+                    ui.label(RichText::new("Rendimiento y movimiento").size(15.0).strong());
+                    ui.label("Frecuencia de la vista previa");
+                    ui.add(Slider::new(&mut self.s.preview_fps,8..=30).suffix(" FPS").trailing_fill(true));
+                    ui.checkbox(&mut self.s.reduce_animations,"Reducir animaciones de la interfaz");
+                    ui.label(RichText::new("Desactiva las transiciones animadas de la interfaz, sin afectar la frecuencia del modo en vivo.").size(11.0).color(self.palette().muted));
+                });
+                ui.add_space(12.0);
                 card(ui,|ui|{
                     ui.label(RichText::new("Tema visual").size(15.0).strong());
                     egui::ComboBox::from_id_salt("app_theme")
-                        .selected_text(match self.s.theme.as_str() { "carbon"=>"Carbón", "marfil"=>"Marfil", "pizarra"=>"Pizarra", "calido"=>"Cálido", _=>"Grafito" })
+                        .width(240.0)
+                        .height(190.0)
+                        .selected_text(match self.s.theme.as_str() {
+                            "carbon"=>"Carbón", "noche"=>"Noche", "obsidiana"=>"Obsidiana",
+                            "petroleo"=>"Petróleo", "hierro"=>"Hierro", "marfil"=>"Marfil",
+                            "pizarra"=>"Pizarra", "calido"=>"Cálido", _=>"Grafito"
+                        })
                         .show_ui(ui,|ui|{
-                            ui.selectable_value(&mut self.s.theme,"grafito".into(),"Grafito");
-                            ui.selectable_value(&mut self.s.theme,"carbon".into(),"Carbón");
-                            ui.selectable_value(&mut self.s.theme,"marfil".into(),"Marfil");
-                            ui.selectable_value(&mut self.s.theme,"pizarra".into(),"Pizarra");
-                            ui.selectable_value(&mut self.s.theme,"calido".into(),"Cálido");
+                            egui::ScrollArea::vertical().max_height(180.0).auto_shrink([false,false]).show(ui,|ui|{
+                                ui.label(RichText::new("OSCUROS").size(9.0).strong().color(self.palette().muted));
+                                ui.selectable_value(&mut self.s.theme,"grafito".into(),"Grafito");
+                                ui.selectable_value(&mut self.s.theme,"carbon".into(),"Carbón");
+                                ui.selectable_value(&mut self.s.theme,"noche".into(),"Noche");
+                                ui.selectable_value(&mut self.s.theme,"obsidiana".into(),"Obsidiana");
+                                ui.selectable_value(&mut self.s.theme,"petroleo".into(),"Petróleo");
+                                ui.selectable_value(&mut self.s.theme,"hierro".into(),"Hierro");
+                                ui.selectable_value(&mut self.s.theme,"pizarra".into(),"Pizarra");
+                                ui.selectable_value(&mut self.s.theme,"calido".into(),"Cálido");
+                                ui.separator();
+                                ui.label(RichText::new("CLÁSICO").size(9.0).strong().color(self.palette().muted));
+                                ui.selectable_value(&mut self.s.theme,"marfil".into(),"Marfil");
+                            });
                         });
-                    ui.label(RichText::new("Paletas completas con fondos opacos o translúcidos.").size(11.0).color(self.palette().muted));
+                    ui.label(RichText::new("Variantes oscuras con contrastes discretos y acentos moderados.").size(11.0).color(self.palette().muted));
                 });
-                if self.s.theme != previous_theme {
-                    self.s.glass_enabled = matches!(self.s.theme.as_str(), "grafito" | "pizarra" | "calido");
-                }
                 ui.add_space(12.0);
                 card(ui,|ui|{
-                    ui.label(RichText::new("Fondo de vidrio").size(15.0).strong());
-                    ui.checkbox(&mut self.s.glass_enabled,"Usar fondo translúcido Acrylic");
+                    ui.label(RichText::new("Estilo de ventana").size(15.0).strong());
+                    egui::ComboBox::from_id_salt("glass_mode")
+                        .width(240.0)
+                        .height(140.0)
+                        .selected_text(match self.s.glass_mode.as_str() { "blur"=>"Desenfoque", "none"=>"Opaco", _=>"Acrylic" })
+                        .show_ui(ui,|ui|{
+                            egui::ScrollArea::vertical().max_height(130.0).show(ui,|ui|{
+                                ui.selectable_value(&mut self.s.glass_mode,"acrylic".into(),"Acrylic");
+                                ui.selectable_value(&mut self.s.glass_mode,"blur".into(),"Desenfoque");
+                                ui.selectable_value(&mut self.s.glass_mode,"none".into(),"Opaco");
+                            });
+                        });
+                    self.s.glass_enabled = self.s.glass_mode != "none";
                     ui.add_enabled(self.s.glass_enabled, Slider::new(&mut self.s.glass_opacity, 20..=90).suffix(" %").trailing_fill(true));
-                    ui.label(RichText::new(if self.s.glass_enabled {"Ajusta la intensidad del tinte translúcido. El desenfoque lo aplica Windows."} else {"Fondo opaco, sin desenfoque de Windows."}).size(11.0).color(self.palette().muted));
+                    ui.label(RichText::new(match self.s.glass_mode.as_str() {
+                        "blur" => "Desenfoque básico de Windows, sin el tinte de Acrylic.",
+                        "none" => "Fondo sólido, sin composición translúcida.",
+                        _ => "Acrylic combina desenfoque y tinte translúcido. La intensidad controla el tinte."
+                    }).size(11.0).color(self.palette().muted));
                 });
                 ui.add_space(12.0);
                 card(ui,|ui|{
@@ -816,10 +1030,13 @@ impl eframe::App for App {
         {
             let now = Instant::now();
             let startup_retry = now < self.glass_retry_until;
-            let target_glass = if self.s.glass_enabled { self.s.glass_opacity } else { 0 };
+            let glass_mode = if self.s.glass_enabled { self.s.glass_mode.as_str() } else { "none" };
+            let mode_code = match glass_mode { "acrylic" => 1u32, "blur" => 2u32, _ => 0u32 };
+            let opacity = if mode_code == 0 { 0 } else { self.s.glass_opacity.clamp(20, 90) as u8 };
+            let target_glass = (mode_code << 8) | opacity as u32;
             let settings_changed = self.glass_applied != target_glass;
             if (startup_retry || settings_changed) && now >= self.glass_next_attempt {
-                if apply_acrylic_backdrop(if self.s.glass_enabled { self.s.glass_opacity.clamp(20, 90) as u8 } else { 0 }) {
+                if apply_window_backdrop(glass_mode, opacity) {
                     self.glass_applied = target_glass;
                 }
                 // Windows puede aceptar la política antes de que la ventana termine
@@ -833,6 +1050,12 @@ impl eframe::App for App {
         if self.applied_theme != self.s.theme {
             configure_theme(ctx, &self.s.theme);
             self.applied_theme = self.s.theme.clone();
+        }
+        let animation_time = if self.s.reduce_animations { 0.0 } else { 0.28 };
+        if (ctx.style().animation_time - animation_time).abs() > 0.001 {
+            let mut style = (*ctx.style()).clone();
+            style.animation_time = animation_time;
+            ctx.set_style(style);
         }
         let zoom_delta = ctx.input(|input| input.zoom_delta());
         if zoom_delta.is_finite() && (zoom_delta - 1.0).abs() > 0.001 {
@@ -961,7 +1184,7 @@ impl eframe::App for App {
                                                 let selection = library.ctx().animate_bool_with_time(
                                                     egui::Id::new(("preset-selection", p.id.clone())),
                                                     selected,
-                                                    0.18,
+                                                    if self.s.reduce_animations { 0.0 } else { 0.18 },
                                                 );
                                                 let fill = Color32::from_rgb(
                                                     (29.0 + 24.0 * selection) as u8,

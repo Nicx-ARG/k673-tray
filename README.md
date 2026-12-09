@@ -16,7 +16,7 @@ App de Windows en Rust, con ventana y vista previa, que manda al Redragon K673SP
 - **Escala de interfaz**: ajustala con el control de la aplicación o con Ctrl + rueda del mouse. El rango es de 75% a 150% y se guarda entre sesiones.
 - El Estudio usa una composición vertical de trabajo: encabezado del efecto, galerías horizontales de Audio y RGB, escenario del teclado a ancho completo y controles contextuales desplegables debajo. Preferencias es una pantalla independiente, opaca y sin superponerse al Estudio.
 - **Iniciar en el teclado** lo manda al teclado. **Detener y restaurar** (o cerrar la ventana) devuelve la configuración del teclado y la verifica.
-- **Color**: "Original del preset" o "Un solo color" (selector, paleta o los 10 colores rápidos, con blanco incluido). Con un solo color se conserva el movimiento del efecto pero en ese color.
+- **Color**: "Original del preset" o "Un solo color", con selector cuadrado, rueda circular o triángulo. Incluye 10 colores rápidos y hasta 12 colores personalizados guardados.
 - **Nivel de negro**: apaga del todo los colores muy tenues, que son los que dejaban un fondo de color. Subilo si todavía queda un fondo.
 - Podés minimizar la ventana: el efecto sigue y la vista previa se detiene para no gastar CPU.
 - El audio es lo que suena por la salida de audio predeterminada (incluye notificaciones y Discord).
@@ -25,34 +25,43 @@ App de Windows en Rust, con ventana y vista previa, que manda al Redragon K673SP
 
 ## Presets
 
-La biblioteca incluye 17 presets, separados automáticamente entre RGB y Audio.
+La biblioteca incluye 19 presets, separados automáticamente entre 13 RGB y 6 visualizadores de audio.
 
 ### Audio
-- **Medidor de nivel**: representa el volumen general con una lectura horizontal.
-- **Impacto**: cada golpe detectado genera una onda expansiva desde el centro.
-- **Pulso radial**: el nivel general y las bandas de frecuencia modifican el radio de una onda circular. Permanece completamente apagado durante el silencio.
-- **Pulso de graves**: los graves desplazan un foco de luz horizontal, siguiendo la energía de la zona baja.
-- **Voces**: los medios iluminan una zona central suave, con respuesta independiente de los graves y agudos.
-- **Agudos**: las frecuencias altas activan destellos pequeños y dispersos, sin convertir todo el teclado en un arcoíris.
-- **Cascada espectral**: conserva un historial breve de 18 bandas y lo muestra como una cascada vertical de frecuencia y tiempo.
+- **Medidor de nivel**: lectura horizontal del volumen general.
+- **Impacto**: los golpes detectados generan ondas expansivas desde el centro.
+- **Pulso radial**: las bandas y el nivel de audio deforman un anillo que permanece apagado durante el silencio.
+- **Ecualizador**: barras de frecuencia verticales distribuidas por el teclado.
+- **Matriz de frecuencias**: seis zonas independientes, cada una con su propia respuesta y patrón pulsante.
+- **Resonancia**: una onda de intensidad y fase variables recorre las teclas según el contenido de la mezcla.
 
 ### RGB
-- **Aurora**, **Fuego**, **Océano**, **Chispas**, **Lava** y **Retro Snake**.
-- **Bruma**: desplazamiento lento en una paleta azul grisácea de baja saturación.
-- **Órbita**: un punto de luz recorre una trayectoria elíptica con halo corto.
+- **Fuego**, **Océano**, **Chispas**, **Lava** y **Retro Snake**.
+- **Bruma**: desplazamiento lento en azul grisáceo.
+- **Órbita**: un foco elíptico con halo corto.
 - **Marquesina**: una luz cálida recorre las teclas en secuencia.
-- **Ceniza**: variación monocromática tenue con movimiento muy lento.
+- **Nebulosa**: capas suaves azul-violeta con variaciones de profundidad.
+- **Eclipse**: un foco cálido y un borde de luz recorren el teclado.
+- **Onda de tecla**: cada pulsación genera una onda que se propaga desde la tecla.
+- **Destello de tecla**: la tecla pulsada se ilumina y se desvanece.
+- **Rastro de teclas**: conserva una estela breve de las últimas teclas pulsadas.
 
-Los presets RGB no necesitan captura de audio. Los siete visualizadores de audio activan la captura únicamente cuando están seleccionados.
+Los efectos reactivos reciben pulsaciones desde la interfaz HID del K673 conectado por USB, no desde un hook global de Windows. Los visualizadores de audio pueden usar **Shadow** para apagar brevemente una tecla iluminada cuando se pulsa y devolverle el brillo con una transición corta. La captura de audio se activa únicamente al seleccionar un visualizador de audio.
 
 En **Teclas ignoradas** podés seleccionar teclas individuales en una representación ordenada por filas del teclado físico. El mapa muestra **Ñ** en la distribución española. Las teclas excluidas reciben RGB negro en la vista previa y en el modo en vivo.
 
+
+## Apariencia y controles
+
+Hay nueve paletas, con prioridad en variantes oscuras. El fondo de ventana permite elegir Acrylic, desenfoque básico de Windows u opaco. La intensidad controla el tinte y no la fuerza del desenfoque. Los ajustes de audio incluyen sensibilidad general, graves y agudos, con enlaces opcionales entre cada banda y la sensibilidad general. El selector de color ofrece formas cuadrada, circular o triangular, diez muestras rápidas y hasta doce colores guardados.
+
+En Preferencias también se puede limitar la frecuencia de la vista previa y reducir las animaciones de la interfaz.
 
 ## Si algo falla
 El registro está en `%APPDATA%\k673-tray\k673-tray.log` (también guarda ahí tus ajustes). Pasámelo.
 
 ## Qué está probado y qué no
-La suite de Windows CI comprueba que los 17 presets generan cuadros válidos, que los visualizadores de audio reaccionan a señales sintéticas, que la velocidad cambia la animación, que los ajustes por preset se aíslan correctamente, que el zoom y las preferencias se serializan y que se conservan los ajustes antiguos con valores predeterminados para los campos nuevos. En Linux se probaron el protocolo con un teclado simulado, la vista previa sin escrituras, el modo en vivo con restauración, la recuperación, el color único y el nivel de negro. El usuario confirmó el funcionamiento del ejecutable y de los visualizadores existentes en Windows. El control de velocidad todavía necesita una prueba física; tampoco se midió el rendimiento sostenido a 45 o 60 FPS.
+La suite de Windows CI comprueba que los 19 presets generan cuadros válidos, que los seis visualizadores de audio reaccionan a señales sintéticas, que los tres efectos reactivos responden a eventos simulados, que la velocidad cambia la animación, que los ajustes por preset se aíslan correctamente y que las preferencias se serializan con valores predeterminados compatibles. En Linux se probaron el protocolo con un teclado simulado, la vista previa sin escrituras, el modo en vivo con restauración y la recuperación. La detección de pulsaciones desde la colección HID del K673, el nuevo selector circular/triangular y los tres efectos de fondo todavía requieren comprobación en Windows con el teclado conectado. Tampoco se midió el rendimiento sostenido a 45 o 60 FPS.
 
 ## Cómo está armado
 `proto.rs` (protocolo), `hidio.rs` (hidapi), `audio.rs` (captura y espectro), `engine.rs` (presets en JavaScript con QuickJS: los mismos archivos de la página), `session.rs` (vista previa, modo en vivo y restauración), `main.rs` (ventana con egui). Fuente del protocolo: HIDra (GPL-3.0). Código propio.
@@ -60,7 +69,7 @@ La suite de Windows CI comprueba que los 17 presets generan cuadros válidos, qu
 
 ## Área de notificación y controles de graves
 
-En Windows, la opción de comportamiento de ventana puede dejar la app en el área de notificación al cerrar con la X. El menú permite volver a abrir, detener/restaurar el teclado o salir. La función se crea dentro del bucle de eventos y registra el error en el log si Windows no permite crear el icono.
+En Windows, la opción de comportamiento de ventana puede dejar la app en el área de notificación al cerrar con la X. El menú permite volver a abrir, detener/restaurar el teclado o salir. Los efectos reactivos leen la colección HID de teclado del Redragon K673 por USB, sin capturar las pulsaciones de otros teclados o aplicaciones.
 
 La captura de audio ahora conserva los canales izquierdo y derecho para evitar cancelaciones por fase antes de la FFT. Usa 4096 muestras y las magnitudes de ambos canales se combinan después del análisis. El nuevo control **Respuesta de graves** ajusta de forma independiente la ganancia del detector.
 
@@ -71,4 +80,4 @@ Las decisiones de arquitectura, restricciones del protocolo, lógica del analiza
 
 ## Actualizaciones desde la aplicación
 
-La sección **Actualizaciones** consulta GitHub Releases, descarga la versión estable y la aplica al reiniciar. Las comprobaciones y descargas se ejecutan en segundo plano, sin abrir una ventana de PowerShell. Si todavía no hay ninguna release publicada, la app lo informa como tal, no como un error ni como que ya tenés la última versión. Para que el canal funcione tiene que existir una release estable con el asset `k673-live.exe`. La versión estable actual `v0.1.2` ya está publicada en [GitHub Releases](https://github.com/Nicx-ARG/k673-tray/releases/tag/v0.1.2), con el ejecutable `k673-live.exe`. Una instalación `0.1.1` puede encontrarla desde Preferencias > Buscar actualizaciones. La app solo descarga versiones superiores a la instalada. La primera instalación de esta función requiere instalar manualmente ese ejecutable si todavía se usa una versión anterior sin actualizador.
+La sección **Actualizaciones** consulta GitHub Releases, descarga la versión estable y la aplica al reiniciar. Las comprobaciones y descargas se ejecutan en segundo plano, sin abrir una ventana de PowerShell. Si todavía no hay ninguna release publicada, la app lo informa como tal, no como un error ni como que ya tenés la última versión. Para que el canal funcione tiene que existir una release estable con el asset `k673-live.exe`. La versión estable anterior `v0.1.3` está publicada en [GitHub Releases](https://github.com/Nicx-ARG/k673-tray/releases/tag/v0.1.3), con el ejecutable `k673-live.exe`. La siguiente publicación usa el mismo canal de actualizaciones, que compara la versión del binario con la etiqueta numérica de GitHub Releases. La app solo descarga versiones superiores a la instalada. La primera instalación de esta función requiere instalar manualmente ese ejecutable si todavía se usa una versión anterior sin actualizador.

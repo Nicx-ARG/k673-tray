@@ -8,11 +8,11 @@ var G = { p: null, st: null, an: null };
 function presetList() { return LIVE.PRESETS.map(p => p.id + "|" + p.name + "|" + (p.audio ? 1 : 0)).join("\n"); }
 function keyList() { return K673.KEYS.map(k => [k.label, k.off, k.x, k.y, k.w, k.h].join("|")).join("\n"); }
 function setPreset(id, rate) { G.p = LIVE.PRESETS.find(x => x.id === id); G.st = G.p.init ? G.p.init() : {}; G.an = LIVE.makeAnalyzer(rate, 4096); }
-function frame(n, bytes) {
-  const a = G.p.audio ? G.an.update(bytes, n[1], n[2], n[10]) : LIVE.SILENT;
+function frame(n, bytes, keys) {
+  const a = G.p.audio ? G.an.update(bytes, n[1], n[2], n[10], n[11]) : LIVE.SILENT;
   const opt = { floor: n[4], tint: n[8] ? [n[5], n[6], n[7]] : null };
   const speed = Math.min(2.0, Math.max(0.25, n[9]));
-  return Array.from(LIVE.renderFrame(G.p, G.st, n[0] * speed, n[1] * speed, a, n[3], opt).data);
+  return Array.from(LIVE.renderFrame(G.p, G.st, n[0] * speed, n[1] * speed, a, n[3], opt, keys).data);
 }
 "#;
 
@@ -40,6 +40,7 @@ pub struct Opts {
     pub tint: Option<[u8; 3]>,
     pub speed: f32,
     pub bass_sens: f32,
+    pub treble_sens: f32,
 }
 
 pub struct Engine {
@@ -93,9 +94,13 @@ impl Engine {
     }
     /// Un cuadro de 378 bytes. `bytes`: espectro de 1024 valores (se ignora si el preset no usa audio).
     pub fn frame(&mut self, t: f32, dt: f32, bytes: Vec<u8>, o: &Opts) -> Result<Vec<u8>, String> {
+        self.frame_with_keys(t, dt, bytes, o, &[])
+    }
+    pub fn frame_with_keys(&mut self, t: f32, dt: f32, bytes: Vec<u8>, o: &Opts, keys: &[usize]) -> Result<Vec<u8>, String> {
         let t3 = o.tint.unwrap_or([0, 0, 0]);
-        let n: Vec<f64> = vec![t as f64, dt as f64, o.sens as f64, o.master as f64, o.floor as f64, t3[0] as f64, t3[1] as f64, t3[2] as f64, o.tint.is_some() as u8 as f64, o.speed as f64, o.bass_sens as f64];
-        let out: Vec<u8> = js(self.ctx.with(|c| c.globals().get::<_, Function>("frame")?.call((n, bytes))))?;
+        let n: Vec<f64> = vec![t as f64, dt as f64, o.sens as f64, o.master as f64, o.floor as f64, t3[0] as f64, t3[1] as f64, t3[2] as f64, o.tint.is_some() as u8 as f64, o.speed as f64, o.bass_sens as f64, o.treble_sens as f64];
+        let key_events: Vec<u32> = keys.iter().map(|&index| index as u32).collect();
+        let out: Vec<u8> = js(self.ctx.with(|c| c.globals().get::<_, Function>("frame")?.call((n, bytes, key_events))))?;
         if out.len() != 378 {
             return Err(format!("el preset devolvio {} bytes en vez de 378", out.len()));
         }
@@ -107,7 +112,7 @@ impl Engine {
 mod tests {
     use super::*;
     pub fn opts() -> Opts {
-        Opts { sens: 1.0, master: 0.8, floor: 0.0, tint: None, speed: 1.0, bass_sens: 1.4 }
+        Opts { sens: 1.0, master: 0.8, floor: 0.0, tint: None, speed: 1.0, bass_sens: 1.4, treble_sens: 1.0 }
     }
     #[test]
     fn all_presets_render_valid_frames() {
@@ -115,11 +120,12 @@ mod tests {
         let list = e.list().to_vec();
         let ids: Vec<&str> = list.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(ids, vec![
-            "aurora", "fuego", "oceano", "chispas", "lava", "retro-snake",
-            "bruma", "orbita", "marquesina", "ceniza",
-            "vu", "impacto", "radial", "bassline", "voces", "agudos", "cascada",
+            "fuego", "oceano", "chispas", "lava", "retro-snake",
+            "bruma", "orbita", "marquesina", "nebulosa", "eclipse",
+            "onda-tecla", "destello-tecla", "rastro-teclas",
+            "vu", "impacto", "radial", "equalizador", "matriz", "resonancia",
         ]);
-        assert_eq!(list.iter().filter(|p| p.audio).count(), 7);
+        assert_eq!(list.iter().filter(|p| p.audio).count(), 6);
         assert_eq!(e.keys().len(), 81);
         assert!(e.keys().iter().any(|k| k.label == "\\") && e.keys().iter().any(|k| k.label == "Q" && k.off == 24));
         let mut loud = vec![0u8; 2048];
@@ -138,9 +144,9 @@ mod tests {
         }
     }
     #[test]
-    fn spectral_waterfall_reacts_to_loud_bytes() {
+    fn equalizer_reacts_to_loud_bytes() {
         let mut e = Engine::new().unwrap();
-        e.set_preset("cascada", 48000).unwrap();
+        e.set_preset("equalizador", 48000).unwrap();
         let quiet = e.frame(0.0, 0.03, vec![0u8; 2048], &opts()).unwrap();
         let mut loud = vec![0u8; 2048];
         for b in loud.iter_mut().take(300) {
@@ -164,23 +170,14 @@ mod tests {
     }
 
     #[test]
-    fn new_audio_presets_react_to_their_frequency_ranges() {
+    fn replacement_audio_visualizers_react_to_spectrum_data() {
         let mut e = Engine::new().unwrap();
-        let mut bass = vec![0u8; 2048];
-        for value in bass.iter_mut().take(16).skip(2) { *value = 255; }
         let mut mids = vec![0u8; 2048];
         for value in mids.iter_mut().take(188).skip(16) { *value = 255; }
-        let mut highs = vec![0u8; 2048];
-        for value in highs.iter_mut().take(850).skip(188) { *value = 255; }
         let mut full = vec![0u8; 2048];
         for value in full.iter_mut().take(850).skip(2) { *value = 255; }
 
-        for (id, signal) in [
-            ("bassline", bass),
-            ("voces", mids),
-            ("agudos", highs),
-            ("cascada", full),
-        ] {
+        for (id, signal) in [("equalizador", full.clone()), ("matriz", mids), ("resonancia", full)] {
             e.set_preset(id, 48000).unwrap();
             let mut frame = vec![0u8; 378];
             for step in 0..10 {
@@ -188,7 +185,42 @@ mod tests {
                     .unwrap_or_else(|err| panic!("{id}: {err}"));
             }
             let energy: u32 = frame.iter().map(|&v| v as u32).sum();
-            assert!(energy > 0, "{id} debe reaccionar a su banda de frecuencia");
+            assert!(energy > 0, "{id} debe responder a la señal de audio");
+        }
+    }
+
+    #[test]
+    fn treble_sensitivity_changes_high_frequency_visualizers() {
+        let mut e = Engine::new().unwrap();
+        e.set_preset("equalizador", 48000).unwrap();
+        let mut highs = vec![0u8; 2048];
+        for value in highs.iter_mut().take(850).skip(188) { *value = 20; }
+        let normal = e.frame(0.0, 0.05, highs.clone(), &Opts { master: 1.0, treble_sens: 1.0, ..opts() }).unwrap();
+        e.set_preset("equalizador", 48000).unwrap();
+        let boosted = e.frame(0.0, 0.05, highs, &Opts { master: 1.0, treble_sens: 2.5, ..opts() }).unwrap();
+        assert_ne!(normal, boosted, "la sensibilidad de agudos debe modificar las barras altas");
+    }
+
+    #[test]
+    fn bass_sensitivity_changes_low_frequency_visualizers() {
+        let mut e = Engine::new().unwrap();
+        e.set_preset("equalizador", 48000).unwrap();
+        let mut lows = vec![0u8; 2048];
+        for value in lows.iter_mut().take(16).skip(2) { *value = 20; }
+        let normal = e.frame(0.0, 0.05, lows.clone(), &Opts { master: 1.0, bass_sens: 1.0, ..opts() }).unwrap();
+        e.set_preset("equalizador", 48000).unwrap();
+        let boosted = e.frame(0.0, 0.05, lows, &Opts { master: 1.0, bass_sens: 2.5, ..opts() }).unwrap();
+        assert_ne!(normal, boosted, "la respuesta de graves debe modificar las barras bajas");
+    }
+
+    #[test]
+    fn key_reactive_presets_change_when_the_k673_reports_a_press() {
+        let mut e = Engine::new().unwrap();
+        for id in ["onda-tecla", "destello-tecla", "rastro-teclas"] {
+            e.set_preset(id, 48000).unwrap();
+            let quiet = e.frame_with_keys(0.0, 0.033, vec![0; 2048], &Opts { master: 1.0, ..opts() }, &[]).unwrap();
+            let pressed = e.frame_with_keys(0.0, 0.033, vec![0; 2048], &Opts { master: 1.0, ..opts() }, &[10]).unwrap();
+            assert_ne!(quiet, pressed, "{id} debe reaccionar a una pulsación");
         }
     }
 
@@ -258,7 +290,7 @@ mod tests {
     #[test]
     fn single_color_keeps_the_shape_in_one_hue() {
         let mut e = Engine::new().unwrap();
-        e.set_preset("aurora", 48000).unwrap();
+        e.set_preset("nebulosa", 48000).unwrap();
         let f = e.frame(1.0, 0.03, vec![0u8; 2048], &Opts { tint: Some([255, 255, 255]), ..opts() }).unwrap();
         let keys = e.keys().to_vec();
         let mut levels = std::collections::HashSet::new();
