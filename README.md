@@ -63,7 +63,7 @@ En Preferencias también se puede limitar la frecuencia de la vista previa y red
 El registro está en `%APPDATA%\\k673-tray\\k673-tray.log` (también guarda ahí tus ajustes). Si vuelve a aparecer un error HID después del reintento automático, pasá ese registro.
 
 ## Qué está probado y qué no
-La suite de Windows CI comprueba que los 21 presets generan cuadros válidos, que los seis visualizadores de audio reaccionan a señales sintéticas, que los cinco efectos reactivos responden a eventos simulados, que la velocidad cambia la animación y que los ajustes por preset se serializan con valores predeterminados compatibles. La medición interna registra el tiempo de audio, motor JavaScript, envío HID y cuadro completo cada cinco segundos. El comportamiento físico de los nuevos efectos y la latencia deben validarse con el K673 conectado.
+La suite de Windows CI comprueba que los 21 presets generan cuadros válidos, que los seis visualizadores de audio reaccionan a señales sintéticas, que los cinco efectos reactivos responden a eventos simulados, que la velocidad cambia la animación y que los ajustes por preset se serializan con valores predeterminados compatibles. La medición interna registra cada cinco segundos el tiempo de captura de audio, motor JavaScript, envío HID, cuadro completo y construcción de la interfaz. El comportamiento físico de los nuevos efectos y la latencia deben validarse con el K673 conectado.
 
 ## Cómo está armado
 `proto.rs` (protocolo), `hidio.rs` (hidapi), `audio.rs` (captura y espectro), `engine.rs` (presets en JavaScript con QuickJS: los mismos archivos de la página), `session.rs` (vista previa, modo en vivo y restauración), `main.rs` (ventana con egui). Fuente del protocolo: HIDra (GPL-3.0). Código propio.
