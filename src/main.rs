@@ -135,7 +135,10 @@ fn color_picker_shape(ui: &mut egui::Ui, color: &mut [u8; 3], shape: &str) {
             mesh.vertices.push(egui::epaint::Vertex::untextured(right, Color32::BLACK));
             mesh.indices.extend_from_slice(&[0, 1, 2]);
             painter.add(egui::Shape::mesh(mesh));
-            painter.add(egui::Shape::closed_line(vec![top, left, right], Stroke::new(1.0, Color32::from_gray(210))));
+            let edge = Stroke::new(1.0, Color32::from_gray(210));
+            painter.line_segment([top, left], edge);
+            painter.line_segment([left, right], edge);
+            painter.line_segment([right, top], edge);
             if response.clicked() || response.dragged() {
                 if let Some(pointer) = response.interact_pointer_pos() {
                     let v0 = left - top;
@@ -635,7 +638,7 @@ impl App {
                             if ui.checkbox(&mut self.s.link_treble_sens,"Vincular agudos a la general").changed() && self.s.link_treble_sens { self.s.treble_sens = self.s.sens; }
                             ui.label("Sensibilidad de agudos").on_hover_text("Ganancia independiente para las frecuencias altas.");
                             ui.add_enabled(!self.s.link_treble_sens, Slider::new(&mut self.s.treble_sens,50..=300).suffix(" %").trailing_fill(true));
-                            if ui.checkbox(&mut self.s.shadow_keys,"Shadow: apagar brevemente al pulsar").on_hover_text("En presets de audio, atenúa una tecla iluminada cuando la pulsás y la recupera suavemente.").changed() { if !self.s.shadow_keys { /* desactivado */ } }
+                            ui.checkbox(&mut self.s.shadow_keys,"Shadow: apagar brevemente al pulsar").on_hover_text("En presets de audio, atenúa una tecla iluminada cuando la pulsás y la recupera suavemente.");
                         }
                     } else {
                         egui::Grid::new("opts").num_columns(2).spacing([18.0,10.0]).show(ui,|ui|{
