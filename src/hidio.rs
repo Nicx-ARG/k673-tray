@@ -57,7 +57,7 @@ pub fn opener() -> crate::session::Opener {
 /// Escucha únicamente la colección HID de teclado del K673 (VID/PID propio).
 /// No instala un hook global ni captura lo que se escribe en otras aplicaciones.
 pub fn key_events() -> Receiver<String> {
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = mpsc::sync_channel(64);
     #[cfg(target_os = "windows")]
     thread::spawn(move || {
         let Ok(mut api) = HidApi::new() else { return; };
@@ -102,7 +102,7 @@ pub fn key_events() -> Receiver<String> {
                 }
                 for code in current.difference(&previous).copied() {
                     if let Some(label) = keyboard_label(code) {
-                        if tx.send(label.to_owned()).is_err() { return; }
+                        let _ = tx.try_send(label.to_owned());
                     }
                 }
                 previous = current;
