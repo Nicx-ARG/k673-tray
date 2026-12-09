@@ -58,12 +58,12 @@ pub fn opener() -> crate::session::Opener {
 
 /// Escucha las pulsaciones sin abrir una segunda conexión HID al teclado.
 /// En Windows usa Raw Input y filtra el dispositivo físico por VID/PID.
-pub fn key_events() -> (Receiver<String>, Arc<AtomicBool>) {
+pub fn key_events() -> (Receiver<u8>, Arc<AtomicBool>) {
     let (tx, rx) = mpsc::sync_channel(64);
     let enabled = Arc::new(AtomicBool::new(false));
 
     #[cfg(target_os = "windows")]
-    crate::raw_input::spawn_listener(tx, Arc::clone(&enabled));
+    crate::raw_input::spawn_listener(tx, Arc::clone(&enabled), std::thread::current());
 
     #[cfg(not(target_os = "windows"))]
     drop(tx);
