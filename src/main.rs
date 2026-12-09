@@ -17,17 +17,16 @@ use std::{net::TcpListener, path::PathBuf, sync::{mpsc, Arc, Mutex}, thread::Joi
 #[cfg(target_os = "windows")]
 use tray_icon::{menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem}, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-// Identidad monocromática: carbón, grafito y grises. El color queda reservado
-// para estados funcionales y acciones explícitas.
+// Base de carbón cálido. El acento arena se reserva para acciones y selecciones;
+// la vista previa conserva el color propio de cada efecto.
 const ACCENT: Color32 = Color32::from_rgb(196, 164, 124);
 const TEXT: Color32 = Color32::from_rgb(235, 230, 221);
 const MUTED: Color32 = Color32::from_rgb(165, 157, 145);
-const BACKGROUND: Color32 = Color32::from_rgba_premultiplied(18, 17, 15, 236);
-const SIDEBAR: Color32 = Color32::from_rgba_premultiplied(25, 23, 20, 242);
-const CARD: Color32 = Color32::from_rgba_premultiplied(33, 30, 26, 246);
+const BACKGROUND: Color32 = Color32::from_rgba_premultiplied(16, 15, 13, 158);
+const SIDEBAR: Color32 = Color32::from_rgba_premultiplied(26, 23, 19, 184);
+const CARD: Color32 = Color32::from_rgba_premultiplied(33, 29, 25, 196);
 const BORDER: Color32 = Color32::from_rgb(70, 64, 56);
 const SELECTED: Color32 = Color32::from_rgb(55, 48, 40);
-const SUCCESS: Color32 = ACCENT;
 const DANGER: Color32 = Color32::from_rgb(177, 119, 96);
 
 #[derive(Clone, Copy)]
