@@ -403,7 +403,7 @@ impl Worker {
         self.engine.list().iter().any(|p| p.id == self.s.preset && p.audio)
     }
     fn needs_key_events(&self) -> bool {
-        matches!(self.s.preset.as_str(), "onda-tecla" | "destello-tecla" | "rastro-teclas")
+        matches!(self.s.preset.as_str(), "onda-tecla" | "destello-tecla" | "rastro-teclas" | "halo-tecla" | "eco-tecla")
             || (self.needs_audio() && self.s.shadow_keys)
     }
     fn restore_device(&mut self, dev: Box<dyn Hid>, base: &[u8]) -> Result<(), String> {
