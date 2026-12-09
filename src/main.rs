@@ -487,6 +487,11 @@ impl App {
 
     fn palette(&self)->ThemePalette { theme_palette(&self.s.theme) }
 
+    fn sync_audio_sensitivity_links(&mut self) {
+        if self.s.link_bass_sens { self.s.bass_sens = self.s.sens; }
+        if self.s.link_treble_sens { self.s.treble_sens = self.s.sens; }
+    }
+
     fn preview(&self, ui: &mut egui::Ui, colors: &[[u8;3]], requested_height: f32) {
         let width = ui.available_width().min(1240.0);
         let height = requested_height.clamp(130.0, 520.0);
@@ -623,10 +628,14 @@ impl App {
                         if audio {
                             ui.add_space(7.0);
                             ui.label("Sensibilidad general");
-                            ui.add_sized([width,20.0],Slider::new(&mut self.s.sens,50..=250).suffix(" %").trailing_fill(true));
-                            ui.add_space(7.0);
+                            if ui.add_sized([width,20.0],Slider::new(&mut self.s.sens,50..=250).suffix(" %").trailing_fill(true)).changed() { self.sync_audio_sensitivity_links(); }
+                            ui.checkbox(&mut self.s.link_bass_sens,"Vincular graves a la general");
                             ui.label("Respuesta de graves").on_hover_text("Ganancia independiente para los golpes de baja frecuencia.");
-                            ui.add_sized([width,20.0],Slider::new(&mut self.s.bass_sens,50..=300).suffix(" %").trailing_fill(true));
+                            ui.add_enabled(!self.s.link_bass_sens, Slider::new(&mut self.s.bass_sens,50..=300).suffix(" %").trailing_fill(true));
+                            if ui.checkbox(&mut self.s.link_treble_sens,"Vincular agudos a la general").changed() && self.s.link_treble_sens { self.s.treble_sens = self.s.sens; }
+                            ui.label("Sensibilidad de agudos").on_hover_text("Ganancia independiente para las frecuencias altas.");
+                            ui.add_enabled(!self.s.link_treble_sens, Slider::new(&mut self.s.treble_sens,50..=300).suffix(" %").trailing_fill(true));
+                            if ui.checkbox(&mut self.s.shadow_keys,"Shadow: apagar brevemente al pulsar").on_hover_text("En presets de audio, atenúa una tecla iluminada cuando la pulsás y la recupera suavemente.").changed() { if !self.s.shadow_keys { /* desactivado */ } }
                         }
                     } else {
                         egui::Grid::new("opts").num_columns(2).spacing([18.0,10.0]).show(ui,|ui|{
@@ -646,10 +655,22 @@ impl App {
                             ui.end_row();
                             if audio {
                                 ui.label("Sensibilidad general");
-                                ui.add(Slider::new(&mut self.s.sens,50..=250).suffix(" %").trailing_fill(true));
+                                if ui.add(Slider::new(&mut self.s.sens,50..=250).suffix(" %").trailing_fill(true)).changed() { self.sync_audio_sensitivity_links(); }
                                 ui.end_row();
                                 ui.label("Respuesta de graves").on_hover_text("Ganancia independiente para los golpes de baja frecuencia.");
-                                ui.add(Slider::new(&mut self.s.bass_sens,50..=300).suffix(" %").trailing_fill(true));
+                                ui.add_enabled(!self.s.link_bass_sens, Slider::new(&mut self.s.bass_sens,50..=300).suffix(" %").trailing_fill(true));
+                                ui.end_row();
+                                ui.label("Vincular graves a sensibilidad general");
+                                if ui.checkbox(&mut self.s.link_bass_sens,"Vincular").changed() && self.s.link_bass_sens { self.s.bass_sens = self.s.sens; }
+                                ui.end_row();
+                                ui.label("Sensibilidad de agudos").on_hover_text("Ganancia independiente para las frecuencias altas.");
+                                ui.add_enabled(!self.s.link_treble_sens, Slider::new(&mut self.s.treble_sens,50..=300).suffix(" %").trailing_fill(true));
+                                ui.end_row();
+                                ui.label("Vincular agudos a sensibilidad general");
+                                if ui.checkbox(&mut self.s.link_treble_sens,"Vincular").changed() && self.s.link_treble_sens { self.s.treble_sens = self.s.sens; }
+                                ui.end_row();
+                                ui.label("Shadow");
+                                ui.checkbox(&mut self.s.shadow_keys,"Atenuar al pulsar una tecla iluminada");
                                 ui.end_row();
                             }
                         });
@@ -663,12 +684,35 @@ impl App {
                         ui.radio_value(&mut self.s.use_color,true,"Un solo color");
                     });
                     if self.s.use_color {
-                        ui.horizontal_wrapped(|ui|{
-                            ui.color_edit_button_srgb(&mut self.s.color);
+                        ui.horizontal(|ui| {
+                            ui.label("Selector");
+                            egui::ComboBox::from_id_salt("color_picker_shape")
+                                .selected_text(match self.s.color_picker_shape.as_str() { "circle" => "Círculo", "triangle" => "Triángulo", _ => "Cuadrado" })
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut self.s.color_picker_shape, "square".into(), "Cuadrado");
+                                    ui.selectable_value(&mut self.s.color_picker_shape, "circle".into(), "Círculo");
+                                    ui.selectable_value(&mut self.s.color_picker_shape, "triangle".into(), "Triángulo");
+                                });
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            color_picker_shape(ui, &mut self.s.color, &self.s.color_picker_shape);
                             for (name,c) in SWATCHES {
                                 let b=Button::new("").fill(Color32::from_rgb(c[0],c[1],c[2])).min_size(Vec2::new(23.0,23.0));
                                 if ui.add(b).on_hover_text(name).clicked(){self.s.color=c;}
                             }
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button("+ Guardar color").clicked() && !self.s.custom_colors.contains(&self.s.color) && self.s.custom_colors.len() < 12 {
+                                self.s.custom_colors.push(self.s.color);
+                            }
+                            for index in 0..self.s.custom_colors.len() {
+                                let rgb = self.s.custom_colors[index];
+                                let response = ui.add(Button::new("").fill(Color32::from_rgb(rgb[0],rgb[1],rgb[2])).min_size(Vec2::new(24.0,24.0)))
+                                    .on_hover_text("Color guardado, clic para usar, clic derecho para quitar");
+                                if response.clicked() { self.s.color = rgb; }
+                                if response.secondary_clicked() { self.s.custom_colors.remove(index); break; }
+                            }
+                            if self.s.custom_colors.len() >= 12 { ui.label("Máximo 12 colores guardados"); }
                         });
                     }
                 });
