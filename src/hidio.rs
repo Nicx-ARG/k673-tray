@@ -2,12 +2,10 @@
 use crate::proto::{self, Hid, FRAME_LEN, IDENTITY, IDENTITY_Q, REPORT_ID};
 use hidapi::{HidApi, HidDevice};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::AtomicBool,
     mpsc::{self, Receiver},
     Arc,
 };
-#[cfg(target_os = "windows")]
-use std::{collections::HashSet, thread, time::Duration};
 
 pub struct Dev(HidDevice);
 impl Hid for Dev {
@@ -58,87 +56,22 @@ pub fn opener() -> crate::session::Opener {
     })
 }
 
-/// Escucha las pulsaciones solo mientras el preset actual las necesita.
-/// Cuando no se usa un efecto reactivo ni Shadow, libera el handle HID del teclado.
+/// Escucha las pulsaciones sin abrir una segunda conexión HID al teclado.
+/// En Windows usa Raw Input y filtra el dispositivo físico por VID/PID.
 pub fn key_events() -> (Receiver<String>, Arc<AtomicBool>) {
     let (tx, rx) = mpsc::sync_channel(64);
     let enabled = Arc::new(AtomicBool::new(false));
-    let thread_enabled = Arc::clone(&enabled);
+
     #[cfg(target_os = "windows")]
-    thread::spawn(move || {
-        let Ok(mut api) = HidApi::new() else { return; };
-        let mut device: Option<HidDevice> = None;
-        let mut previous = HashSet::<u8>::new();
-        let mut report = [0u8; 64];
+    crate::raw_input::spawn_listener(tx, Arc::clone(&enabled));
 
-        loop {
-            if !thread_enabled.load(Ordering::Acquire) {
-                device = None;
-                previous.clear();
-                thread::sleep(Duration::from_millis(200));
-                continue;
-            }
-
-            if device.is_none() {
-                let _ = api.refresh_devices();
-                for info in api.device_list().filter(|d|
-                    d.vendor_id() == 0x258a && d.product_id() == 0x010c &&
-                    d.usage_page() == 0x01 && d.usage() == 0x06
-                ) {
-                    if let Ok(opened) = api.open_path(info.path()) {
-                        device = Some(opened);
-                        break;
-                    }
-                }
-                if device.is_none() {
-                    let _ = api.refresh_devices();
-                    thread::sleep(Duration::from_millis(800));
-                    continue;
-                }
-                previous.clear();
-            }
-
-            if !thread_enabled.load(Ordering::Acquire) {
-                continue;
-            }
-
-            let count = match device.as_mut().expect("device was just checked").read_timeout(&mut report, 100) {
-                Ok(0) => continue,
-                Ok(n) => n,
-                Err(_) => {
-                    device = None;
-                    previous.clear();
-                    let _ = api.refresh_devices();
-                    thread::sleep(Duration::from_millis(400));
-                    continue;
-                }
-            };
-            let base = if count >= 9 { 1 } else { 0 };
-            if count < base + 3 { continue; }
-            let mut current = HashSet::<u8>::new();
-            let modifiers = report[base];
-            for bit in 0..8 {
-                if modifiers & (1 << bit) != 0 {
-                    current.insert(0xE0 + bit as u8);
-                }
-            }
-            for code in report[base + 2..count.min(base + 8)].iter().copied() {
-                if code >= 0x04 { current.insert(code); }
-            }
-            for code in current.difference(&previous).copied() {
-                if let Some(label) = keyboard_label(code) {
-                    let _ = tx.try_send(label.to_owned());
-                }
-            }
-            previous = current;
-        }
-    });
     #[cfg(not(target_os = "windows"))]
     drop(tx);
+
     (rx, enabled)
 }
 
-fn keyboard_label(code: u8) -> Option<&'static str> {
+pub(crate) fn keyboard_label(code: u8) -> Option<&'static str> {
     const LETTERS: [&str; 26] = [
         "A","B","C","D","E","F","G","H","I","J","K","L","M",
         "N","O","P","Q","R","S","T","U","V","W","X","Y","Z"
