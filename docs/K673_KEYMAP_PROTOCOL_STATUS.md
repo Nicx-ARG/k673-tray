@@ -14,7 +14,7 @@ Se incorpora una comprobación manual y de solo lectura para consultar las dos c
 - Solicitud base: `06 83 00 00 01 00 00 02`.
 - Solicitud Fn: `06 83 01 00 01 00 00 02`.
 - Tamaño esperado por capa: 512 bytes, 128 entradas de cuatro bytes.
-- El decodificador tolera que el firmware responda con `0x83` o eco `0x03`, pero valida el resto de la cabecera.
+- El decodificador tolera que el firmware responda con `0x83` o eco `0x03`, pero valida el resto de la cabecera y exige el marcador final `5A A5` del bloque.
 
 Esta trama está documentada para la familia AULA/SinoWealth `CDevG5KB`, no está demostrada todavía en el K673SP con firma `.BA`. Por eso la función queda limitada a lectura, solo se ejecuta al pulsar **Comprobar compatibilidad** y no hay comandos de escritura `0x03` ni de macros `0x05` en esta implementación.
 
