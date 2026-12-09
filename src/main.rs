@@ -130,9 +130,9 @@ fn color_picker_shape(ui: &mut egui::Ui, color: &mut [u8; 3], shape: &str) {
             let (hue, _, _) = rgb_hsv(*color);
             let hue_rgb = hsv_rgb(hue, 1.0, 1.0);
             let mut mesh = egui::epaint::Mesh::default();
-            mesh.vertices.push(egui::epaint::Vertex::new(top, egui::epaint::WHITE_UV, Color32::from_rgb(hue_rgb[0], hue_rgb[1], hue_rgb[2])));
-            mesh.vertices.push(egui::epaint::Vertex::new(left, egui::epaint::WHITE_UV, Color32::WHITE));
-            mesh.vertices.push(egui::epaint::Vertex::new(right, egui::epaint::WHITE_UV, Color32::BLACK));
+            mesh.vertices.push(egui::epaint::Vertex::untextured(top, Color32::from_rgb(hue_rgb[0], hue_rgb[1], hue_rgb[2])));
+            mesh.vertices.push(egui::epaint::Vertex::untextured(left, Color32::WHITE));
+            mesh.vertices.push(egui::epaint::Vertex::untextured(right, Color32::BLACK));
             mesh.indices.extend_from_slice(&[0, 1, 2]);
             painter.add(egui::Shape::mesh(mesh));
             painter.add(egui::Shape::closed_line(vec![top, left, right], Stroke::new(1.0, Color32::from_gray(210))));
