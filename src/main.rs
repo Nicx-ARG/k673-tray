@@ -1578,6 +1578,7 @@ impl eframe::App for App {
         let preset_name=self.presets.iter().find(|p|p.id==self.s.preset)
             .map(|p|p.name.replace(" (audio)","")).unwrap_or_else(||"Sin preset".into());
         // Navegación principal: marca, selector segmentado y estado compacto.
+        let palette = palette;
         let status_lower = status.to_lowercase();
         let status_label = if status_lower.contains("reiniciando") || status_lower.contains("sin datos") {
             "Audio reiniciando"
@@ -1593,15 +1594,15 @@ impl eframe::App for App {
         let status_color = if status_label == "Audio con error" {
             DANGER
         } else if running {
-            self.palette().accent
+            palette.accent
         } else {
-            self.palette().muted
+            palette.muted
         };
         egui::TopBottomPanel::top("top")
             .frame(
                 egui::Frame::new()
-                    .fill(self.palette().sidebar)
-                    .stroke(Stroke::new(1.0, self.palette().border))
+                    .fill(palette.sidebar)
+                    .stroke(Stroke::new(1.0, palette.border))
                     .inner_margin(egui::Margin::symmetric(22, 9)),
             )
             .show(ctx, |ui| {
@@ -1610,7 +1611,7 @@ impl eframe::App for App {
                         RichText::new("K673")
                             .size(20.0)
                             .strong()
-                            .color(self.palette().text),
+                            .color(palette.text),
                     );
                     ui.add_space(18.0);
                     segmented_control(
@@ -1620,13 +1621,13 @@ impl eframe::App for App {
                         "Preferencias",
                         &mut self.settings_open,
                         202.0,
-                        self.palette(),
+                        palette,
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let label = if running { "Detener y restaurar" } else { "Iniciar en el teclado" };
-                        let fill = if running { self.palette().selected } else { self.palette().accent };
-                        let text_color = if running { self.palette().text } else { Color32::from_rgb(30, 26, 21) };
-                        let stroke = if running { self.palette().border } else { self.palette().accent };
+                        let fill = if running { palette.selected } else { palette.accent };
+                        let text_color = if running { palette.text } else { Color32::from_rgb(30, 26, 21) };
+                        let stroke = if running { palette.border } else { palette.accent };
                         if ui.add(
                             Button::new(RichText::new(label).strong().size(11.5).color(text_color))
                                 .fill(fill)
@@ -1637,8 +1638,8 @@ impl eframe::App for App {
                         }
 
                         let pill = egui::Frame::new()
-                            .fill(self.palette().card)
-                            .stroke(Stroke::new(1.0, self.palette().border))
+                            .fill(palette.card)
+                            .stroke(Stroke::new(1.0, palette.border))
                             .corner_radius(egui::CornerRadius::same(12))
                             .inner_margin(egui::Margin::symmetric(10, 6))
                             .show(ui, |ui| {
@@ -1648,7 +1649,7 @@ impl eframe::App for App {
                                     ui.label(
                                         RichText::new(status_label)
                                             .size(10.5)
-                                            .color(self.palette().text),
+                                            .color(palette.text),
                                     );
                                 });
                             });
@@ -1720,11 +1721,6 @@ impl eframe::App for App {
                                                 let label = p.name.strip_suffix(" (audio)").unwrap_or(&p.name);
                                                 // La biblioteca trabaja con referencias, evita clonar
                                                 // cada definición de preset en cada repintado.
-                                                let selection = library.ctx().animate_bool_with_time(
-                                                    egui::Id::new(("preset-selection", p.id.as_str())),
-                                                    selected,
-                                                    if self.s.reduce_animations { 0.0 } else { 0.18 },
-                                                );
                                                 let palette = self.palette();
                                                 let response = preset_row(
                                                     library,
