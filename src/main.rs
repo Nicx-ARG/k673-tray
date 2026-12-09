@@ -87,11 +87,11 @@ fn color_picker_shape(ui: &mut egui::Ui, color: &mut [u8; 3], shape: &str) {
                 let a0 = segment as f32 / 96.0 * std::f32::consts::TAU;
                 let a1 = (segment + 1) as f32 / 96.0 * std::f32::consts::TAU;
                 let point = |angle: f32| center + Vec2::new(angle.cos(), angle.sin()) * radius;
-                painter.line_segment([point(a0), point(a1)], Stroke::new(9.0, Color32::from_rgb(
-                    hsv_rgb(segment as f32 / 96.0, 0.95, 1.0)[0],
-                    hsv_rgb(segment as f32 / 96.0, 0.95, 1.0)[1],
-                    hsv_rgb(segment as f32 / 96.0, 0.95, 1.0)[2],
-                )));
+                let hue_color = hsv_rgb(segment as f32 / 96.0, 0.95, 1.0);
+                painter.line_segment(
+                    [point(a0), point(a1)],
+                    Stroke::new(9.0, Color32::from_rgb(hue_color[0], hue_color[1], hue_color[2])),
+                );
             }
             painter.circle_filled(center, radius - 8.0, Color32::from_rgb(color[0], color[1], color[2]));
             painter.circle_stroke(center, radius - 8.0, Stroke::new(1.0, Color32::from_gray(210)));
