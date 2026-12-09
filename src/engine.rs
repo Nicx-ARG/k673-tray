@@ -190,6 +190,30 @@ mod tests {
     }
 
     #[test]
+    fn treble_sensitivity_changes_high_frequency_visualizers() {
+        let mut e = Engine::new().unwrap();
+        e.set_preset("equalizador", 48000).unwrap();
+        let mut highs = vec![0u8; 2048];
+        for value in highs.iter_mut().take(850).skip(188) { *value = 220; }
+        let normal = e.frame(0.0, 0.05, highs.clone(), &Opts { master: 1.0, treble_sens: 1.0, ..opts() }).unwrap();
+        e.set_preset("equalizador", 48000).unwrap();
+        let boosted = e.frame(0.0, 0.05, highs, &Opts { master: 1.0, treble_sens: 2.5, ..opts() }).unwrap();
+        assert_ne!(normal, boosted, "la sensibilidad de agudos debe modificar las barras altas");
+    }
+
+    #[test]
+    fn bass_sensitivity_changes_low_frequency_visualizers() {
+        let mut e = Engine::new().unwrap();
+        e.set_preset("equalizador", 48000).unwrap();
+        let mut lows = vec![0u8; 2048];
+        for value in lows.iter_mut().take(16).skip(2) { *value = 220; }
+        let normal = e.frame(0.0, 0.05, lows.clone(), &Opts { master: 1.0, bass_sens: 1.0, ..opts() }).unwrap();
+        e.set_preset("equalizador", 48000).unwrap();
+        let boosted = e.frame(0.0, 0.05, lows, &Opts { master: 1.0, bass_sens: 2.5, ..opts() }).unwrap();
+        assert_ne!(normal, boosted, "la respuesta de graves debe modificar las barras bajas");
+    }
+
+    #[test]
     fn key_reactive_presets_change_when_the_k673_reports_a_press() {
         let mut e = Engine::new().unwrap();
         for id in ["onda-tecla", "destello-tecla", "rastro-teclas"] {
