@@ -26,6 +26,25 @@ pub fn physical_key_index(label: &str) -> Option<usize> {
     PHYSICAL_KEY_MAP.iter().find(|(key, _)| *key == label).map(|(_, index)| *index)
 }
 
+pub fn physical_key_label(matrix_index: usize) -> Option<&'static str> {
+    PHYSICAL_KEY_MAP.iter().find(|(_, index)| *index == matrix_index).map(|(label, _)| *label)
+}
+
+pub fn physical_key_short_label(matrix_index: usize) -> Option<&'static str> {
+    match physical_key_label(matrix_index)? {
+        "Backspace" => Some("Back"),
+        "CapsLock" => Some("Caps"),
+        "LShift" => Some("LShft"),
+        "RShift" => Some("RShft"),
+        "LCtrl" => Some("LCtrl"),
+        "RCtrl" => Some("RCtrl"),
+        "Insert" => Some("Ins"),
+        "Delete" => Some("Del"),
+        "Mute" => Some("Mute"),
+        label => Some(label),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RawEntry(pub [u8; 4]);
 
@@ -221,6 +240,10 @@ mod tests {
         assert_eq!(physical_key_index("Ñ"), Some(63));
         assert_eq!(physical_key_index("Mute"), Some(90));
         assert_eq!(physical_key_index("Knob"), None);
+        assert_eq!(physical_key_label(90), Some("Mute"));
+        assert_eq!(physical_key_short_label(79), Some("Back"));
+        assert_eq!(physical_key_label(96), None);
+        assert!(indices.iter().all(|index| *index < 96));
     }
 
     #[test]
