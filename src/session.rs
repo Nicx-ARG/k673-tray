@@ -511,6 +511,7 @@ struct Live {
     started: Instant,
     last_diag: Instant,
     diag_samples: u64,
+    last_diag_frames: u64,
     total_samples: u64,
     render_ms_total_all: f64,
     hid_ms_total_all: f64,
@@ -724,7 +725,7 @@ impl Worker {
 
             let span = now.duration_since(live.last_diag).as_secs_f64().max(0.001);
             let samples = live.diag_samples.max(1) as f64;
-            let fps = live.diag_samples as f64 / span;
+            let fps = live.frames.saturating_sub(live.last_diag_frames) as f64 / span;
             let render_avg = live.render_ms_total / samples;
             let hid_avg = live.hid_ms_total / samples;
             let render_max = live.render_ms_max;
@@ -733,6 +734,7 @@ impl Worker {
             let last_error = live.last_usb_error.as_deref().unwrap_or("ninguno").to_owned();
 
             live.last_diag = now;
+            live.last_diag_frames = live.frames;
             live.diag_samples = 0;
             live.render_ms_total = 0.0;
             live.render_ms_max = 0.0;
@@ -814,6 +816,7 @@ impl Worker {
             started: now,
             last_diag: now,
             diag_samples: 0,
+            last_diag_frames: 0,
             total_samples: 0,
             render_ms_total_all: 0.0,
             hid_ms_total_all: 0.0,
