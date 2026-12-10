@@ -183,3 +183,29 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 
 
 La publicación de `v0.1.2` se ejecutó desde la rama de versión `v0.1.2`. El workflow publica la release únicamente desde ramas `v*`, usa el nombre de la rama como tag y evita una segunda publicación cuando GitHub emite el evento del tag creado.
+
+
+## Editor experimental de matrices de teclas
+
+La rama `feat/fn-keymap-diagnostics` incorpora un inspector de cuatro capas (Base, Fn1, Fn2 y Tap) y un borrador local por capa. La consulta HID es exclusivamente de lectura. Cada entrada se conserva como cuatro bytes y el usuario puede cambiar esos bytes en el borrador, comparar contra el original, descartar modificaciones y exportar JSON local.
+
+### Decodificación confirmada parcialmente
+
+El análisis estático externo de `OemDrv.exe` identifica `CDevG5KB` para la ruta cableada y reporta estas ramas de `EncodeKey`:
+
+- `00 mod vk2 vk1`: registro estándar, se muestran los dos campos VK sin asignarles todavía un nombre de tecla.
+- `01 button mode parameter`: acción de mouse, campos conservados.
+- `02 00 usage_hi usage_lo`: uso Consumer de 16 bits.
+- `03 loop repeat index`: referencia de macro.
+- `08 00 00 00`: tecla Fn.
+- `09`: familia especial con transformación de parámetro dependiente del subtipo. Se mantiene raw hasta reconstruir todos los casos.
+
+No se etiquetan otros códigos por analogía. La tabla física completa K1–K82 no está disponible en el repositorio todavía. No equiparar `matrix_index` con el slot RGB (`off / 3`): son espacios de índices distintos hasta que el mapeo OEM esté completo y validado.
+
+### Formato de borrador
+
+Los archivos `keymap-layer-N-draft.json` se guardan en el directorio de datos de la aplicación. Contienen `format=k673-keymap-draft`, versión, capa, tamaño de entrada, bytes por registro y volcado hexadecimal concatenado. Son borradores de trabajo, no archivos aplicables al firmware.
+
+### Bloqueos de seguridad
+
+No agregar comandos de escritura `SetMatrix (0x03)` a la interfaz. Para habilitarlos se necesita reconstruir el encoder completo, mapear los índices físicos, confirmar tamaño de matriz por capa en hardware y diseñar escritura con verificación de lectura posterior y restauración. El botón actual nunca escribe al teclado.
