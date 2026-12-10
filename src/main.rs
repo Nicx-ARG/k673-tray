@@ -1599,13 +1599,26 @@ impl App {
                                             || self.keymap_original != entries
                                         {
                                             self.keymap_original = entries.clone();
-                                            self.keymap_saved = entries.clone();
-                                            self.keymap_draft = entries;
+                                            let draft_path = self.dir.join(format!("keymap-layer-{}-draft.json", self.selected_keymap_layer));
+                                            let saved_exists = draft_path.exists();
+                                            let restored = std::fs::read(&draft_path)
+                                                .ok()
+                                                .and_then(|data| serde_json::from_slice::<crate::keymap::KeymapDraftFile>(&data).ok())
+                                                .and_then(|draft| draft.validate(self.selected_keymap_layer, entries.len()).ok());
+                                            let initial_draft = restored.unwrap_or_else(|| entries.clone());
+                                            self.keymap_saved = initial_draft.clone();
+                                            self.keymap_draft = initial_draft;
                                             self.keymap_undo.clear();
                                             self.keymap_redo.clear();
                                             self.keymap_draft_layer = Some(self.selected_keymap_layer);
                                             self.selected_keymap_entry = 0;
-                                            self.keymap_draft_status.clear();
+                                            self.keymap_draft_status = if saved_exists && self.keymap_saved != entries {
+                                                format!("Borrador local restaurado: {}", draft_path.display())
+                                            } else if saved_exists {
+                                                "El archivo de borrador no pasó la validación, se usa la lectura del teclado.".into()
+                                            } else {
+                                                String::new()
+                                            };
                                         }
                                         let empty = self.keymap_draft.iter().filter(|entry| entry.is_empty()).count();
                                         let changed = self.keymap_draft.iter().zip(&self.keymap_saved)
