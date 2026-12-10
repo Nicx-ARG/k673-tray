@@ -104,31 +104,40 @@ pub struct KeymapDraftFile {
     pub entry_size: usize,
     pub entries: Vec<[u8; 4]>,
     pub raw_hex: String,
+    pub source_hex: String,
 }
 
 impl KeymapDraftFile {
-    pub fn new(layer: usize, entries: &[RawEntry]) -> Self {
+    pub fn new(layer: usize, entries: &[RawEntry], source: &[RawEntry]) -> Self {
         let raw_hex = entries.iter().flat_map(|entry| entry.0)
+            .map(|byte| format!("{byte:02X}")).collect::<String>();
+        let source_hex = source.iter().flat_map(|entry| entry.0)
             .map(|byte| format!("{byte:02X}")).collect::<String>();
         Self {
             format: "k673-keymap-draft".into(),
-            version: 1,
+            version: 2,
             layer,
             entry_size: 4,
             entries: entries.iter().map(|entry| entry.0).collect(),
             raw_hex,
+            source_hex,
         }
     }
 
-    pub fn validate(self, expected_layer: usize, expected_len: usize) -> Result<Vec<RawEntry>, String> {
-        if self.format != "k673-keymap-draft" || self.version != 1 || self.entry_size != 4 {
+    pub fn validate(self, expected_layer: usize, source: &[RawEntry]) -> Result<Vec<RawEntry>, String> {
+        if self.format != "k673-keymap-draft" || self.version != 2 || self.entry_size != 4 {
             return Err("formato o versión de borrador no compatible".into());
         }
         if self.layer != expected_layer {
             return Err("el borrador pertenece a otra capa".into());
         }
-        if self.entries.is_empty() || self.entries.len() > 144 || self.entries.len() != expected_len {
+        if self.entries.is_empty() || self.entries.len() > 144 || self.entries.len() != source.len() {
             return Err("la cantidad de registros no coincide con la matriz leída".into());
+        }
+        let expected_source_hex = source.iter().flat_map(|entry| entry.0)
+            .map(|byte| format!("{byte:02X}")).collect::<String>();
+        if self.source_hex != expected_source_hex {
+            return Err("el borrador se creó desde otra lectura del teclado".into());
         }
         let entries: Vec<RawEntry> = self.entries.into_iter().map(RawEntry).collect();
         let expected_hex = entries.iter().flat_map(|entry| entry.0)
@@ -264,19 +273,19 @@ mod tests {
     #[test]
     fn draft_file_validates_version_layer_length_and_hex_integrity() {
         let entries = vec![RawEntry([0, 0, 0, 4]), RawEntry([0x77, 1, 2, 3])];
-        let draft = KeymapDraftFile::new(2, &entries);
+        let draft = KeymapDraftFile::new(2, &entries, &entries);
         let json = serde_json::to_vec(&draft).unwrap();
         let parsed: KeymapDraftFile = serde_json::from_slice(&json).unwrap();
-        assert_eq!(parsed.validate(2, 2).unwrap(), entries);
+        assert_eq!(parsed.validate(2, &entries).unwrap(), entries);
 
-        let wrong_layer = KeymapDraftFile::new(1, &entries);
-        assert!(wrong_layer.validate(2, 2).is_err());
-        let mut tampered = KeymapDraftFile::new(2, &entries);
+        let wrong_layer = KeymapDraftFile::new(1, &entries, &entries);
+        assert!(wrong_layer.validate(2, &entries).is_err());
+        let mut tampered = KeymapDraftFile::new(2, &entries, &entries);
         tampered.raw_hex.push_str("00");
-        assert!(tampered.validate(2, 2).is_err());
-        let mut wrong_version = KeymapDraftFile::new(2, &entries);
+        assert!(tampered.validate(2, &entries).is_err());
+        let mut wrong_version = KeymapDraftFile::new(2, &entries, &entries);
         wrong_version.version = 9;
-        assert!(wrong_version.validate(2, 2).is_err());
+        assert!(wrong_version.validate(2, &entries).is_err());
     }
 
     #[test]
