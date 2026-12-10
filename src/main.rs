@@ -1556,12 +1556,15 @@ impl App {
                                             ui.add(egui::DragValue::new(&mut self.selected_keymap_entry).range(0..=max_index));
                                             ui.label(RichText::new(format!("/ {}", max_index)).size(10.5).color(palette.muted));
                                         });
+                                        let before_edit = self.keymap_draft.clone();
+                                        let mut entry_changed = false;
                                         if let Some(entry) = self.keymap_draft.get_mut(self.selected_keymap_entry) {
                                             ui.horizontal_wrapped(|ui| {
                                                 for byte_index in 0..4 {
                                                     ui.vertical(|ui| {
                                                         ui.label(RichText::new(format!("Byte {}", byte_index)).size(9.5).color(palette.muted));
-                                                        ui.add(egui::DragValue::new(&mut entry.0[byte_index]).range(0..=255).hexadecimal(2, false, true));
+                                                        let response = ui.add(egui::DragValue::new(&mut entry.0[byte_index]).range(0..=255).hexadecimal(2, false, true));
+                                                        entry_changed |= response.changed();
                                                     });
                                                 }
                                             });
@@ -1573,23 +1576,28 @@ impl App {
                                                 )).size(10.0).monospace().color(palette.muted));
                                             }
                                         }
+                                        if entry_changed {
+                                            self.keymap_undo.push(before_edit);
+                                            if self.keymap_undo.len() > 100 { self.keymap_undo.remove(0); }
+                                            self.keymap_redo.clear();
+                                        }
                                         ui.horizontal_wrapped(|ui| {
+                                            if ui.add_enabled(!self.keymap_undo.is_empty(), Button::new("Deshacer")).clicked() {
+                                                self.keymap_redo.push(self.keymap_draft.clone());
+                                                if let Some(previous) = self.keymap_undo.pop() { self.keymap_draft = previous; }
+                                            }
+                                            if ui.add_enabled(!self.keymap_redo.is_empty(), Button::new("Rehacer")).clicked() {
+                                                self.keymap_undo.push(self.keymap_draft.clone());
+                                                if let Some(next) = self.keymap_redo.pop() { self.keymap_draft = next; }
+                                            }
                                             if ui.add_enabled(changed > 0, Button::new("Descartar cambios")).clicked() {
                                                 self.keymap_draft.clone_from(&self.keymap_original);
+                                                self.keymap_undo.clear();
+                                                self.keymap_redo.clear();
                                                 self.keymap_draft_status = "Borrador restaurado a la lectura original.".into();
                                             }
                                             if ui.add_enabled(changed > 0, Button::new("Guardar borrador")).clicked() {
-                                                let raw: Vec<u8> = self.keymap_draft.iter()
-                                                    .flat_map(|entry| entry.0)
-                                                    .collect();
-                                                let payload = serde_json::json!({
-                                                    "format": "k673-keymap-draft",
-                                                    "version": 1,
-                                                    "layer": self.selected_keymap_layer,
-                                                    "entry_size": 4,
-                                                    "entries": self.keymap_draft.iter().map(|entry| entry.0).collect::<Vec<_>>(),
-                                                    "raw_hex": raw.iter().map(|byte| format!("{byte:02X}")).collect::<String>()
-                                                });
+                                                let payload = crate::keymap::KeymapDraftFile::new(self.selected_keymap_layer, &self.keymap_draft);
                                                 let path = self.dir.join(format!("keymap-layer-{}-draft.json", self.selected_keymap_layer));
                                                 match serde_json::to_vec_pretty(&payload)
                                                     .map_err(|error| error.to_string())
@@ -1597,6 +1605,22 @@ impl App {
                                                 {
                                                     Ok(()) => self.keymap_draft_status = format!("Borrador guardado: {}", path.display()),
                                                     Err(error) => self.keymap_draft_status = format!("No se pudo guardar: {error}"),
+                                                }
+                                            }
+                                            if ui.button("Cargar borrador").clicked() {
+                                                let path = self.dir.join(format!("keymap-layer-{}-draft.json", self.selected_keymap_layer));
+                                                let loaded = std::fs::read(&path)
+                                                    .map_err(|error| error.to_string())
+                                                    .and_then(|data| serde_json::from_slice::<crate::keymap::KeymapDraftFile>(&data).map_err(|error| error.to_string()))
+                                                    .and_then(|draft| draft.validate(self.selected_keymap_layer, self.keymap_original.len()));
+                                                match loaded {
+                                                    Ok(entries) => {
+                                                        self.keymap_undo.push(self.keymap_draft.clone());
+                                                        self.keymap_redo.clear();
+                                                        self.keymap_draft = entries;
+                                                        self.keymap_draft_status = format!("Borrador cargado: {}", path.display());
+                                                    }
+                                                    Err(error) => self.keymap_draft_status = format!("No se pudo cargar el borrador: {error}"),
                                                 }
                                             }
                                         });
