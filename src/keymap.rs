@@ -286,6 +286,10 @@ mod tests {
         let mut wrong_version = KeymapDraftFile::new(2, &entries, &entries);
         wrong_version.version = 9;
         assert!(wrong_version.validate(2, &entries).is_err());
+
+        let changed_source = vec![RawEntry([0; 4]), RawEntry([1, 0, 0, 0])];
+        let stale = KeymapDraftFile::new(2, &entries, &entries);
+        assert!(stale.validate(2, &changed_source).is_err());
     }
 
     #[test]
