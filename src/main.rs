@@ -412,6 +412,11 @@ struct App {
     window_hidden: bool,
     settings_open: bool,
     selected_keymap_layer: usize,
+    selected_keymap_entry: usize,
+    keymap_draft_layer: Option<usize>,
+    keymap_draft: Vec<crate::keymap::RawEntry>,
+    keymap_original: Vec<crate::keymap::RawEntry>,
+    keymap_draft_status: String,
     scale_dragging: bool,
     preset_filter: String,
     preview_drag_origin: Option<u32>,
@@ -1150,7 +1155,7 @@ impl App {
         let applied_theme = format!("{}:{}", s.theme, s.glass_mode);
         Ok(App {
             sent:s.clone(), s, shared, tx, handle:Some(handle), presets, keys, dir,
-            pending, last_status:String::new(), window_hidden:false, settings_open:false, selected_keymap_layer:0, scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None, preview_height_drag:None, applied_theme, last_preview_ping:Instant::now(),
+            pending, last_status:String::new(), window_hidden:false, settings_open:false, selected_keymap_layer:0, selected_keymap_entry:0, keymap_draft_layer:None, keymap_draft:Vec::new(), keymap_original:Vec::new(), keymap_draft_status:String::new(), scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None, preview_height_drag:None, applied_theme, last_preview_ping:Instant::now(),
             ui_perf_since:Instant::now(), ui_perf_frames:0, ui_perf_total_ns:0, ui_perf_max_ns:0,
             update_tx, update_rx, update_busy:false, update_status:String::new(),
             update_available:None, update_downloaded:None,
