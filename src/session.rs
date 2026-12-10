@@ -966,6 +966,10 @@ impl Worker {
             return self.say("Detené el modo en vivo antes de comprobar el remapeo");
         }
         let result = (self.opener)().and_then(|mut dev| {
+            // Identificación de solo lectura: el VID/PID 258A:010C lo comparten
+            // varios teclados SinoWealth, así que registramos el ID del firmware
+            // antes de interpretar las capas. No se presupone que coincida con otro modelo.
+            let identity = proto::query(&mut *dev, &proto::IDENTITY_Q)?;
             let base = proto::query_keymap_reply(&mut *dev, 0)?;
             if !proto::keymap_has_marker(&base.data) {
                 return Err("la respuesta de la capa base no contiene el marcador 5A A5".into());
@@ -973,28 +977,33 @@ impl Worker {
             let base_keys = proto::keymap_basic_key_count(&base.data);
             if base_keys < 20 {
                 return Err(format!(
-                    "el K673 respondió a la consulta, pero el mapa base no parece válido ({base_keys} códigos HID reconocibles)"
+                    "el dispositivo respondió a la consulta, pero el mapa base no parece válido ({base_keys} códigos HID reconocibles)"
                 ));
             }
             let function = proto::query_keymap_reply(&mut *dev, 1)?;
             let fn_keys = proto::keymap_basic_key_count(&function.data);
-            Ok((base, function, base_keys, fn_keys))
+            Ok((identity, base, function, base_keys, fn_keys))
         });
 
         match result {
-            Ok((base, function, base_keys, fn_keys)) => {
+            Ok((identity, base, function, base_keys, fn_keys)) => {
+                let identity_hex = identity.iter()
+                    .map(|byte| format!("{byte:02X}"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                log(&self.dir, &format!("DEVICE ID PROBE: bytes=[{identity_hex}]"));
                 self.log_keymap_reply("base", &base);
                 self.log_keymap_reply("fn", &function);
                 if proto::keymap_has_marker(&function.data) {
                     self.say(format!(
-                        "K673 detectado. Se leyeron las capas base y Fn: 512 bytes cada una, {base_keys} y {fn_keys} códigos HID. La lectura está confirmada, pero todavía no se habilitaron escrituras."
+                        "Dispositivo identificado por USB. ID de firmware [{identity_hex}]. Se leyeron las capas base y Fn: 512 bytes cada una, {base_keys} y {fn_keys} códigos HID. La lectura está confirmada, pero todavía no se habilitaron escrituras."
                     ));
                 } else {
                     let footer = function.data.get(function.data.len().saturating_sub(2)..)
                         .map(|bytes| bytes.iter().map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(" "))
                         .unwrap_or_else(|| "incompleto".into());
                     self.say(format!(
-                        "K673 detectado. La capa base respondió correctamente ({base_keys} códigos HID). La consulta Fn devolvió una respuesta estructural de 512 bytes con {fn_keys} códigos plausibles, pero termina en {footer}, no en 5A A5. Guardé el volcado hexadecimal de ambas capas en el log para analizar el formato. Fn todavía no está validada y no se modificó nada."
+                        "Dispositivo USB consultado. ID de firmware [{identity_hex}]. La capa base respondió correctamente ({base_keys} códigos HID). La consulta Fn devolvió una respuesta estructural de 512 bytes con {fn_keys} códigos plausibles, pero termina en {footer}, no en 5A A5. Guardé el volcado hexadecimal de ambas capas en el log para analizar el formato. Fn todavía no está validada y no se modificó nada."
                     ));
                 }
             }
