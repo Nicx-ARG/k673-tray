@@ -513,6 +513,31 @@ unsafe extern "system" fn find_app_window(hwnd: *mut std::ffi::c_void, data: isi
 }
 
 #[cfg(target_os = "windows")]
+fn set_accent_policy(hwnd: *mut std::ffi::c_void, policy: &mut AccentPolicy) -> bool {
+    unsafe {
+        let user32_name: Vec<u16> = "user32.dll".encode_utf16().chain(Some(0)).collect();
+        let module = GetModuleHandleW(user32_name.as_ptr());
+        if module.is_null() {
+            return false;
+        }
+        let symbol = GetProcAddress(module, b"SetWindowCompositionAttribute\0".as_ptr());
+        if symbol.is_null() {
+            return false;
+        }
+        let set_attribute: unsafe extern "system" fn(
+            *mut std::ffi::c_void,
+            *mut WindowCompositionAttributeData,
+        ) -> i32 = std::mem::transmute(symbol);
+        let mut data = WindowCompositionAttributeData {
+            attribute: 19, // WCA_ACCENT_POLICY
+            data: policy as *mut _ as *mut std::ffi::c_void,
+            size: std::mem::size_of::<AccentPolicy>(),
+        };
+        set_attribute(hwnd, &mut data) != 0
+    }
+}
+
+#[cfg(target_os = "windows")]
 fn apply_window_backdrop(mode: &str, opacity: u8, light_theme: bool) -> bool {
     let mut search = WindowSearch {
         pid: unsafe { GetCurrentProcessId() },
@@ -647,6 +672,36 @@ fn configure_theme(ctx: &egui::Context, theme: &str, glass_mode: &str) {
     style.visuals.widgets.active.corner_radius = egui::CornerRadius::same(5);
     ctx.set_style(style);
 }
+
+fn section_heading(ui: &mut egui::Ui, title: &str, palette: ThemePalette) {
+    ui.add_space(12.0);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(title).size(12.5).strong().color(palette.text));
+        ui.add_space(10.0);
+        let (line, _) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), 1.0),
+            Sense::hover(),
+        );
+        ui.painter().line_segment(
+            [line.left_center(), line.right_center()],
+            Stroke::new(1.0, palette.border),
+        );
+    });
+    ui.add_space(7.0);
+}
+
+fn mix_color(from: Color32, to: Color32, amount: f32) -> Color32 {
+    let blend = |a: u8, b: u8| {
+        (a as f32 + (b as f32 - a as f32) * amount.clamp(0.0, 1.0)).round() as u8
+    };
+    Color32::from_rgba_premultiplied(
+        blend(from.r(), to.r()),
+        blend(from.g(), to.g()),
+        blend(from.b(), to.b()),
+        blend(from.a(), to.a()),
+    )
+}
+
 
 fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     // Superficies discretas: agrupan ajustes sin líneas que atraviesen toda la ventana.
