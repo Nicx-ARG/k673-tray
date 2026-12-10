@@ -109,3 +109,49 @@ El título genérico de la aplicación y el nombre interno `K673RGB-PRO-MAX` del
 - No se conoce todavía el CRC ni el formato exacto de los paquetes `CDev3632`.
 - Las secciones `FN2` y `Tap` están vacías en el perfil aportado.
 - El valor `LayerNum=4` pertenece al perfil de configuración, no constituye por sí mismo evidencia de cuatro respuestas válidas al comando `0x83`.
+
+
+## Observación del teclado conectado: lectura BA (2026-12-10)
+
+El registro de K673 Studio aportado después del análisis estático contiene una consulta real de solo lectura:
+
+- Identidad recibida: `03 00 00 00 00 BA`, coincidente con `Psd` de `KB.ini`.
+- Las capas 0, 1 y 2 respondieron sin errores.
+- Cada respuesta tuvo 512 bytes en bruto: 1 byte de Report ID, 7 bytes restantes de cabecera y 504 bytes de datos.
+- La cabecera observada sigue el patrón `06 83 <capa> 00 01 00 F8 01`.
+- Las ocho posiciones finales de los 504 bytes de datos son cero en las tres respuestas.
+- Las capas base y Fn contienen datos no nulos. La respuesta de Fn2 contiene 504 bytes en cero.
+- Resultado del sondeo: 3/3 respuestas, cero fallos.
+
+Esto confirma que el firmware BA conectado responde al sondeo `0x83` con la longitud y la cabecera estructural que espera el lector actual. **No confirma el significado de los registros de cuatro bytes**, el orden físico de las teclas, ni que el formato sea compatible con escrituras. Tampoco confirma una cuarta capa. El hecho de que Fn2 responda con ceros puede significar una capa vacía o una región no utilizada; no permite distinguir ambas posibilidades.
+
+### Rendimiento observado durante la prueba
+
+Durante la sesión de Pulso radial (audio), los promedios registrados se mantuvieron aproximadamente en:
+
+- Captura de audio: 0,32–0,79 ms.
+- Motor del efecto: 2,42–4,30 ms.
+- Cuadro completo: 2,80–4,74 ms.
+- Interfaz: 0,62–1,22 ms.
+
+Hubo picos aislados de cuadro de hasta 63,22 ms y de UI de hasta 43,01 ms. Los promedios no muestran un cuello de botella sostenido en audio, motor o HID; los máximos aislados no bastan para atribuir una causa. Este registro no es una medición formal de FPS ni demuestra que todos los cuadros cumplan un presupuesto fijo.
+
+## Investigación externa de la familia CDev3632: pista, no equivalencia
+
+Se encontró una auditoría pública de otro paquete de software Royal Kludge que identifica una clase `CDev3632`. En ese binario, distinto del `OemDrv.exe` de este proyecto, la implementación analizada construye registros de 20 bytes con marcador `0x13`, hasta 14 bytes de carga por paquete y suma aditiva en el byte 19. La auditoría también documenta selectores como `0x44`, `0x04`, `0x88` y `0x0B`.
+
+Referencias de esa investigación:
+- [Auditoría de framing y respuestas CDev3632, paquete 4.06](https://github.com/shubh-3011/rk-keyboard-software-research/blob/main/docs/rk-3632-response-semantics-audit.md)
+- [Auditoría de framing y selectores CDev3632, paquete 4.6](https://github.com/shubh-3011/rk-keyboard-software-research/blob/main/docs/rk-v4.6-cdev3632-frame-and-selector-audit.md)
+
+La coincidencia del nombre de clase es una pista útil para orientar el análisis estático, pero **no demuestra que ambos ejecutables compartan la misma implementación ni el mismo transporte**. La auditoría externa describe una ruta de registros de 20 bytes mediante `ReadFile`/`WriteFile`; el ejecutable K673 examinado aquí importa `HidD_GetFeature` y `HidD_SetFeature`. Hasta comparar las funciones y sus instrucciones en ambos binarios, no se deben copiar el framing, los selectores ni el checksum al K673 Studio.
+
+### Próxima comprobación estática prioritaria
+
+En el `OemDrv.exe` exacto, localizar las implementaciones de `CDev3632::GetMatrix` y `CDev3632::SetMatrix`, seguir sus llamadas hasta las rutinas HID y registrar:
+1. Tamaño y contenido de cada buffer antes de `HidD_SetFeature` o después de `HidD_GetFeature`.
+2. Identificador de reporte, offsets de comando/capa y longitud.
+3. Cualquier fragmentación, contador de paquete, checksum o validación de respuesta.
+4. Diferencias entre `GetMatrix`, `SetMatrix` y `FillMatrix`.
+
+Hasta completar esa comparación, las tres capas del firmware BA permanecen como volcados opacos de solo lectura.
