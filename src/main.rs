@@ -1605,6 +1605,7 @@ impl App {
                                                 .ok()
                                                 .and_then(|data| serde_json::from_slice::<crate::keymap::KeymapDraftFile>(&data).ok())
                                                 .and_then(|draft| draft.validate(self.selected_keymap_layer, entries.len()).ok());
+                                            let restored_valid = restored.is_some();
                                             let initial_draft = restored.unwrap_or_else(|| entries.clone());
                                             self.keymap_saved = initial_draft.clone();
                                             self.keymap_draft = initial_draft;
@@ -1612,7 +1613,7 @@ impl App {
                                             self.keymap_redo.clear();
                                             self.keymap_draft_layer = Some(self.selected_keymap_layer);
                                             self.selected_keymap_entry = 0;
-                                            self.keymap_draft_status = if saved_exists && self.keymap_saved != entries {
+                                            self.keymap_draft_status = if saved_exists && restored_valid {
                                                 format!("Borrador local restaurado: {}", draft_path.display())
                                             } else if saved_exists {
                                                 "El archivo de borrador no pasó la validación, se usa la lectura del teclado.".into()
