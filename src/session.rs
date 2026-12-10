@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-pub const MAX_LIVE_FPS: u32 = 30;
+pub const MAX_LIVE_FPS: u32 = 60;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -324,6 +324,19 @@ struct LogThrottleEntry {
     last_suppressed_message: Option<String>,
 }
 static LOG_THROTTLE: OnceLock<Mutex<HashMap<String, LogThrottleEntry>>> = OnceLock::new();
+static LOG_SESSION_STARTED: OnceLock<()> = OnceLock::new();
+
+fn begin_log_session(dir: &Path) {
+    LOG_SESSION_STARTED.get_or_init(|| {
+        let path = dir.join("k673-tray.log");
+        if fs::metadata(&path).map(|meta| meta.len() > 0).unwrap_or(false) {
+            let previous = dir.join("k673-tray.log.1");
+            let _ = fs::remove_file(&previous);
+            let _ = fs::rename(&path, previous);
+        }
+        append_log_line(dir, "=== Nueva sesión de K673 Studio ===");
+    });
+}
 
 fn log_throttle_key(path: &Path, msg: &str) -> (String, Duration) {
     let (category, cooldown) = if msg.starts_with("Perf UI:") {
@@ -372,6 +385,7 @@ fn append_log_line(dir: &Path, msg: &str) {
 }
 
 pub fn log(dir: &Path, msg: &str) {
+    begin_log_session(dir);
     let path = dir.join("k673-tray.log");
     let (key, cooldown) = log_throttle_key(&path, msg);
     let now = Instant::now();
@@ -505,11 +519,13 @@ struct Live {
     send_errors_total: u64,
     reconnects: u64,
     last_usb_error: Option<String>,
+    device_info: String,
 }
 struct Worker {
     rx: Receiver<Cmd>,
     key_rx: Receiver<String>,
     key_input_enabled: Arc<AtomicBool>,
+    key_input_stats: Arc<Mutex<crate::hidio::KeyInputStats>>,
     key_shadow: Vec<f32>,
     opener: Opener,
     dir: PathBuf,
@@ -652,6 +668,7 @@ impl Worker {
                 }
             };
 
+            let reopened_interface = device.diagnostic_info();
             match proto::query(&mut *device, &proto::CONFIG_Q) {
                 Ok(current) if current == expected_live => {
                     let live = self
@@ -659,6 +676,7 @@ impl Worker {
                         .as_mut()
                         .ok_or_else(|| "la sesión en vivo terminó durante la reconexión".to_owned())?;
                     live.dev = device;
+                    live.device_info = reopened_interface;
                     live.errs = 0;
                     live.reconnects += 1;
                     return Ok((attempt + 1, started.elapsed()));
@@ -691,6 +709,10 @@ impl Worker {
                 self.audio_retry.saturating_duration_since(now).as_secs()
             )
         };
+        let keyboard_input = self.key_input_stats
+            .lock()
+            .map(|state| state.summary())
+            .unwrap_or_else(|_| "estadísticas_bloqueadas".into());
 
         let summary = {
             let Some(live) = self.live.as_mut() else { return };
@@ -716,7 +738,7 @@ impl Worker {
             live.hid_ms_max = 0.0;
 
             format!(
-                "DIAG EN VIVO: preset={} tiempo={:.1}s cuadros_ok={} fps_real={:.1} render={:.2}ms_prom/{:.2}ms_max HID={:.2}ms_prom/{:.2}ms_max errores_USB={} reconexiones={} ultimo_error={} audio=[{}]",
+                "DIAG EN VIVO: preset={} tiempo={:.1}s cuadros_ok={} fps_real={:.1} render={:.2}ms_prom/{:.2}ms_max HID={:.2}ms_prom/{:.2}ms_max errores_USB={} reconexiones={} interfaz=[{}] ultimo_error={} audio=[{}] entrada_teclas=[{}]",
                 preset,
                 elapsed,
                 live.frames,
@@ -727,8 +749,10 @@ impl Worker {
                 hid_max,
                 live.send_errors_total,
                 live.reconnects,
+                live.device_info,
                 last_error,
-                audio
+                audio,
+                keyboard_input
             )
         };
 
@@ -744,11 +768,12 @@ impl Worker {
                 self.live = Some(l);
                 self.shared.lock().unwrap().running = true;
                 self.say(format!(
-                    "En vivo: {} | preset={} | objetivo={} FPS | captura_audio={}",
+                    "En vivo: {} | preset={} | objetivo={} FPS | captura_audio={} | entrada_teclas={}",
                     self.name(),
                     self.s.preset,
                     self.s.fps.clamp(8, MAX_LIVE_FPS),
-                    if self.needs_audio() { "sí" } else { "no" }
+                    if self.needs_audio() { "sí" } else { "no" },
+                    if self.needs_key_events() { "sí" } else { "no" }
                 ));
             }
             Err(e) => self.say(format!("No se pudo iniciar: {e}")),
@@ -756,6 +781,7 @@ impl Worker {
     }
     fn try_start(&mut self) -> Result<Live, String> {
         let mut dev = (self.opener)()?;
+        let device_info = dev.diagnostic_info();
         let base = proto::query(&mut *dev, &proto::CONFIG_Q)?;
         save_base(&self.dir, &base)?;
         let entered = proto::live_config(&base).and_then(|c| proto::write_config_verified(&mut *dev, &c));
@@ -794,6 +820,7 @@ impl Worker {
             send_errors_total: 0,
             reconnects: 0,
             last_usb_error: None,
+            device_info,
         })
     }
     /// Un cuadro: se calcula, se muestra en la vista previa y, si hay modo en vivo, se manda al teclado.
@@ -1050,12 +1077,13 @@ pub fn run(rx: Receiver<Cmd>, opener: Opener, dir: PathBuf, shared: Arc<Mutex<Sh
     s.custom_colors.truncate(12);
     normalize_preset(&mut s, &engine);
     let now = Instant::now();
-    let (key_rx, key_input_enabled) = crate::hidio::key_events();
+    let (key_rx, key_input_enabled, key_input_stats) = crate::hidio::key_events();
     let key_count = engine.keys().len();
     let mut w = Worker {
         rx,
         key_rx,
         key_input_enabled,
+        key_input_stats,
         key_shadow: vec![0.0; key_count],
         opener,
         dir,

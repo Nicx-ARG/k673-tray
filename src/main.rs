@@ -831,14 +831,14 @@ impl App {
                             "Desactivado: todos los presets comparten los mismos ajustes."
                         }
                     ).size(11.0).color(self.palette().muted));
-                    ui.label(RichText::new("Envío USB limitado a 30 FPS para dar margen al motor y evitar saturar la conexión.").size(10.5).color(self.palette().muted));
+                    ui.label(RichText::new("FPS objetivo. La tasa real depende del tiempo de cálculo del efecto y de la respuesta USB del teclado.").size(10.5).color(self.palette().muted));
                     ui.add_space(8.0);
                     let compact = ui.available_width() < 390.0;
                     if compact {
                         let width=ui.available_width();
                         ui.label("Cuadros por segundo");
                         egui::ComboBox::from_id_salt("fps").selected_text(format!("{} FPS",self.s.fps)).width(width).show_ui(ui,|ui|{
-                            for v in [8u32, 12, 15, 20, 24, 30] {ui.selectable_value(&mut self.s.fps,v,format!("{v} FPS"));}
+                            for v in [8u32, 12, 15, 20, 24, 30, 40, 45, 50, 60] {ui.selectable_value(&mut self.s.fps,v,format!("{v} FPS"));}
                         });
                         ui.add_space(7.0);
                         ui.label("Velocidad del efecto").on_hover_text("Cambia el ritmo de la animación, no los FPS enviados.");
@@ -865,7 +865,7 @@ impl App {
                         egui::Grid::new("opts").num_columns(2).spacing([18.0,10.0]).show(ui,|ui|{
                             ui.label("Cuadros por segundo");
                             egui::ComboBox::from_id_salt("fps").selected_text(format!("{} FPS",self.s.fps)).show_ui(ui,|ui|{
-                                for v in [8u32, 12, 15, 20, 24, 30] {ui.selectable_value(&mut self.s.fps,v,format!("{v} FPS"));}
+                                for v in [8u32, 12, 15, 20, 24, 30, 40, 45, 50, 60] {ui.selectable_value(&mut self.s.fps,v,format!("{v} FPS"));}
                             });
                             ui.end_row();
                             ui.label("Velocidad del efecto").on_hover_text("Cambia el ritmo de la animación, no los FPS enviados.");

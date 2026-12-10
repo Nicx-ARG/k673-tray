@@ -9,7 +9,7 @@ use std::sync::{
 #[cfg(target_os = "windows")]
 use std::{collections::HashSet, thread, time::Duration};
 
-pub struct Dev(HidDevice);
+pub struct Dev(HidDevice, String);
 impl Hid for Dev {
     fn send(&mut self, frame: &[u8]) -> Result<(), String> {
         self.0.send_feature_report(frame).map_err(|e| e.to_string())
@@ -20,6 +20,9 @@ impl Hid for Dev {
         let n = self.0.get_feature_report(&mut b).map_err(|e| e.to_string())?;
         b.truncate(n);
         Ok(b)
+    }
+    fn diagnostic_info(&self) -> String {
+        self.1.clone()
     }
 }
 
@@ -33,7 +36,14 @@ pub fn find(api: &HidApi) -> Result<Dev, String> {
     for d in cands {
         match api.open_path(d.path()) {
             Ok(dev) => {
-                let mut dev = Dev(dev);
+                let interface = format!(
+                    "usage_page={:04X} usage={:04X} interface={} path={}",
+                    d.usage_page(),
+                    d.usage(),
+                    d.interface_number(),
+                    d.path().to_string_lossy()
+                );
+                let mut dev = Dev(dev, interface);
                 match proto::query(&mut dev, &IDENTITY_Q) {
                     Ok(id) if id == IDENTITY => return Ok(dev),
                     Ok(id) => last = format!("identidad inesperada {id:02X?}"),
@@ -60,13 +70,50 @@ pub fn opener() -> crate::session::Opener {
 
 /// Escucha las pulsaciones solo mientras el preset actual las necesita.
 /// Cuando no se usa un efecto reactivo ni Shadow, libera el handle HID del teclado.
-pub fn key_events() -> (Receiver<String>, Arc<AtomicBool>) {
+#[derive(Default)]
+pub struct KeyInputStats {
+    pub open_attempts: u64,
+    pub open_failures: u64,
+    pub reports: u64,
+    pub key_presses: u64,
+    pub read_errors: u64,
+    pub last_report: Option<Instant>,
+    pub device_path: Option<String>,
+    pub last_error: Option<String>,
+}
+impl KeyInputStats {
+    pub fn summary(&self) -> String {
+        let age = self.last_report
+            .map(|at| format!("{}ms", at.elapsed().as_millis()))
+            .unwrap_or_else(|| "sin_reportes".into());
+        format!(
+            "aperturas={} fallos_apertura={} reportes={} teclas={} errores_lectura={} ultimo_reporte={} interfaz={} ultimo_error={}",
+            self.open_attempts,
+            self.open_failures,
+            self.reports,
+            self.key_presses,
+            self.read_errors,
+            age,
+            self.device_path.as_deref().unwrap_or("ninguna"),
+            self.last_error.as_deref().unwrap_or("ninguno")
+        )
+    }
+}
+
+pub fn key_events() -> (Receiver<String>, Arc<AtomicBool>, Arc<Mutex<KeyInputStats>>) {
     let (tx, rx) = mpsc::sync_channel(64);
     let enabled = Arc::new(AtomicBool::new(false));
+    let stats = Arc::new(Mutex::new(KeyInputStats::default()));
     let thread_enabled = Arc::clone(&enabled);
+    let thread_stats = Arc::clone(&stats);
     #[cfg(target_os = "windows")]
     thread::spawn(move || {
-        let Ok(mut api) = HidApi::new() else { return; };
+        let Ok(mut api) = HidApi::new() else {
+            if let Ok(mut state) = thread_stats.lock() {
+                state.last_error = Some("HidApi::new() no pudo inicializarse".into());
+            }
+            return;
+        };
         let mut device: Option<HidDevice> = None;
         let mut previous = HashSet::<u8>::new();
         let mut report = [0u8; 64];
@@ -81,16 +128,39 @@ pub fn key_events() -> (Receiver<String>, Arc<AtomicBool>) {
 
             if device.is_none() {
                 let _ = api.refresh_devices();
+                let mut found = false;
                 for info in api.device_list().filter(|d|
                     d.vendor_id() == 0x258a && d.product_id() == 0x010c &&
                     d.usage_page() == 0x01 && d.usage() == 0x06
                 ) {
-                    if let Ok(opened) = api.open_path(info.path()) {
-                        device = Some(opened);
-                        break;
+                    let path = info.path().to_string_lossy().into_owned();
+                    match api.open_path(info.path()) {
+                        Ok(opened) => {
+                            device = Some(opened);
+                            found = true;
+                            if let Ok(mut state) = thread_stats.lock() {
+                                state.open_attempts += 1;
+                                state.device_path = Some(path);
+                                state.last_error = None;
+                            }
+                            break;
+                        }
+                        Err(error) => {
+                            if let Ok(mut state) = thread_stats.lock() {
+                                state.open_attempts += 1;
+                                state.open_failures += 1;
+                                state.device_path = Some(path);
+                                state.last_error = Some(error.to_string());
+                            }
+                        }
                     }
                 }
-                if device.is_none() {
+                if !found {
+                    if let Ok(mut state) = thread_stats.lock() {
+                        if state.device_path.is_none() {
+                            state.last_error = Some("no se encontró interfaz HID de teclado 258A:010C".into());
+                        }
+                    }
                     let _ = api.refresh_devices();
                     thread::sleep(Duration::from_millis(800));
                     continue;
@@ -105,7 +175,11 @@ pub fn key_events() -> (Receiver<String>, Arc<AtomicBool>) {
             let count = match device.as_mut().expect("device was just checked").read_timeout(&mut report, 100) {
                 Ok(0) => continue,
                 Ok(n) => n,
-                Err(_) => {
+                Err(error) => {
+                    if let Ok(mut state) = thread_stats.lock() {
+                        state.read_errors += 1;
+                        state.last_error = Some(error.to_string());
+                    }
                     device = None;
                     previous.clear();
                     let _ = api.refresh_devices();
@@ -113,6 +187,10 @@ pub fn key_events() -> (Receiver<String>, Arc<AtomicBool>) {
                     continue;
                 }
             };
+            if let Ok(mut state) = thread_stats.lock() {
+                state.reports += 1;
+                state.last_report = Some(Instant::now());
+            }
             let base = if count >= 9 { 1 } else { 0 };
             if count < base + 3 { continue; }
             let mut current = HashSet::<u8>::new();
@@ -125,9 +203,17 @@ pub fn key_events() -> (Receiver<String>, Arc<AtomicBool>) {
             for code in report[base + 2..count.min(base + 8)].iter().copied() {
                 if code >= 0x04 { current.insert(code); }
             }
+            let mut presses = 0u64;
             for code in current.difference(&previous).copied() {
                 if let Some(label) = keyboard_label(code) {
-                    let _ = tx.try_send(label.to_owned());
+                    if tx.try_send(label.to_owned()).is_ok() {
+                        presses += 1;
+                    }
+                }
+            }
+            if presses > 0 {
+                if let Ok(mut state) = thread_stats.lock() {
+                    state.key_presses += presses;
                 }
             }
             previous = current;
@@ -135,7 +221,7 @@ pub fn key_events() -> (Receiver<String>, Arc<AtomicBool>) {
     });
     #[cfg(not(target_os = "windows"))]
     drop(tx);
-    (rx, enabled)
+    (rx, enabled, stats)
 }
 
 fn keyboard_label(code: u8) -> Option<&'static str> {

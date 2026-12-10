@@ -4,7 +4,7 @@ use rquickjs::{Context, Function, Runtime};
 const PROTO: &str = include_str!("../js/k673-protocol.js");
 const LIVE: &str = include_str!("../js/k673-live.js");
 const GLUE: &str = r#"
-var G = { p: null, st: null, an: null };
+var G = { p: null, st: null, an: null, out: new Uint8Array(378) };
 function presetList() { return LIVE.PRESETS.map(p => p.id + "|" + p.name + "|" + (p.audio ? 1 : 0)).join("\n"); }
 function keyList() { return K673.KEYS.map(k => [k.label, k.off, k.x, k.y, k.w, k.h].join("|")).join("\n"); }
 function setPreset(id, rate) { G.p = LIVE.PRESETS.find(x => x.id === id); G.st = G.p.init ? G.p.init() : {}; G.an = LIVE.makeAnalyzer(rate, 4096); }
@@ -12,7 +12,8 @@ function frame(n, bytes, keys) {
   const a = G.p.audio ? G.an.update(bytes, n[1], n[2], n[10], n[11]) : LIVE.SILENT;
   const opt = { floor: n[4], tint: n[8] ? [n[5], n[6], n[7]] : null };
   const speed = Math.min(2.0, Math.max(0.25, n[9]));
-  return Array.from(LIVE.renderFrame(G.p, G.st, n[0] * speed, n[1] * speed, a, n[3], opt, keys).data);
+  LIVE.renderFrameInto(G.p, G.st, n[0] * speed, n[1] * speed, a, n[3], opt, G.out, keys);
+  return Array.from(G.out);
 }
 "#;
 

@@ -122,13 +122,8 @@ impl Audio {
         if let Some(error) = &state.callback_error {
             return Some(format!("error de WASAPI: {error}"));
         }
-        if state.last.elapsed() > Duration::from_millis(1800) {
-            return Some(if state.callbacks == 0 {
-                "WASAPI no entregó callbacks desde que se abrió la captura".into()
-            } else {
-                "WASAPI dejó de entregar audio durante más de 1,8 segundos".into()
-            });
-        }
+        // WASAPI loopback puede no emitir callbacks cuando no hay reproducción.
+        // La ausencia de datos se trata como silencio, no como una desconexión.
         None
     }
 

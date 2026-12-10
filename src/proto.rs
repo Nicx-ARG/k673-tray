@@ -10,6 +10,9 @@ pub const KEYMAP_LEN: usize = 512;
 pub trait Hid {
     fn send(&mut self, frame: &[u8]) -> Result<(), String>;
     fn recv(&mut self) -> Result<Vec<u8>, String>;
+    fn diagnostic_info(&self) -> String {
+        "interfaz HID no especificada".into()
+    }
 }
 
 #[derive(Clone, Copy)]

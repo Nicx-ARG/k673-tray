@@ -244,18 +244,32 @@ const LIVE = (() => {
         return hsv(0.72 - warmth * 0.08 + p.row * 0.025, 0.72, clamp(ridge * (0.25 + s.level * 0.85)));
       } },
   ];
-  // Devuelve los 378 bytes del cuadro (R,G,B en el offset de cada tecla) y los colores para la vista previa.
-  // opt.tint: [r,g,b] para usar un solo color. opt.floor: nivel de negro, 0 a 1.
-  function renderFrame(preset, st, t, dt, a, master, opt, keyEvents = []) {
+  // Ruta optimizada usada por Rust: reutiliza el buffer y evita crear el arreglo
+  // de colores de la vista previa, que el motor nativo no necesita.
+  function renderFrameInto(preset, st, t, dt, a, master, opt, output, keyEvents = []) {
+    if (!(output instanceof Uint8Array) || output.length !== 378)
+      throw new Error("el buffer de salida debe ser Uint8Array de 378 bytes");
     if (preset.prep) preset.prep(st, t, dt, a, keyEvents);
     const tint = opt && opt.tint, f = ((opt && opt.floor) || 0) * 255;
-    const data = new Uint8Array(378), colors = new Array(PTS.length);
+    output.fill(0);
     for (const p of PTS) {
-      let c = preset.px(st, p, t, a);
-      if (tint) { const v = Math.max(c[0], c[1], c[2]) / 255; c = [tint[0] * v, tint[1] * v, tint[2] * v]; }
-      const o = c.map(v => Math.round(clamp(v * master - f, 0, 255)));
-      data[p.off] = o[0]; data[p.off + 1] = o[1]; data[p.off + 2] = o[2]; colors[p.i] = o;
+      const c = preset.px(st, p, t, a);
+      let r = c[0], g = c[1], b = c[2];
+      if (tint) {
+        const v = Math.max(r, g, b) / 255;
+        r = tint[0] * v; g = tint[1] * v; b = tint[2] * v;
+      }
+      output[p.off] = Math.round(clamp(r * master - f, 0, 255));
+      output[p.off + 1] = Math.round(clamp(g * master - f, 0, 255));
+      output[p.off + 2] = Math.round(clamp(b * master - f, 0, 255));
     }
+    return output;
+  }
+
+  // API de vista previa conservada para consumidores que sí necesitan colores.
+  function renderFrame(preset, st, t, dt, a, master, opt, keyEvents = []) {
+    const data = renderFrameInto(preset, st, t, dt, a, master, opt, new Uint8Array(378), keyEvents);
+    const colors = PTS.map(p => [data[p.off], data[p.off + 1], data[p.off + 2]]);
     return { data, colors };
   }
 
@@ -265,7 +279,13 @@ const LIVE = (() => {
     const edges = Array.from({ length: nBars + 1 }, (_, i) => 35 * Math.pow(14000 / 35, i / nBars));
     // Calcula RMS y pico. En graves, el pico evita diluir una nota estrecha
     // entre todos los bins de una banda relativamente ancha.
-    const band = (b, lo, hi) => {
+    const bassBand = new Float32Array(2);
+    const midBand = new Float32Array(2);
+    const trebleBand = new Float32Array(2);
+    const bandScratch = new Float32Array(2);
+    const bars = new Float32Array(nBars);
+    const result = { level: 0, bass: 0, bassS: 0, mid: 0, treble: 0, beat: false, bars };
+    const band = (b, lo, hi, out) => {
       const i0 = Math.max(1, Math.floor(lo / hz));
       const i1 = Math.min(b.length, Math.max(i0 + 1, Math.ceil(hi / hz)));
       let power = 0, peak = 0, count = 0;
@@ -275,7 +295,8 @@ const LIVE = (() => {
         peak = Math.max(peak, v);
         count++;
       }
-      return count ? { rms: Math.sqrt(power / count), peak } : { rms: 0, peak: 0 };
+      out[0] = count ? Math.sqrt(power / count) : 0;
+      out[1] = peak;
     };
     const st = {
       ref: 0.16, bassRef: 0.07, bassS: 0, bassAvg: 0.08,
@@ -283,24 +304,24 @@ const LIVE = (() => {
     };
     return { update(bytes, dt, sens = 1, bassSens = 1.4, trebleSens = 1) {
       const step = Math.min(Math.max(dt, 0), 0.1);
-      const bassBand = band(bytes, 30, 180);
-      const midBand = band(bytes, 180, 2200);
-      const trebleBand = band(bytes, 2200, 10000);
+      band(bytes, 30, 180, bassBand);
+      band(bytes, 180, 2200, midBand);
+      band(bytes, 2200, 10000, trebleBand);
       // Mezcla RMS con pico para no perder golpes de bombo y notas graves sostenidas.
-      const bassRaw = Math.max(bassBand.rms, bassBand.peak * 0.72);
-      const midRaw = midBand.rms;
-      const trebleRaw = trebleBand.rms;
-      const levelRaw = (bassBand.rms + midRaw + trebleRaw) / 3;
+      const bassRaw = Math.max(bassBand[0], bassBand[1] * 0.72);
+      const midRaw = midBand[0];
+      const trebleRaw = trebleBand[0];
+      const levelRaw = (bassBand[0] + midRaw + trebleRaw) / 3;
       st.ref = Math.max(levelRaw, st.ref * Math.exp(-step * 0.35), 0.045);
       st.bassRef = Math.max(bassRaw, st.bassRef * Math.exp(-step * 0.95), 0.035);
       const n = v => clamp((v / st.ref) * sens);
       const bass = clamp((bassRaw / st.bassRef) * sens * bassSens * 0.72);
       const mid = n(midRaw), level = n(levelRaw);
-      const bars = new Float32Array(nBars);
       for (let i = 0; i < nBars; i++) {
         const centerHz = Math.sqrt(edges[i] * edges[i + 1]);
         const bandGain = centerHz <= 180 ? bassSens : centerHz >= 2200 ? trebleSens : 1;
-        bars[i] = clamp(n(band(bytes, edges[i], edges[i + 1]).rms) * bandGain);
+        band(bytes, edges[i], edges[i + 1], bandScratch);
+        bars[i] = clamp(n(bandScratch[0]) * bandGain);
       }
 
       // Ataque sensible y baseline lento: los golpes no dependen de que los medios
@@ -315,10 +336,15 @@ const LIVE = (() => {
       const baselineRate = bass > st.bassAvg ? 0.38 : 1.5;
       st.bassAvg += (bass - st.bassAvg) * Math.min(1, step * baselineRate);
       st.previousBass = bass;
-      const treble = clamp(n(trebleRaw) * trebleSens);
-      return { level, bass, bassS: st.bassS, mid, treble, beat, bars };
+      result.level = level;
+      result.bass = bass;
+      result.bassS = st.bassS;
+      result.mid = mid;
+      result.treble = clamp(n(trebleRaw) * trebleSens);
+      result.beat = beat;
+      return result;
     } };
   }
-  return { PRESETS, PTS, SILENT, renderFrame, makeAnalyzer, hsv };
+  return { PRESETS, PTS, SILENT, renderFrame, renderFrameInto, makeAnalyzer, hsv };
 })();
 
