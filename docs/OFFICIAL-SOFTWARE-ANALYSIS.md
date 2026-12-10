@@ -258,3 +258,10 @@ El inspector no asume que `matrix_index` sea una posición física del teclado. 
 El inspector permite seleccionar un registro de la capa leída y editar sus cuatro bytes como valores hexadecimales. La vista compara el borrador con la lectura original, permite descartar todos los cambios y exportar la capa a un JSON local versionado.
 
 El archivo exportado conserva tanto la lista de cuatro bytes por entrada como una representación hexadecimal concatenada. No es un archivo de firmware ni se puede aplicar directamente al dispositivo. La escritura HID sigue deshabilitada: antes hacen falta el mapa físico verificado, la semántica de `EncodeKey` y una estrategia de escritura con lectura de retorno y recuperación.
+
+
+### Decodificación parcial de EncodeKey
+
+Con el informe estático detallado disponible se incorporó una primera decodificación limitada a ramas reportadas explícitamente: estándar `0x00`, mouse `0x01`, Consumer `0x02`, macro `0x03` y Fn `0x08 00 00 00`. Los campos se muestran en hexadecimal o como parámetros, sin convertir los valores VK a nombres ni deducir teclas físicas.
+
+La familia `0x09` queda sin decodificar: el análisis reporta que el tratamiento del parámetro cambia según el subtipo (incluye una ruta con `bswap32`), pero no se habilita una interpretación parcial hasta disponer de todas las ramas y validar su orden exacto. Los códigos no confirmados permanecen raw. Esta decodificación es una ayuda de inspección, no un encoder de escritura.
