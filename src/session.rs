@@ -339,7 +339,9 @@ fn begin_log_session(dir: &Path) {
 }
 
 fn log_throttle_key(path: &Path, msg: &str) -> (String, Duration) {
-    let (category, cooldown) = if msg.starts_with("Perf UI:") {
+    let (category, cooldown) = if msg.starts_with("Sesión finalizada:") {
+        ("Resumen de sesión".to_owned(), Duration::from_secs(1))
+    } else if msg.starts_with("Perf UI:") {
         ("Perf UI".to_owned(), Duration::from_secs(60))
     } else if msg.starts_with("Perf ") {
         (
