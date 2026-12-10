@@ -1711,7 +1711,10 @@ impl App {
                                         egui::ScrollArea::vertical().max_height(220.0).auto_shrink([false, false]).show(ui, |ui| {
                                             egui::Grid::new("keymap_matrix_grid").spacing([3.0, 3.0]).num_columns(12).show(ui, |ui| {
                                                 for (index, entry) in self.keymap_draft.iter().enumerate() {
-                                                    let label = format!("{index:03}\n{:02X}", entry.0[0]);
+                                                    let slot_label = crate::keymap::physical_key_short_label(index)
+                                                        .map(str::to_owned)
+                                                        .unwrap_or_else(|| format!("{:02X}", entry.0[0]));
+                                                    let label = format!("{index:03}\n{slot_label}");
                                                     let mut cell = Button::new(RichText::new(label).monospace().size(9.5))
                                                         .min_size(Vec2::new(39.0, 32.0));
                                                     if self.selected_keymap_entry == index {
