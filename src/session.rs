@@ -535,7 +535,7 @@ impl Worker {
         let expected_live = proto::live_config(&base)?;
         let mut errors = Vec::new();
 
-        for attempt in 0..3 {
+        for attempt in 0..4 {
             if attempt > 0 {
                 let delay_ms = [0u64, 250, 650, 1300][attempt];
                 sleep(Duration::from_millis(delay_ms));
@@ -568,7 +568,7 @@ impl Worker {
             }
         }
 
-        Err(format!("no se pudo reabrir el K673 tras tres intentos: {}", errors.join(" | ")))
+        Err(format!("no se pudo reabrir el K673 tras cuatro intentos: {}", errors.join(" | ")))
     }
     fn start(&mut self) {
         if self.live.is_some() {
