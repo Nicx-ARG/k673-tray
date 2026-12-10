@@ -222,3 +222,16 @@ No se habilitan escrituras de keymap ni macros a partir de este informe. Antes d
 5. Implementar escritura detrás de una barrera explícita y solo después de contar con un respaldo legible del mapa original y una estrategia de restauración.
 
 El informe de Gemini aporta direcciones virtuales, offsets y pseudocódigo útiles como guía de verificación, pero hasta disponer del binario y repetir el análisis de forma independiente, las direcciones y semánticas específicas se consideran **hallazgos reportados, no verificación independiente del proyecto**.
+
+
+## Actualización de implementación: lector cableado de cuatro capas
+
+Tras el informe de desensamblado de Gemini se actualizó el diagnóstico de solo lectura:
+
+- `CDevG5KB` queda identificado como la ruta USB cableada para `Fw=24`; `CDev3632` corresponde al delegado RF y no se usa para el transporte cableado.
+- El lector ahora contempla las cuatro capas `0..3`: Base, Fn1, Fn2 y Tap.
+- Primero solicita el máximo de 576 bytes (144 entradas × 4 bytes), usando dos transacciones Feature Report: 512 y 64 bytes. Cada fragmento valida Report ID, comando, capa, cantidad/índice de paquete y longitud.
+- Si el dispositivo no entrega correctamente la matriz de 576 bytes, el diagnóstico vuelve a consultar 504 bytes, tamaño que sí está observado en los volcados previos del firmware BA.
+- Los datos permanecen opacos. No se decodifican ni se escriben matrices, macros o configuraciones de teclas.
+
+Esta estrategia separa explícitamente el máximo del buffer que el driver oficial admite (576 bytes) del tamaño histórico ya observado en el dispositivo (504 bytes). El resultado de la próxima consulta física determinará si el firmware BA devuelve los dos fragmentos completos o si debe conservarse el fallback de 504 bytes. La cuarta capa Tap también queda pendiente de confirmación física.
