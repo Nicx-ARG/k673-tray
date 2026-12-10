@@ -418,6 +418,7 @@ struct App {
     keymap_undo: Vec<Vec<crate::keymap::RawEntry>>,
     keymap_redo: Vec<Vec<crate::keymap::RawEntry>>,
     keymap_original: Vec<crate::keymap::RawEntry>,
+    keymap_saved: Vec<crate::keymap::RawEntry>,
     keymap_draft_status: String,
     scale_dragging: bool,
     preset_filter: String,
@@ -1157,7 +1158,7 @@ impl App {
         let applied_theme = format!("{}:{}", s.theme, s.glass_mode);
         Ok(App {
             sent:s.clone(), s, shared, tx, handle:Some(handle), presets, keys, dir,
-            pending, last_status:String::new(), window_hidden:false, settings_open:false, selected_keymap_layer:0, selected_keymap_entry:0, keymap_draft_layer:None, keymap_draft:Vec::new(), keymap_undo:Vec::new(), keymap_redo:Vec::new(), keymap_original:Vec::new(), keymap_draft_status:String::new(), scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None, preview_height_drag:None, applied_theme, last_preview_ping:Instant::now(),
+            pending, last_status:String::new(), window_hidden:false, settings_open:false, selected_keymap_layer:0, selected_keymap_entry:0, keymap_draft_layer:None, keymap_draft:Vec::new(), keymap_undo:Vec::new(), keymap_redo:Vec::new(), keymap_original:Vec::new(), keymap_saved:Vec::new(), keymap_draft_status:String::new(), scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None, preview_height_drag:None, applied_theme, last_preview_ping:Instant::now(),
             ui_perf_since:Instant::now(), ui_perf_frames:0, ui_perf_total_ns:0, ui_perf_max_ns:0,
             update_tx, update_rx, update_busy:false, update_status:String::new(),
             update_available:None, update_downloaded:None,
@@ -1521,13 +1522,20 @@ impl App {
                             ui.add_space(8.0);
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new("Matriz leída").size(12.0).strong().color(palette.text));
-                                egui::ComboBox::from_id_salt("keymap_inspector_layer")
-                                    .selected_text(layer_names[self.selected_keymap_layer.min(3)])
-                                    .show_ui(ui, |ui| {
-                                        for (index, name) in layer_names.iter().enumerate() {
-                                            ui.selectable_value(&mut self.selected_keymap_layer, index, *name);
-                                        }
-                                    });
+                                let has_unsaved = self.keymap_draft.iter().zip(&self.keymap_saved)
+                                    .any(|(draft, saved)| draft != saved);
+                                ui.add_enabled_ui(!has_unsaved, |ui| {
+                                    egui::ComboBox::from_id_salt("keymap_inspector_layer")
+                                        .selected_text(layer_names[self.selected_keymap_layer.min(3)])
+                                        .show_ui(ui, |ui| {
+                                            for (index, name) in layer_names.iter().enumerate() {
+                                                ui.selectable_value(&mut self.selected_keymap_layer, index, *name);
+                                            }
+                                        });
+                                });
+                                if has_unsaved {
+                                    ui.label(RichText::new("Guardá o descartá el borrador antes de cambiar de capa.").size(10.0).color(palette.muted));
+                                }
                             });
                             if let Some(Some(bytes)) = keymap_layers.get(self.selected_keymap_layer) {
                                 match crate::keymap::decode_matrix(bytes) {
@@ -1536,6 +1544,7 @@ impl App {
                                             || self.keymap_original != entries
                                         {
                                             self.keymap_original = entries.clone();
+                                            self.keymap_saved = entries.clone();
                                             self.keymap_draft = entries;
                                             self.keymap_undo.clear();
                                             self.keymap_redo.clear();
@@ -1544,8 +1553,8 @@ impl App {
                                             self.keymap_draft_status.clear();
                                         }
                                         let empty = self.keymap_draft.iter().filter(|entry| entry.is_empty()).count();
-                                        let changed = self.keymap_draft.iter().zip(&self.keymap_original)
-                                            .filter(|(draft, original)| draft != original).count();
+                                        let changed = self.keymap_draft.iter().zip(&self.keymap_saved)
+                                            .filter(|(draft, saved)| draft != saved).count();
                                         ui.label(RichText::new(format!(
                                             "{} registros · {} vacíos · {} modificados",
                                             self.keymap_draft.len(), empty, changed
@@ -1591,7 +1600,7 @@ impl App {
                                                 if let Some(next) = self.keymap_redo.pop() { self.keymap_draft = next; }
                                             }
                                             if ui.add_enabled(changed > 0, Button::new("Descartar cambios")).clicked() {
-                                                self.keymap_draft.clone_from(&self.keymap_original);
+                                                self.keymap_draft.clone_from(&self.keymap_saved);
                                                 self.keymap_undo.clear();
                                                 self.keymap_redo.clear();
                                                 self.keymap_draft_status = "Borrador restaurado a la lectura original.".into();
@@ -1603,7 +1612,10 @@ impl App {
                                                     .map_err(|error| error.to_string())
                                                     .and_then(|data| std::fs::write(&path, data).map_err(|error| error.to_string()))
                                                 {
-                                                    Ok(()) => self.keymap_draft_status = format!("Borrador guardado: {}", path.display()),
+                                                    Ok(()) => {
+                                                        self.keymap_saved.clone_from(&self.keymap_draft);
+                                                        self.keymap_draft_status = format!("Borrador guardado: {}", path.display());
+                                                    },
                                                     Err(error) => self.keymap_draft_status = format!("No se pudo guardar: {error}"),
                                                 }
                                             }
