@@ -525,7 +525,7 @@ fn set_accent_policy(hwnd: *mut std::ffi::c_void, policy: &mut AccentPolicy) -> 
         if module.is_null() {
             return false;
         }
-        let symbol = GetProcAddress(module, b"SetWindowCompositionAttribute\\0".as_ptr());
+        let symbol = GetProcAddress(module, b"SetWindowCompositionAttribute\0".as_ptr());
         if symbol.is_null() {
             return false;
         }
