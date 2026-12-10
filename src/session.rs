@@ -935,37 +935,73 @@ impl Worker {
     }
 
 
+    /// Guarda un volcado hexadecimal puntual para investigar respuestas de firmware no reconocidas.
+    /// Solo se ejecuta al pedir la comprobación y nunca escribe en el teclado.
+    fn log_keymap_reply(&self, layer: &str, reply: &proto::KeymapReply) {
+        use std::fmt::Write as FmtWrite;
+        let mut raw_hex = String::with_capacity(reply.raw.len() * 2);
+        for byte in &reply.raw {
+            let _ = write!(&mut raw_hex, "{byte:02X}");
+        }
+        let footer = reply.data.get(reply.data.len().saturating_sub(2)..)
+            .map(|bytes| bytes.iter().map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(" "))
+            .unwrap_or_else(|| "incompleto".into());
+        log(
+            &self.dir,
+            &format!(
+                "KEYMAP PROBE: capa={layer} raw_len={} payload_len={} marcador={} footer=[{}] codigos_HID={} respuesta_hex={}",
+                reply.raw.len(),
+                reply.data.len(),
+                proto::keymap_has_marker(&reply.data),
+                footer,
+                proto::keymap_basic_key_count(&reply.data),
+                raw_hex
+            ),
+        );
+    }
+
     /// Diagnóstico de solo lectura. No modifica el keymap ni el bloque de configuración.
     fn probe_keymap(&mut self) {
         if self.live.is_some() {
             return self.say("Detené el modo en vivo antes de comprobar el remapeo");
         }
         let result = (self.opener)().and_then(|mut dev| {
-            let base = proto::query_keymap(&mut *dev, 0)?;
-            let base_keys = proto::keymap_basic_key_count(&base);
+            let base = proto::query_keymap_reply(&mut *dev, 0)?;
+            if !proto::keymap_has_marker(&base.data) {
+                return Err("la respuesta de la capa base no contiene el marcador 5A A5".into());
+            }
+            let base_keys = proto::keymap_basic_key_count(&base.data);
             if base_keys < 20 {
                 return Err(format!(
                     "el K673 respondió a la consulta, pero el mapa base no parece válido ({base_keys} códigos HID reconocibles)"
                 ));
             }
-            match proto::query_keymap(&mut *dev, 1) {
-                Ok(function) => {
-                    let fn_keys = proto::keymap_basic_key_count(&function);
-                    Ok(format!(
-                        "K673 detectado. Las capas base y Fn se leyeron correctamente: 512 bytes cada una, {base_keys} y {fn_keys} códigos HID. Todavía no se habilitaron escrituras."
-                    ))
-                }
-                Err(error) if error.contains("marcador 5A A5") => Ok(format!(
-                    "K673 detectado. La capa base respondió correctamente ({base_keys} códigos HID). La consulta Fn devolvió una trama pero no el marcador 5A A5, así que esa capa no está validada para este firmware. No se modificó nada."
-                )),
-                Err(error) => Ok(format!(
-                    "K673 detectado y capa base leída ({base_keys} códigos HID). No se pudo validar la capa Fn: {error}. No se modificó nada."
-                )),
-            }
+            let function = proto::query_keymap_reply(&mut *dev, 1)?;
+            let fn_keys = proto::keymap_basic_key_count(&function.data);
+            Ok((base, function, base_keys, fn_keys))
         });
-        self.say(result.unwrap_or_else(|error| format!(
-            "No se pudo validar el mapa base del K673: {error}. No se modificó nada"
-        )));
+
+        match result {
+            Ok((base, function, base_keys, fn_keys)) => {
+                self.log_keymap_reply("base", &base);
+                self.log_keymap_reply("fn", &function);
+                if proto::keymap_has_marker(&function.data) {
+                    self.say(format!(
+                        "K673 detectado. Se leyeron las capas base y Fn: 512 bytes cada una, {base_keys} y {fn_keys} códigos HID. La lectura está confirmada, pero todavía no se habilitaron escrituras."
+                    ));
+                } else {
+                    let footer = function.data.get(function.data.len().saturating_sub(2)..)
+                        .map(|bytes| bytes.iter().map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(" "))
+                        .unwrap_or_else(|| "incompleto".into());
+                    self.say(format!(
+                        "K673 detectado. La capa base respondió correctamente ({base_keys} códigos HID). La consulta Fn devolvió una respuesta estructural de 512 bytes con {fn_keys} códigos plausibles, pero termina en {footer}, no en 5A A5. Guardé el volcado hexadecimal de ambas capas en el log para analizar el formato. Fn todavía no está validada y no se modificó nada."
+                    ));
+                }
+            }
+            Err(error) => self.say(format!(
+                "No se pudo completar la comprobación de compatibilidad del K673: {error}. No se modificó nada."
+            )),
+        }
     }
 
     /// Solo a pedido del usuario: nunca escribe al conectar. Solo si la configuracion actual todavia tiene los cambios del modo en vivo.

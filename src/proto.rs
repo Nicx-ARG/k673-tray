@@ -24,9 +24,17 @@ pub struct Query {
 pub const IDENTITY_Q: Query = Query { cmd: 0x82, arg: 1, len: 6 };
 pub const CONFIG_Q: Query = Query { cmd: 0x84, arg: 0, len: 128 };
 
+/// Respuesta de keymap. `raw` conserva exactamente los bytes devueltos por HID
+/// para poder diagnosticar firmwares que no usan el marcador esperado.
+#[derive(Clone, Debug)]
+pub struct KeymapReply {
+    pub data: Vec<u8>,
+    pub raw: Vec<u8>,
+}
+
 /// Consulta de solo lectura para el keymap de la familia CDevG5KB.
 /// El soporte para la firma .BA del K673 no se presupone.
-pub fn query_keymap(h: &mut dyn Hid, layer: u8) -> Result<Vec<u8>, String> {
+pub fn query_keymap_reply(h: &mut dyn Hid, layer: u8) -> Result<KeymapReply, String> {
     if layer > 1 {
         return Err("capa de teclado no válida".into());
     }
@@ -37,8 +45,11 @@ pub fn query_keymap(h: &mut dyn Hid, layer: u8) -> Result<Vec<u8>, String> {
             sleep(Duration::from_millis(50));
             h.recv()
         });
-        match result.and_then(|raw| decode_keymap(layer, &raw)) {
-            Ok(data) => return Ok(data),
+        match result.and_then(|raw| {
+            decode_keymap_payload(layer, &raw)
+                .map(|data| KeymapReply { data, raw })
+        }) {
+            Ok(reply) => return Ok(reply),
             Err(error) => {
                 last = error;
                 sleep(Duration::from_millis(40));
@@ -48,8 +59,18 @@ pub fn query_keymap(h: &mut dyn Hid, layer: u8) -> Result<Vec<u8>, String> {
     Err(format!("el firmware no confirmó la lectura de la capa {layer}: {last}"))
 }
 
-/// Valida cabecera, tamaño y marcador final. No interpreta ni escribe el mapa.
-pub fn decode_keymap(layer: u8, raw: &[u8]) -> Result<Vec<u8>, String> {
+/// Consulta estricta: además de la cabecera y los 512 bytes, exige el marcador 5A A5.
+pub fn query_keymap(h: &mut dyn Hid, layer: u8) -> Result<Vec<u8>, String> {
+    let reply = query_keymap_reply(h, layer)?;
+    if !keymap_has_marker(&reply.data) {
+        return Err("el keymap no contiene el marcador 5A A5".into());
+    }
+    Ok(reply.data)
+}
+
+/// Valida cabecera y tamaño, pero conserva mapas sin marcador para diagnóstico.
+/// Esta función no valida compatibilidad y nunca autoriza escrituras.
+pub fn decode_keymap_payload(layer: u8, raw: &[u8]) -> Result<Vec<u8>, String> {
     if layer > 1 {
         return Err("capa de teclado no válida".into());
     }
@@ -67,13 +88,22 @@ pub fn decode_keymap(layer: u8, raw: &[u8]) -> Result<Vec<u8>, String> {
         {
             continue;
         }
-        let data = &candidate[8..8 + KEYMAP_LEN];
-        if data[KEYMAP_LEN - 2..] != [0x5a, 0xa5] {
-            return Err("el keymap no contiene el marcador 5A A5".into());
-        }
-        return Ok(data.to_vec());
+        return Ok(candidate[8..8 + KEYMAP_LEN].to_vec());
     }
     Err(format!("respuesta de keymap inválida o incompleta ({} bytes)", raw.len()))
+}
+
+/// Valida cabecera, tamaño y marcador final. No interpreta ni escribe el mapa.
+pub fn decode_keymap(layer: u8, raw: &[u8]) -> Result<Vec<u8>, String> {
+    let data = decode_keymap_payload(layer, raw)?;
+    if !keymap_has_marker(&data) {
+        return Err("el keymap no contiene el marcador 5A A5".into());
+    }
+    Ok(data)
+}
+
+pub fn keymap_has_marker(data: &[u8]) -> bool {
+    data.len() == KEYMAP_LEN && data[KEYMAP_LEN - 2..] == [0x5a, 0xa5]
 }
 
 /// Cuenta entradas HID plausibles, sin interpretar el layout.
@@ -197,6 +227,16 @@ mod keymap_tests {
         let response = frame(0, [0x5a, 0xa5]);
         assert!(decode_keymap(1, &response).is_err());
     }
+
+    #[test]
+    fn diagnostic_decoder_keeps_a_header_valid_map_without_the_marker() {
+        let response = frame(1, [0, 0]);
+        let decoded = decode_keymap_payload(1, &response).unwrap();
+        assert_eq!(decoded.len(), KEYMAP_LEN);
+        assert!(!keymap_has_marker(&decoded));
+        assert!(decode_keymap(1, &response).unwrap_err().contains("5A A5"));
+    }
+
 }
 
 #[cfg(test)]
