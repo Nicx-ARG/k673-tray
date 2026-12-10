@@ -6,11 +6,11 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs,
     io::Write,
     path::{Path, PathBuf},
-    sync::{atomic::{AtomicBool, Ordering}, mpsc::Receiver, Arc, Mutex},
+    sync::{atomic::{AtomicBool, Ordering}, mpsc::Receiver, Arc, Mutex, OnceLock},
     thread::{park_timeout, sleep},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -186,6 +186,7 @@ pub enum Cmd {
     Stop,
     Ping,
     Recover,
+    ProbeKeymap,
     Quit,
 }
 /// Estado que lee la ventana.
@@ -310,14 +311,148 @@ fn save_settings(dir: &Path, s: &Settings) -> Result<(), String> {
     let data = serde_json::to_vec_pretty(s).map_err(|e| format!("no se pudieron serializar los ajustes: {e}"))?;
     atomic_write(&dir.join("settings.json"), &data)
 }
-pub fn log(dir: &Path, msg: &str) {
-    let p = dir.join("k673-tray.log");
-    if fs::metadata(&p).map(|m| m.len() > 200_000).unwrap_or(false) {
-        let _ = fs::remove_file(&p);
+struct LogThrottleEntry {
+    last_logged: Instant,
+    suppressed: u64,
+    suppression_started: Option<Instant>,
+    last_suppressed_message: Option<String>,
+}
+static LOG_THROTTLE: OnceLock<Mutex<HashMap<String, LogThrottleEntry>>> = OnceLock::new();
+static LOG_SESSION_STARTED: OnceLock<()> = OnceLock::new();
+
+fn begin_log_session(dir: &Path) {
+    LOG_SESSION_STARTED.get_or_init(|| {
+        let path = dir.join("k673-tray.log");
+        if fs::metadata(&path).map(|meta| meta.len() > 0).unwrap_or(false) {
+            let previous = dir.join("k673-tray.log.1");
+            let _ = fs::remove_file(&previous);
+            let _ = fs::rename(&path, previous);
+        }
+        append_log_line(dir, "=== Nueva sesión de K673 Studio ===");
+    });
+}
+
+fn log_throttle_key(path: &Path, msg: &str) -> (String, Duration) {
+    let (category, cooldown) = if msg.starts_with("Sesión finalizada:") {
+        ("Resumen de sesión".to_owned(), Duration::from_secs(1))
+    } else if msg.starts_with("Perf UI:") {
+        ("Perf UI".to_owned(), Duration::from_secs(60))
+    } else if msg.starts_with("Perf ") {
+        (msg.split(':').next().unwrap_or(msg).to_owned(), Duration::from_secs(60))
+    } else if msg.starts_with("DIAG EN VIVO:") {
+        ("DIAG EN VIVO".to_owned(), Duration::from_secs(12))
+    } else if msg.starts_with("Captura de audio recuperada") {
+        ("Audio/WASAPI recovery".to_owned(), Duration::from_secs(1))
+    } else if msg.starts_with("La captura de audio se quedó sin datos")
+        || msg.starts_with("Captura de audio interrumpida")
+        || msg.starts_with("Captura de audio sin señal")
+    {
+        ("Audio/WASAPI outage".to_owned(), Duration::from_secs(60))
+    } else if msg.contains("HidD_SetFeature")
+        || msg.starts_with("Se interrumpió el envío USB")
+        || msg.starts_with("USB/HID:")
+    {
+        ("USB/HID".to_owned(), Duration::from_secs(30))
+    } else {
+        (msg.to_owned(), Duration::from_secs(30))
+    };
+    (format!("{}|{category}", path.display()), cooldown)
+}
+
+fn append_log_line(dir: &Path, msg: &str) {
+    let path = dir.join("k673-tray.log");
+    if fs::metadata(&path).map(|meta| meta.len() > 256_000).unwrap_or(false) {
+        let previous = dir.join("k673-tray.log.1");
+        let _ = fs::remove_file(&previous);
+        let _ = fs::rename(&path, previous);
     }
-    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(p) {
-        let _ = writeln!(f, "{secs} {msg}");
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(file, "{secs} {msg}");
+    }
+}
+
+pub fn log(dir: &Path, msg: &str) {
+    begin_log_session(dir);
+    let path = dir.join("k673-tray.log");
+    let (key, cooldown) = log_throttle_key(&path, msg);
+    let now = Instant::now();
+    let throttle = LOG_THROTTLE.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut summary = None;
+
+    if let Ok(mut entries) = throttle.lock() {
+        if let Some(entry) = entries.get_mut(&key) {
+            if now.duration_since(entry.last_logged) < cooldown {
+                entry.suppressed += 1;
+                entry.suppression_started.get_or_insert(now);
+                entry.last_suppressed_message = Some(msg.to_owned());
+                return;
+            }
+            if entry.suppressed > 0 {
+                let elapsed = entry.suppression_started
+                    .map(|started| now.duration_since(started).as_secs())
+                    .unwrap_or(0);
+                summary = Some(format!(
+                    "Resumen de logs: se agruparon {} repeticiones en {}s. Último detalle: {}",
+                    entry.suppressed,
+                    elapsed.max(1),
+                    entry.last_suppressed_message.as_deref().unwrap_or(msg)
+                ));
+            }
+            entry.last_logged = now;
+            entry.suppressed = 0;
+            entry.suppression_started = None;
+            entry.last_suppressed_message = None;
+        } else {
+            entries.insert(key, LogThrottleEntry {
+                last_logged: now,
+                suppressed: 0,
+                suppression_started: None,
+                last_suppressed_message: None,
+            });
+        }
+        if entries.len() > 256 {
+            entries.retain(|_, entry| {
+                now.duration_since(entry.last_logged) < Duration::from_secs(600)
+                    || entry.suppressed > 0
+            });
+        }
+    }
+    if let Some(summary) = summary {
+        append_log_line(dir, &summary);
+    }
+    append_log_line(dir, msg);
+}
+
+fn flush_suppressed_logs(dir: &Path) {
+    let prefix = format!("{}|", dir.join("k673-tray.log").display());
+    let throttle = LOG_THROTTLE.get_or_init(|| Mutex::new(HashMap::new()));
+    let now = Instant::now();
+    let mut summaries = Vec::new();
+    if let Ok(mut entries) = throttle.lock() {
+        for (key, entry) in entries.iter_mut() {
+            if key.starts_with(&prefix) && entry.suppressed > 0 {
+                let elapsed = entry.suppression_started
+                    .map(|started| now.duration_since(started).as_secs())
+                    .unwrap_or(0);
+                summaries.push(format!(
+                    "Resumen al cerrar sesión: {} repeticiones agrupadas en {}s. Último detalle: {}",
+                    entry.suppressed,
+                    elapsed.max(1),
+                    entry.last_suppressed_message.as_deref().unwrap_or("sin detalle")
+                ));
+                entry.suppressed = 0;
+                entry.suppression_started = None;
+                entry.last_suppressed_message = None;
+                entry.last_logged = now;
+            }
+        }
+    }
+    for summary in summaries {
+        append_log_line(dir, &summary);
     }
 }
 
@@ -356,6 +491,16 @@ struct Live {
     base: Vec<u8>,
     errs: u32,
     frames: u64,
+    started: Instant,
+    last_diag: Instant,
+    last_diag_frames: u64,
+    samples: u64,
+    render_ms_total: f64,
+    hid_ms_total: f64,
+    send_errors_total: u64,
+    key_events_received: u64,
+    device_info: String,
+    last_usb_error: Option<String>,
 }
 struct Worker {
     rx: Receiver<Cmd>,
@@ -431,11 +576,12 @@ impl Worker {
                 }
             }
             Cmd::Start => self.start(),
-            Cmd::Stop => self.stop(),
+            Cmd::Stop => self.stop_with_reason("solicitud desde la interfaz"),
             Cmd::Ping => self.preview_until = Instant::now() + Duration::from_millis(700),
             Cmd::Recover => self.recover(),
+            Cmd::ProbeKeymap => self.probe_keymap(),
             Cmd::Quit => {
-                self.stop();
+                self.stop_with_reason("cierre de la aplicación");
                 if let Err(e) = save_settings(&self.dir, &self.s) {
                     log(&self.dir, &format!("no se pudieron guardar los ajustes al salir: {e}"));
                 }
@@ -472,15 +618,24 @@ impl Worker {
         }
         match self.try_start() {
             Ok(l) => {
+                let interface = l.device_info.clone();
                 self.live = Some(l);
                 self.shared.lock().unwrap().running = true;
-                self.say(format!("En vivo: {}", self.name()));
+                self.say(format!(
+                    "En vivo: {} | preset={} | objetivo={} FPS | captura_audio={} | entrada_teclas=Raw Input | interfaz=[{}]",
+                    self.name(),
+                    self.s.preset,
+                    self.s.fps.clamp(1, 120),
+                    if self.needs_audio() { "sí" } else { "no" },
+                    interface
+                ));
             }
             Err(e) => self.say(format!("No se pudo iniciar: {e}")),
         }
     }
     fn try_start(&mut self) -> Result<Live, String> {
         let mut dev = (self.opener)()?;
+        let device_info = dev.diagnostic_info();
         let base = proto::query(&mut *dev, &proto::CONFIG_Q)?;
         save_base(&self.dir, &base)?;
         let entered = proto::live_config(&base).and_then(|c| proto::write_config_verified(&mut *dev, &c));
@@ -500,7 +655,23 @@ impl Worker {
         self.next = Instant::now();
         self.stat_t = Instant::now();
         self.stat_n = 0;
-        Ok(Live { dev, base, errs: 0, frames: 0 })
+        let now = Instant::now();
+        Ok(Live {
+            dev,
+            base,
+            errs: 0,
+            frames: 0,
+            started: now,
+            last_diag: now,
+            last_diag_frames: 0,
+            samples: 0,
+            render_ms_total: 0.0,
+            hid_ms_total: 0.0,
+            send_errors_total: 0,
+            key_events_received: 0,
+            device_info,
+            last_usb_error: None,
+        })
     }
     /// Un cuadro: se calcula, se muestra en la vista previa y, si hay modo en vivo, se manda al teclado.
     fn tick(&mut self) {
@@ -529,6 +700,9 @@ impl Worker {
         let mut pressed_keys = Vec::new();
         while let Ok(usage) = self.key_rx.try_recv() {
             if let Some(index) = self.key_map[usage as usize] {
+                if let Some(live) = self.live.as_mut() {
+                    live.key_events_received = live.key_events_received.saturating_add(1);
+                }
                 if delay.is_zero() {
                     pressed_keys.push(index);
                 } else {
@@ -605,6 +779,10 @@ impl Worker {
         }
 
         let mut fail = None;
+        if let Some(live) = self.live.as_mut() {
+            live.samples = live.samples.saturating_add(1);
+            live.render_ms_total += engine_ns as f64 / 1_000_000.0;
+        }
         let hid_started = Instant::now();
         if let Some(l) = self.live.as_mut() {
             match proto::send_stream(&mut *l.dev, &data) {
@@ -615,6 +793,11 @@ impl Worker {
                 }
                 Err(e) => {
                     l.errs += 1;
+                    l.send_errors_total = l.send_errors_total.saturating_add(1);
+                    l.last_usb_error = Some(e.clone());
+                    if l.errs == 1 {
+                        log(&self.dir, &format!("USB/HID: primera escritura fallida; se esperan 3 errores consecutivos antes de detener. detalle={e}"));
+                    }
                     if l.errs >= 3 {
                         fail = Some(e);
                     }
@@ -622,9 +805,11 @@ impl Worker {
             }
         }
         let hid_ns = hid_started.elapsed().as_nanos();
-        if let Some(e) = fail {
-            self.say(format!("Se detuvo por errores de envio: {e}"));
-            self.stop();
+        if let Some(live) = self.live.as_mut() {
+            live.hid_ms_total += hid_ns as f64 / 1_000_000.0;
+        }
+        if let Some(error) = fail {
+            self.stop_with_reason(&format!("fallo de envío USB tras 3 errores consecutivos: {error}"));
             return;
         }
 
@@ -672,18 +857,117 @@ impl Worker {
             self.status(format!("En vivo: {} ({r:.0} cuadros por segundo)", self.name()));
         }
 
+        self.log_live_diagnostics();
         park_timeout(self.next.saturating_duration_since(Instant::now()));
     }
-    fn stop(&mut self) {
-        let Some(mut l) = self.live.take() else { return };
+    fn stop_with_reason(&mut self, reason: &str) {
+        let Some(live) = self.live.take() else { return };
         sleep(Duration::from_millis(100));
-        let msg = match self.restore_device(l.dev, &l.base) {
-            Ok(()) => format!("Detenido ({} cuadros). Configuracion restaurada y verificada", l.frames),
-            Err(e) => format!("No se pudo restaurar ({e}). Conecta el K673 y usa Restaurar configuracion anterior"),
+        let elapsed = live.started.elapsed().as_secs_f64();
+        let fps = if elapsed > 0.0 { live.frames as f64 / elapsed } else { 0.0 };
+        let render = if live.samples > 0 { live.render_ms_total / live.samples as f64 } else { 0.0 };
+        let hid = if live.samples > 0 { live.hid_ms_total / live.samples as f64 } else { 0.0 };
+        let audio = self.audio.as_ref()
+            .map(|stream| stream.diagnostic_summary())
+            .unwrap_or_else(|| if self.needs_audio() { "sin_stream".into() } else { "no requerido".into() });
+        let restoration = match self.restore_device(live.dev, &live.base) {
+            Ok(()) => "verificada".to_owned(),
+            Err(error) => format!("fallida: {error}"),
         };
         self.shared.lock().unwrap().running = false;
-        self.say(msg);
+        self.say(format!(
+            "Sesión finalizada: causa={reason}; preset={} duración={:.1}s cuadros_ok={} fps_prom={:.1} render_prom={:.2}ms HID_prom={:.2}ms errores_USB={} pulsaciones_recibidas={} interfaz=[{}] último_error_USB={} audio=[{}] restauración={restoration}",
+            self.s.preset,
+            elapsed,
+            live.frames,
+            fps,
+            render,
+            hid,
+            live.send_errors_total,
+            live.key_events_received,
+            live.device_info,
+            live.last_usb_error.as_deref().unwrap_or("ninguno"),
+            audio
+        ));
+        flush_suppressed_logs(&self.dir);
     }
+
+    fn stop(&mut self) {
+        self.stop_with_reason("detención solicitada");
+    }
+
+    fn log_live_diagnostics(&mut self) {
+        let now = Instant::now();
+        let audio = self.audio.as_ref()
+            .map(|stream| stream.diagnostic_summary())
+            .unwrap_or_else(|| if self.needs_audio() { "sin_stream".into() } else { "no requerido".into() });
+        let summary = {
+            let Some(live) = self.live.as_mut() else { return };
+            if now.duration_since(live.last_diag) < Duration::from_secs(15) {
+                return;
+            }
+            let span = now.duration_since(live.last_diag).as_secs_f64().max(0.001);
+            let fps = live.frames.saturating_sub(live.last_diag_frames) as f64 / span;
+            let samples = live.samples.max(1) as f64;
+            let render = live.render_ms_total / samples;
+            let hid = live.hid_ms_total / samples;
+            live.last_diag = now;
+            live.last_diag_frames = live.frames;
+            live.samples = 0;
+            live.render_ms_total = 0.0;
+            live.hid_ms_total = 0.0;
+            format!(
+                "DIAG EN VIVO: preset={} tiempo={:.1}s cuadros_ok={} fps_real={:.1} render={:.2}ms HID={:.2}ms errores_USB={} pulsaciones_recibidas={} interfaz=[{}] último_error={} audio=[{}]",
+                self.s.preset,
+                now.duration_since(live.started).as_secs_f64(),
+                live.frames,
+                fps,
+                render,
+                hid,
+                live.send_errors_total,
+                live.key_events_received,
+                live.device_info,
+                live.last_usb_error.as_deref().unwrap_or("ninguno"),
+                audio
+            )
+        };
+        log(&self.dir, &summary);
+    }
+
+
+    /// Diagnóstico de solo lectura. No modifica el keymap ni el bloque de configuración.
+    fn probe_keymap(&mut self) {
+        if self.live.is_some() {
+            return self.say("Detené el modo en vivo antes de comprobar el remapeo");
+        }
+        let result = (self.opener)().and_then(|mut dev| {
+            let base = proto::query_keymap(&mut *dev, 0)?;
+            let base_keys = proto::keymap_basic_key_count(&base);
+            if base_keys < 20 {
+                return Err(format!(
+                    "el K673 respondió a la consulta, pero el mapa base no parece válido ({base_keys} códigos HID reconocibles)"
+                ));
+            }
+            match proto::query_keymap(&mut *dev, 1) {
+                Ok(function) => {
+                    let fn_keys = proto::keymap_basic_key_count(&function);
+                    Ok(format!(
+                        "K673 detectado. Las capas base y Fn se leyeron correctamente: 512 bytes cada una, {base_keys} y {fn_keys} códigos HID. Todavía no se habilitaron escrituras."
+                    ))
+                }
+                Err(error) if error.contains("marcador 5A A5") => Ok(format!(
+                    "K673 detectado. La capa base respondió correctamente ({base_keys} códigos HID). La consulta Fn devolvió una trama pero no el marcador 5A A5, así que esa capa no está validada para este firmware. No se modificó nada."
+                )),
+                Err(error) => Ok(format!(
+                    "K673 detectado y capa base leída ({base_keys} códigos HID). No se pudo validar la capa Fn: {error}. No se modificó nada."
+                )),
+            }
+        });
+        self.say(result.unwrap_or_else(|error| format!(
+            "No se pudo validar el mapa base del K673: {error}. No se modificó nada"
+        )));
+    }
+
     /// Solo a pedido del usuario: nunca escribe al conectar. Solo si la configuracion actual todavia tiene los cambios del modo en vivo.
     fn recover(&mut self) {
         if self.live.is_some() {
@@ -763,7 +1047,7 @@ pub fn run(rx: Receiver<Cmd>, opener: Opener, dir: PathBuf, shared: Arc<Mutex<Sh
         w.tick();
     }
     w.key_input_enabled.store(false, Ordering::Release);
-    w.stop();
+    w.stop_with_reason("fin del hilo de trabajo");
     let mut sh = w.shared.lock().unwrap();
     sh.done = true;
     drop(sh);

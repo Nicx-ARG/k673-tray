@@ -1289,6 +1289,23 @@ impl App {
                         appearance.add_space(10.0);
 
                         card(system, |ui| {
+                            ui.label(RichText::new("Configuración del teclado").size(15.0).strong().color(palette.text));
+                            ui.label(RichText::new("Comprobar remapeo de teclas").size(13.0).strong().color(palette.text));
+                            ui.label(RichText::new("Consulta las capas base y Fn del firmware por USB. Es una prueba de lectura: no cambia ninguna tecla ni guarda nada en el teclado.").size(11.0).color(palette.muted));
+                            ui.add_space(6.0);
+                            ui.add_enabled_ui(!running, |ui| {
+                                if ui.button("Comprobar compatibilidad").clicked() {
+                                    let _ = self.tx.send(Cmd::ProbeKeymap);
+                                }
+                            });
+                            if running {
+                                ui.label(RichText::new("Detené el modo en vivo para liberar la conexión USB.").size(10.5).color(palette.muted));
+                            }
+                            ui.label(RichText::new("El editor de remapeo y las macros se habilitarán únicamente cuando el protocolo de este firmware esté confirmado.").size(10.5).color(palette.muted));
+                        });
+                        system.add_space(10.0);
+
+                        card(system, |ui| {
                             ui.label(RichText::new("Actualizaciones").size(15.0).strong().color(palette.text));
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(
