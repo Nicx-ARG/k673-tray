@@ -54,6 +54,51 @@ impl KeyAction {
     }
 }
 
+/// Formato de borrador local. No es un formato de firmware.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct KeymapDraftFile {
+    pub format: String,
+    pub version: u32,
+    pub layer: usize,
+    pub entry_size: usize,
+    pub entries: Vec<[u8; 4]>,
+    pub raw_hex: String,
+}
+
+impl KeymapDraftFile {
+    pub fn new(layer: usize, entries: &[RawEntry]) -> Self {
+        let raw_hex = entries.iter().flat_map(|entry| entry.0)
+            .map(|byte| format!("{byte:02X}")).collect::<String>();
+        Self {
+            format: "k673-keymap-draft".into(),
+            version: 1,
+            layer,
+            entry_size: 4,
+            entries: entries.iter().map(|entry| entry.0).collect(),
+            raw_hex,
+        }
+    }
+
+    pub fn validate(self, expected_layer: usize, expected_len: usize) -> Result<Vec<RawEntry>, String> {
+        if self.format != "k673-keymap-draft" || self.version != 1 || self.entry_size != 4 {
+            return Err("formato o versión de borrador no compatible".into());
+        }
+        if self.layer != expected_layer {
+            return Err("el borrador pertenece a otra capa".into());
+        }
+        if self.entries.is_empty() || self.entries.len() > 144 || self.entries.len() != expected_len {
+            return Err("la cantidad de registros no coincide con la matriz leída".into());
+        }
+        let entries: Vec<RawEntry> = self.entries.into_iter().map(RawEntry).collect();
+        let expected_hex = entries.iter().flat_map(|entry| entry.0)
+            .map(|byte| format!("{byte:02X}")).collect::<String>();
+        if self.raw_hex != expected_hex {
+            return Err("el volcado hexadecimal no coincide con los registros".into());
+        }
+        Ok(entries)
+    }
+}
+
 /// Documento editable en memoria. No contiene un handle HID ni capacidad
 /// para escribir en el teclado. Los registros se conservan byte por byte.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -155,6 +200,24 @@ mod tests {
         assert_eq!(RawEntry([8, 0, 0, 0]).decode_known(), KeyAction::Fn);
         assert_eq!(RawEntry([9, 0, 0, 1]).decode_known(), KeyAction::Raw([9, 0, 0, 1]));
         assert_eq!(RawEntry([5, 0, 0, 0]).decode_known(), KeyAction::Raw([5, 0, 0, 0]));
+    }
+
+    #[test]
+    fn draft_file_validates_version_layer_length_and_hex_integrity() {
+        let entries = vec![RawEntry([0, 0, 0, 4]), RawEntry([0x77, 1, 2, 3])];
+        let draft = KeymapDraftFile::new(2, &entries);
+        let json = serde_json::to_vec(&draft).unwrap();
+        let parsed: KeymapDraftFile = serde_json::from_slice(&json).unwrap();
+        assert_eq!(parsed.validate(2, 2).unwrap(), entries);
+
+        let wrong_layer = KeymapDraftFile::new(1, &entries);
+        assert!(wrong_layer.validate(2, 2).is_err());
+        let mut tampered = KeymapDraftFile::new(2, &entries);
+        tampered.raw_hex.push_str("00");
+        assert!(tampered.validate(2, 2).is_err());
+        let mut wrong_version = KeymapDraftFile::new(2, &entries);
+        wrong_version.version = 9;
+        assert!(wrong_version.validate(2, 2).is_err());
     }
 
     #[test]
