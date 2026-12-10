@@ -892,8 +892,7 @@ fn draw_keymap_keyboard_canvas(
             key_rect,
             ui.id().with(("keymap-physical-key", key.label.as_str())),
             Sense::click(),
-        );
-        response.on_hover_text(format!("{} · índice de matriz {}", key.label, matrix_index));
+        ).on_hover_text(format!("{} · índice de matriz {}", key.label, matrix_index));
         if response.clicked() {
             *selected_index = matrix_index;
         }
