@@ -81,6 +81,8 @@ pub struct KeyInputStats {
     pub key_presses: u64,
     pub read_errors: u64,
     pub last_report: Option<Instant>,
+    pub last_key_code: Option<u8>,
+    pub last_key: Option<String>,
     pub device_path: Option<String>,
     pub last_error: Option<String>,
 }
@@ -90,11 +92,13 @@ impl KeyInputStats {
             .map(|at| format!("{}ms", at.elapsed().as_millis()))
             .unwrap_or_else(|| "sin_reportes".into());
         format!(
-            "aperturas={} fallos_apertura={} reportes={} teclas={} errores_lectura={} ultimo_reporte={} interfaz={} ultimo_error={}",
+            "aperturas={} fallos_apertura={} reportes={} teclas={} ultima_tecla={} codigo_HID={} errores_lectura={} ultimo_reporte={} interfaz={} ultimo_error={}",
             self.open_attempts,
             self.open_failures,
             self.reports,
             self.key_presses,
+            self.last_key.as_deref().unwrap_or("ninguna"),
+            self.last_key_code.map(|code| format!("0x{code:02X}")).unwrap_or_else(|| "ninguno".into()),
             self.read_errors,
             age,
             self.device_path.as_deref().unwrap_or("ninguna"),
@@ -194,29 +198,24 @@ pub fn key_events() -> (Receiver<String>, Arc<AtomicBool>, Arc<Mutex<KeyInputSta
                 state.reports += 1;
                 state.last_report = Some(Instant::now());
             }
-            let base = if count >= 9 { 1 } else { 0 };
-            if count < base + 3 { continue; }
-            let mut current = HashSet::<u8>::new();
-            let modifiers = report[base];
-            for bit in 0..8 {
-                if modifiers & (1 << bit) != 0 {
-                    current.insert(0xE0 + bit as u8);
-                }
-            }
-            for code in report[base + 2..count.min(base + 8)].iter().copied() {
-                if code >= 0x04 { current.insert(code); }
-            }
+            let Some(current) = decode_keyboard_report(&report[..count]) else { continue };
             let mut presses = 0u64;
+            let mut last_key = None;
             for code in current.difference(&previous).copied() {
                 if let Some(label) = keyboard_label(code) {
                     if tx.try_send(label.to_owned()).is_ok() {
                         presses += 1;
+                        last_key = Some((code, label.to_owned()));
                     }
                 }
             }
             if presses > 0 {
                 if let Ok(mut state) = thread_stats.lock() {
                     state.key_presses += presses;
+                    if let Some((code, label)) = last_key {
+                        state.last_key_code = Some(code);
+                        state.last_key = Some(label);
+                    }
                 }
             }
             previous = current;
@@ -225,6 +224,53 @@ pub fn key_events() -> (Receiver<String>, Arc<AtomicBool>, Arc<Mutex<KeyInputSta
     #[cfg(not(target_os = "windows"))]
     drop(tx);
     (rx, enabled, stats)
+}
+
+/// Decodifica reportes HID de teclado con o sin Report ID.
+fn decode_keyboard_report(report: &[u8]) -> Option<HashSet<u8>> {
+    let has_report_id = report.len() >= 9
+        || (report.len() == 8 && report.first().copied() == Some(REPORT_ID));
+    let base = usize::from(has_report_id);
+    if report.len() < base + 3 {
+        return None;
+    }
+
+    let mut current = HashSet::<u8>::new();
+    let modifiers = report[base];
+    for bit in 0..8 {
+        if modifiers & (1 << bit) != 0 {
+            current.insert(0xE0 + bit as u8);
+        }
+    }
+    for code in report[base + 2..report.len().min(base + 8)].iter().copied() {
+        if code >= 0x04 {
+            current.insert(code);
+        }
+    }
+    Some(current)
+}
+
+#[cfg(test)]
+mod report_tests {
+    use super::decode_keyboard_report;
+
+    #[test]
+    fn decodes_keyboard_report_with_report_id_six_and_seven_data_bytes() {
+        let keys = decode_keyboard_report(&[6, 2, 0, 0x04, 0x05, 0, 0, 0]).unwrap();
+        assert!(keys.contains(&0xE1));
+        assert!(keys.contains(&0x04));
+        assert!(keys.contains(&0x05));
+        assert_eq!(keys.len(), 3);
+    }
+
+    #[test]
+    fn decodes_boot_report_without_report_id() {
+        let keys = decode_keyboard_report(&[2, 0, 0x04, 0x05, 0, 0, 0, 0]).unwrap();
+        assert!(keys.contains(&0xE1));
+        assert!(keys.contains(&0x04));
+        assert!(keys.contains(&0x05));
+        assert_eq!(keys.len(), 3);
+    }
 }
 
 fn keyboard_label(code: u8) -> Option<&'static str> {

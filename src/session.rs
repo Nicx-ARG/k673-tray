@@ -765,15 +765,17 @@ impl Worker {
         }
         match self.try_start() {
             Ok(l) => {
+                let interface = l.device_info.clone();
                 self.live = Some(l);
                 self.shared.lock().unwrap().running = true;
                 self.say(format!(
-                    "En vivo: {} | preset={} | objetivo={} FPS | captura_audio={} | entrada_teclas={}",
+                    "En vivo: {} | preset={} | objetivo={} FPS | captura_audio={} | entrada_teclas={} | interfaz=[{}]",
                     self.name(),
                     self.s.preset,
                     self.s.fps.clamp(8, MAX_LIVE_FPS),
                     if self.needs_audio() { "sí" } else { "no" },
-                    if self.needs_key_events() { "sí" } else { "no" }
+                    if self.needs_key_events() { "sí" } else { "no" },
+                    interface
                 ));
             }
             Err(e) => self.say(format!("No se pudo iniciar: {e}")),
@@ -992,6 +994,13 @@ impl Worker {
         let avg_hid = if live.total_samples > 0 {
             live.hid_ms_total_all / live.total_samples as f64
         } else { 0.0 };
+        let keyboard_input = self.key_input_stats
+            .lock()
+            .map(|state| state.summary())
+            .unwrap_or_else(|_| "estadísticas_bloqueadas".into());
+        let audio = self.audio.as_ref()
+            .map(|stream| stream.diagnostic_summary())
+            .unwrap_or_else(|| "sin_stream".into());
 
         let (restore_state, restore_detail) = match self.restore_device(live.dev, &live.base) {
             Ok(()) => ("verificada", "correcta".to_owned()),
@@ -999,7 +1008,7 @@ impl Worker {
         };
         self.shared.lock().unwrap().running = false;
         self.say(format!(
-            "Sesión finalizada: causa={reason}; preset={} duración={:.1}s cuadros_ok={} fps_prom={:.1} render_prom={:.2}ms HID_prom={:.2}ms errores_USB={} reconexiones={} último_error_USB={} restauración={restore_state} ({restore_detail})",
+            "Sesión finalizada: causa={reason}; preset={} duración={:.1}s cuadros_ok={} fps_prom={:.1} render_prom={:.2}ms HID_prom={:.2}ms errores_USB={} reconexiones={} interfaz=[{}] último_error_USB={} audio=[{}] entrada_teclas=[{}] restauración={restore_state} ({restore_detail})",
             self.s.preset,
             elapsed,
             live.frames,
@@ -1008,7 +1017,10 @@ impl Worker {
             avg_hid,
             live.send_errors_total,
             live.reconnects,
-            live.last_usb_error.as_deref().unwrap_or("ninguno")
+            live.device_info,
+            live.last_usb_error.as_deref().unwrap_or("ninguno"),
+            audio,
+            keyboard_input
         ));
         flush_suppressed_logs(&self.dir);
     }
