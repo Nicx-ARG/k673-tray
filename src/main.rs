@@ -411,6 +411,7 @@ struct App {
     update_downloaded: Option<PathBuf>,
     window_hidden: bool,
     settings_open: bool,
+    selected_keymap_layer: usize,
     scale_dragging: bool,
     preset_filter: String,
     preview_drag_origin: Option<u32>,
@@ -1149,7 +1150,7 @@ impl App {
         let applied_theme = format!("{}:{}", s.theme, s.glass_mode);
         Ok(App {
             sent:s.clone(), s, shared, tx, handle:Some(handle), presets, keys, dir,
-            pending, last_status:String::new(), window_hidden:false, settings_open:false, scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None, preview_height_drag:None, applied_theme, last_preview_ping:Instant::now(),
+            pending, last_status:String::new(), window_hidden:false, settings_open:false, selected_keymap_layer:0, scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None, preview_height_drag:None, applied_theme, last_preview_ping:Instant::now(),
             ui_perf_since:Instant::now(), ui_perf_frames:0, ui_perf_total_ns:0, ui_perf_max_ns:0,
             update_tx, update_rx, update_busy:false, update_status:String::new(),
             update_available:None, update_downloaded:None,
@@ -1509,7 +1510,46 @@ impl App {
                             if running {
                                 ui.label(RichText::new("Detené el modo en vivo para liberar la conexión USB.").size(10.5).color(palette.muted));
                             }
-                            ui.label(RichText::new("El editor de remapeo y las macros se habilitarán únicamente cuando el protocolo de este firmware esté confirmado.").size(10.5).color(palette.muted));
+                            let layer_names = ["Base", "Fn1", "Fn2", "Tap"];
+                            ui.add_space(8.0);
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new("Matriz leída").size(12.0).strong().color(palette.text));
+                                egui::ComboBox::from_id_salt("keymap_inspector_layer")
+                                    .selected_text(layer_names[self.selected_keymap_layer.min(3)])
+                                    .show_ui(ui, |ui| {
+                                        for (index, name) in layer_names.iter().enumerate() {
+                                            ui.selectable_value(&mut self.selected_keymap_layer, index, *name);
+                                        }
+                                    });
+                            });
+                            if let Some(Some(bytes)) = keymap_layers.get(self.selected_keymap_layer) {
+                                match crate::keymap::decode_matrix(bytes) {
+                                    Ok(entries) => {
+                                        let empty = entries.iter().filter(|entry| entry.is_empty()).count();
+                                        ui.label(RichText::new(format!("{} registros · {} vacíos · {} no vacíos", entries.len(), empty, entries.len() - empty)).size(10.5).color(palette.muted));
+                                        egui::ScrollArea::vertical().max_height(190.0).auto_shrink([false, false]).show(ui, |ui| {
+                                            egui::Grid::new("keymap_raw_inspector").striped(true).num_columns(3).show(ui, |ui| {
+                                                ui.label(RichText::new("Índice").strong().size(10.5));
+                                                ui.label(RichText::new("Bytes").strong().size(10.5));
+                                                ui.label(RichText::new("Estado").strong().size(10.5));
+                                                ui.end_row();
+                                                for (index, entry) in entries.iter().enumerate() {
+                                                    ui.monospace(format!("{index:03}"));
+                                                    ui.monospace(format!("{:02X} {:02X} {:02X} {:02X}", entry.0[0], entry.0[1], entry.0[2], entry.0[3]));
+                                                    ui.label(if entry.is_empty() { "Vacío" } else { "Sin interpretar" });
+                                                    ui.end_row();
+                                                }
+                                            });
+                                        });
+                                    }
+                                    Err(error) => {
+                                        ui.label(RichText::new(format!("No se puede mostrar la matriz: {error}")).color(palette.muted));
+                                    }
+                                }
+                            } else {
+                                ui.label(RichText::new("Todavía no hay datos. Ejecutá «Comprobar compatibilidad» para leer las matrices.").size(10.5).color(palette.muted));
+                            }
+                            ui.label(RichText::new("Inspector de solo lectura. Los registros todavía no se traducen a nombres de teclas y no se envían cambios al dispositivo.").size(10.5).color(palette.muted));
                         });
                         system.add_space(10.0);
 
