@@ -106,13 +106,6 @@ pub fn keymap_has_marker(data: &[u8]) -> bool {
     data.len() == KEYMAP_LEN && data[KEYMAP_LEN - 2..] == [0x5a, 0xa5]
 }
 
-/// Cuenta entradas HID plausibles, sin interpretar el layout.
-pub fn keymap_basic_key_count(data: &[u8]) -> usize {
-    data.chunks_exact(4)
-        .filter(|entry| entry[0] == 0 && entry[2] == 0 && (0x04..=0x73).contains(&entry[3]))
-        .count()
-}
-
 fn header(cmd: u8, arg: u8, len: usize) -> [u8; 8] {
     [REPORT_ID, cmd, arg, 0, 1, 0, (len & 255) as u8, (len >> 8) as u8]
 }
