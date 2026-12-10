@@ -4,7 +4,7 @@
 //! documentados por el análisis de CDevG5KB. La semántica completa de cada
 //! byte todavía no está verificada, por lo que este módulo no inventa acciones.
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RawEntry(pub [u8; 4]);
 
 impl RawEntry {
@@ -15,7 +15,7 @@ impl RawEntry {
 
 /// Documento editable en memoria. No contiene un handle HID ni capacidad
 /// para escribir en el teclado. Los registros se conservan byte por byte.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct KeymapDocument {
     pub layers: Vec<Vec<RawEntry>>,
 }
