@@ -1,6 +1,6 @@
 # K673 en vivo
 
-App de Windows en Rust, con ventana y vista previa, que manda al Redragon K673SP (por cable USB) presets en vivo propios y reactivos al audio. No usa navegador. El editor por tecla y los perfiles siguen en la página web.
+App de Windows en Rust, con ventana y vista previa, que manda al Redragon K673SP (por cable USB) presets en vivo propios y reactivos al audio. No usa navegador. El editor RGB por tecla y los perfiles de color siguen en la página web. Preferencias incluye un editor experimental de matrices de remapeo, todavía sin escritura al teclado.
 
 ## Cómo conseguir el .exe (sin instalar nada en tu PC)
 1. Entrá a tu repositorio de GitHub, borrá los archivos de la versión anterior (o creá un repositorio nuevo) y subí todo el contenido de esta carpeta con **Add file > Upload files**, incluida la carpeta `.github`. Si `.github` no se sube, creá `.github/workflows/build.yml` con **Add file > Create new file** y pegá el contenido de ese archivo.
@@ -22,6 +22,14 @@ App de Windows en Rust, con ventana y vista previa, que manda al Redragon K673SP
 - El audio es lo que suena por la salida de audio predeterminada (incluye notificaciones y Discord).
 - Si la app se cerró a la fuerza en medio del modo en vivo, aparece **Restaurar configuración anterior**. No escribe nada si la configuración actual no tiene los cambios del modo en vivo. Al detener normalmente, si Windows perdió el handle USB, la app vuelve a abrir el K673 y reintenta la restauración. Si el teclado sigue desconectado, conserva la copia anterior para que puedas recuperarla al reconectarlo.
 - Windows puede mostrar un aviso de SmartScreen porque el `.exe` no está firmado.
+
+
+## Inspector experimental de remapeo
+
+En Preferencias > Configuración del teclado podés consultar las cuatro capas del firmware (Base, Fn1, Fn2 y Tap). La matriz lógica muestra cada registro de cuatro bytes, permite editar un borrador hexadecimal con deshacer/rehacer y guardarlo o cargarlo como JSON local. La navegación por índices todavía no representa el teclado físico, porque el mapa completo de índices OEM está pendiente de reconstrucción.
+
+**Esta función todavía no escribe en el teclado.** Los borradores son archivos de trabajo locales, no perfiles aplicables ni archivos de firmware. La escritura permanece deshabilitada hasta validar el mapa físico y completar el encoder de acciones.
+
 
 ## Presets
 
