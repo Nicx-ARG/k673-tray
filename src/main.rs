@@ -29,18 +29,166 @@ const SUCCESS: Color32 = Color32::from_rgb(42, 145, 82);
 const DANGER: Color32 = Color32::from_rgb(176, 58, 58);
 
 #[derive(Clone, Copy)]
-struct ThemePalette { accent:Color32, text:Color32, muted:Color32, background:Color32, sidebar:Color32, card:Color32, border:Color32, selected:Color32 }
-fn theme_palette(theme:&str)->ThemePalette {
+struct ThemePalette {
+    accent: Color32,
+    text: Color32,
+    muted: Color32,
+    background: Color32,
+    sidebar: Color32,
+    card: Color32,
+    border: Color32,
+    selected: Color32,
+    light: bool,
+}
+
+fn make_palette(
+    accent: [u8; 3],
+    text: [u8; 3],
+    muted: [u8; 3],
+    background: [u8; 3],
+    sidebar: [u8; 3],
+    card: [u8; 3],
+    border: [u8; 3],
+    selected: [u8; 3],
+    light: bool,
+) -> ThemePalette {
+    let color = |rgb: [u8; 3]| Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+    ThemePalette {
+        accent: color(accent),
+        text: color(text),
+        muted: color(muted),
+        background: color(background),
+        sidebar: color(sidebar),
+        card: color(card),
+        border: color(border),
+        selected: color(selected),
+        light,
+    }
+}
+
+fn theme_palette(theme: &str) -> ThemePalette {
     match theme {
-        "carbon" => ThemePalette { accent:Color32::from_rgb(190,190,195), text:Color32::from_rgb(245,245,247), muted:Color32::from_rgb(145,145,151), background:Color32::from_rgb(8,8,9), sidebar:Color32::from_rgb(13,13,15), card:Color32::from_rgb(22,22,25), border:Color32::from_rgb(48,48,53), selected:Color32::from_rgb(42,42,47) },
-        "noche" => ThemePalette { accent:Color32::from_rgb(128,160,196), text:Color32::from_rgb(231,237,245), muted:Color32::from_rgb(133,147,166), background:Color32::from_rgb(7,11,18), sidebar:Color32::from_rgb(12,18,28), card:Color32::from_rgb(18,27,40), border:Color32::from_rgb(42,57,76), selected:Color32::from_rgb(30,47,67) },
-        "obsidiana" => ThemePalette { accent:Color32::from_rgb(178,154,190), text:Color32::from_rgb(238,232,242), muted:Color32::from_rgb(155,145,164), background:Color32::from_rgb(13,10,16), sidebar:Color32::from_rgb(20,15,24), card:Color32::from_rgb(29,22,35), border:Color32::from_rgb(58,43,68), selected:Color32::from_rgb(43,32,51) },
-        "petroleo" => ThemePalette { accent:Color32::from_rgb(119,174,168), text:Color32::from_rgb(226,240,237), muted:Color32::from_rgb(137,164,160), background:Color32::from_rgb(7,15,16), sidebar:Color32::from_rgb(12,23,24), card:Color32::from_rgb(18,33,34), border:Color32::from_rgb(40,64,64), selected:Color32::from_rgb(28,49,49) },
-        "hierro" => ThemePalette { accent:Color32::from_rgb(177,187,199), text:Color32::from_rgb(232,237,243), muted:Color32::from_rgb(145,156,170), background:Color32::from_rgb(12,15,20), sidebar:Color32::from_rgb(19,23,30), card:Color32::from_rgb(27,33,42), border:Color32::from_rgb(55,65,80), selected:Color32::from_rgb(40,49,63) },
-        "marfil" => ThemePalette { accent:Color32::from_rgb(145,105,67), text:Color32::from_rgb(54,46,39), muted:Color32::from_rgb(125,112,99), background:Color32::from_rgb(239,231,216), sidebar:Color32::from_rgb(229,218,199), card:Color32::from_rgb(247,241,230), border:Color32::from_rgb(204,190,169), selected:Color32::from_rgb(222,207,184) },
-        "pizarra" => ThemePalette { accent:Color32::from_rgb(143,174,195), text:Color32::from_rgb(225,233,239), muted:Color32::from_rgb(145,160,172), background:Color32::from_rgb(16,21,27), sidebar:Color32::from_rgb(22,29,37), card:Color32::from_rgb(30,39,49), border:Color32::from_rgb(58,72,85), selected:Color32::from_rgb(43,57,70) },
-        "calido" => ThemePalette { accent:Color32::from_rgb(202,145,104), text:Color32::from_rgb(239,226,212), muted:Color32::from_rgb(166,145,126), background:Color32::from_rgb(25,19,16), sidebar:Color32::from_rgb(34,25,21), card:Color32::from_rgb(45,33,27), border:Color32::from_rgb(83,61,48), selected:Color32::from_rgb(62,45,36) },
-        _ => ThemePalette { accent:Color32::from_rgb(205,205,210), text:Color32::from_rgb(239,239,242), muted:Color32::from_rgb(153,153,160), background:Color32::from_rgba_premultiplied(12,12,14,158), sidebar:Color32::from_rgba_premultiplied(20,20,23,184), card:Color32::from_rgba_premultiplied(29,29,33,196), border:Color32::from_rgb(62,62,68), selected:Color32::from_rgb(53,53,59) }
+        // Oscuros
+        "carbon" => make_palette(
+            [190, 190, 198], [245, 245, 248], [145, 145, 154],
+            [8, 8, 10], [14, 14, 17], [23, 23, 27], [48, 48, 55], [40, 40, 47], false,
+        ),
+        "noche" => make_palette(
+            [133, 174, 220], [232, 239, 249], [137, 153, 176],
+            [8, 14, 25], [13, 22, 37], [21, 33, 52], [47, 65, 91], [31, 48, 72], false,
+        ),
+        "obsidiana" => make_palette(
+            [194, 158, 210], [243, 235, 247], [163, 148, 173],
+            [17, 11, 23], [26, 17, 34], [38, 26, 48], [76, 54, 91], [54, 37, 69], false,
+        ),
+        "petroleo" => make_palette(
+            [115, 190, 180], [229, 244, 241], [139, 172, 168],
+            [7, 20, 21], [12, 31, 33], [19, 43, 44], [43, 78, 76], [29, 58, 58], false,
+        ),
+        "bosque" => make_palette(
+            [167, 190, 132], [235, 241, 225], [154, 169, 139],
+            [13, 21, 15], [20, 32, 22], [29, 45, 31], [59, 83, 57], [40, 62, 41], false,
+        ),
+        "borgona" => make_palette(
+            [211, 140, 155], [245, 231, 235], [178, 145, 154],
+            [25, 12, 18], [38, 18, 27], [53, 27, 38], [91, 51, 65], [68, 35, 48], false,
+        ),
+        "cobre" | "calido" => make_palette(
+            [218, 163, 111], [245, 233, 218], [177, 151, 128],
+            [27, 18, 13], [40, 27, 19], [56, 38, 27], [98, 67, 48], [74, 49, 34], false,
+        ),
+        "pizarra" | "hierro" => make_palette(
+            [150, 183, 205], [231, 239, 246], [149, 166, 181],
+            [13, 20, 28], [21, 31, 42], [31, 44, 57], [62, 82, 101], [44, 61, 78], false,
+        ),
+        "grafito" => make_palette(
+            [190, 198, 208], [239, 242, 246], [151, 161, 173],
+            [16, 18, 22], [23, 26, 31], [33, 37, 44], [66, 73, 84], [48, 55, 66], false,
+        ),
+
+        // Claros
+        "papel" => make_palette(
+            [77, 105, 119], [42, 49, 53], [111, 121, 125],
+            [239, 242, 240], [226, 232, 230], [249, 250, 248], [192, 202, 198], [215, 225, 221], true,
+        ),
+        "arena" => make_palette(
+            [153, 105, 50], [59, 48, 37], [132, 115, 94],
+            [238, 226, 205], [226, 210, 182], [248, 241, 226], [202, 181, 147], [220, 199, 166], true,
+        ),
+        "salvia" => make_palette(
+            [80, 116, 82], [43, 56, 45], [108, 126, 108],
+            [225, 235, 220], [211, 225, 205], [242, 247, 237], [177, 198, 171], [198, 217, 191], true,
+        ),
+        "lavanda" => make_palette(
+            [113, 91, 151], [52, 45, 65], [121, 111, 139],
+            [233, 228, 243], [218, 210, 235], [247, 244, 251], [194, 182, 218], [214, 203, 234], true,
+        ),
+        "rosa" => make_palette(
+            [153, 88, 106], [62, 43, 48], [133, 105, 112],
+            [242, 226, 228], [230, 208, 211], [251, 242, 242], [211, 174, 182], [229, 197, 203], true,
+        ),
+        "celadon" => make_palette(
+            [51, 115, 111], [37, 57, 57], [100, 126, 125],
+            [218, 236, 232], [201, 225, 220], [242, 250, 247], [160, 199, 192], [187, 218, 209], true,
+        ),
+        "hielo" => make_palette(
+            [69, 111, 165], [39, 52, 68], [106, 123, 145],
+            [222, 233, 245], [205, 221, 238], [244, 249, 254], [165, 190, 218], [190, 212, 235], true,
+        ),
+        "marfil" => make_palette(
+            [143, 98, 54], [56, 46, 37], [124, 111, 96],
+            [239, 231, 216], [227, 216, 197], [248, 243, 233], [203, 188, 163], [222, 207, 184], true,
+        ),
+        _ => make_palette(
+            [190, 198, 208], [239, 242, 246], [151, 161, 173],
+            [16, 18, 22], [23, 26, 31], [33, 37, 44], [66, 73, 84], [48, 55, 66], false,
+        ),
+    }
+}
+
+fn palette_with_backdrop(theme: &str, mode: &str) -> ThemePalette {
+    let mut palette = theme_palette(theme);
+    let (background, sidebar, card) = match mode {
+        "mica" => (132, 178, 218),
+        "acrylic" => (158, 190, 220),
+        "blur" => (145, 182, 215),
+        _ => (255, 255, 255),
+    };
+    let alpha = |color: Color32, opacity: u8| {
+        let old_alpha = color.a().max(1) as f32;
+        let scale = opacity as f32 / old_alpha;
+        Color32::from_rgba_premultiplied(
+            (color.r() as f32 * scale).round().clamp(0.0, opacity as f32) as u8,
+            (color.g() as f32 * scale).round().clamp(0.0, opacity as f32) as u8,
+            (color.b() as f32 * scale).round().clamp(0.0, opacity as f32) as u8,
+            opacity,
+        )
+    };
+    palette.background = alpha(palette.background, background);
+    palette.sidebar = alpha(palette.sidebar, sidebar);
+    palette.card = alpha(palette.card, card);
+    palette
+}
+
+fn theme_label(theme: &str) -> &'static str {
+    match theme {
+        "carbon" => "Carbón",
+        "noche" => "Noche",
+        "obsidiana" => "Obsidiana",
+        "petroleo" => "Petróleo",
+        "bosque" => "Bosque",
+        "borgona" => "Borgoña",
+        "cobre" | "calido" => "Cobre",
+        "pizarra" | "hierro" => "Pizarra",
+        "papel" => "Papel",
+        "arena" => "Arena",
+        "salvia" => "Salvia",
+        "lavanda" => "Lavanda",
+        "rosa" => "Rosa antiguo",
+        "celadon" => "Celadón",
+        "hielo" => "Hielo",
+        "marfil" => "Marfil",
+        _ => "Grafito",
     }
 }
 
@@ -273,6 +421,17 @@ extern "system" {
 }
 
 #[cfg(target_os = "windows")]
+#[link(name = "dwmapi")]
+extern "system" {
+    fn DwmSetWindowAttribute(
+        hwnd: *mut std::ffi::c_void,
+        attribute: u32,
+        value: *const std::ffi::c_void,
+        size: u32,
+    ) -> i32;
+}
+
+#[cfg(target_os = "windows")]
 unsafe extern "system" fn find_app_window(hwnd: *mut std::ffi::c_void, data: isize) -> i32 {
     let search = &mut *(data as *mut WindowSearch);
     let mut pid = 0;
@@ -286,17 +445,91 @@ unsafe extern "system" fn find_app_window(hwnd: *mut std::ffi::c_void, data: isi
 }
 
 #[cfg(target_os = "windows")]
-fn apply_window_backdrop(mode: &str, opacity: u8) -> bool {
-    let mut search = WindowSearch { pid: unsafe { GetCurrentProcessId() }, hwnd: std::ptr::null_mut() };
-    unsafe { EnumWindows(Some(find_app_window), &mut search as *mut _ as isize); }
-    if search.hwnd.is_null() { return false; }
+fn set_accent_policy(hwnd: *mut std::ffi::c_void, policy: &mut AccentPolicy) -> bool {
+    unsafe {
+        let user32_name: Vec<u16> = "user32.dll".encode_utf16().chain(Some(0)).collect();
+        let module = GetModuleHandleW(user32_name.as_ptr());
+        if module.is_null() {
+            return false;
+        }
+        let symbol = GetProcAddress(module, b"SetWindowCompositionAttribute\0".as_ptr());
+        if symbol.is_null() {
+            return false;
+        }
+        let set_attribute: unsafe extern "system" fn(
+            *mut std::ffi::c_void,
+            *mut WindowCompositionAttributeData,
+        ) -> i32 = std::mem::transmute(symbol);
+        let mut data = WindowCompositionAttributeData {
+            attribute: 19, // WCA_ACCENT_POLICY
+            data: policy as *mut _ as *mut std::ffi::c_void,
+            size: std::mem::size_of::<AccentPolicy>(),
+        };
+        set_attribute(hwnd, &mut data) != 0
+    }
+}
 
-    // Windows 10 Acrylic blur. The alpha controls the dark tint, not the blur radius.
+#[cfg(target_os = "windows")]
+fn apply_window_backdrop(mode: &str, opacity: u8, light_theme: bool) -> bool {
+    let mut search = WindowSearch {
+        pid: unsafe { GetCurrentProcessId() },
+        hwnd: std::ptr::null_mut(),
+    };
+    unsafe { EnumWindows(Some(find_app_window), &mut search as *mut _ as isize); }
+    if search.hwnd.is_null() {
+        return false;
+    }
+
+    // DWMSBT_MAINWINDOW es Mica en Windows 11 22H2 o posterior.
+    // En sistemas anteriores DWM rechaza el atributo y usamos Acrylic.
+    if mode == "mica" {
+        let dark_mode = if light_theme { 0i32 } else { 1i32 };
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                search.hwnd,
+                20, // DWMWA_USE_IMMERSIVE_DARK_MODE
+                &dark_mode as *const _ as *const std::ffi::c_void,
+                std::mem::size_of::<i32>() as u32,
+            );
+        }
+
+        let mica = 2i32; // DWMSBT_MAINWINDOW
+        let result = unsafe {
+            DwmSetWindowAttribute(
+                search.hwnd,
+                38, // DWMWA_SYSTEMBACKDROP_TYPE
+                &mica as *const _ as *const std::ffi::c_void,
+                std::mem::size_of::<i32>() as u32,
+            )
+        };
+        if result == 0 {
+            let mut clear_accent = AccentPolicy {
+                accent_state: 0,
+                accent_flags: 0,
+                gradient_color: 0,
+                animation_id: 0,
+            };
+            let _ = set_accent_policy(search.hwnd, &mut clear_accent);
+            return true;
+        }
+        // Windows 10 / anterior a 22H2: alternativa Acrylic.
+    } else {
+        let none = 1i32; // DWMSBT_NONE
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                search.hwnd,
+                38,
+                &none as *const _ as *const std::ffi::c_void,
+                std::mem::size_of::<i32>() as u32,
+            );
+        }
+    }
+
     let alpha = ((opacity as u32 * 255) / 100).min(255);
     let (state, rgb) = match mode {
-        "acrylic" => (4, (20u32, 22u32, 24u32)),
         "blur" => (3, (12u32, 15u32, 20u32)),
-        _ => (0, (0u32, 0u32, 0u32)),
+        "none" => (0, (0u32, 0u32, 0u32)),
+        _ => (4, (20u32, 22u32, 24u32)), // Acrylic, incluido el fallback de Mica
     };
     let mut policy = AccentPolicy {
         accent_state: state,
@@ -304,21 +537,7 @@ fn apply_window_backdrop(mode: &str, opacity: u8) -> bool {
         gradient_color: (alpha << 24) | (rgb.0 << 16) | (rgb.1 << 8) | rgb.2,
         animation_id: 0,
     };
-    let mut data = WindowCompositionAttributeData {
-        attribute: 19, // WCA_ACCENT_POLICY
-        data: &mut policy as *mut _ as *mut std::ffi::c_void,
-        size: std::mem::size_of::<AccentPolicy>(),
-    };
-    unsafe {
-        let user32_name: Vec<u16> = "user32.dll".encode_utf16().chain(Some(0)).collect();
-        let module = GetModuleHandleW(user32_name.as_ptr());
-        if module.is_null() { return false; }
-        let symbol = GetProcAddress(module, b"SetWindowCompositionAttribute\0".as_ptr());
-        if symbol.is_null() { return false; }
-        let set_attribute: unsafe extern "system" fn(*mut std::ffi::c_void, *mut WindowCompositionAttributeData) -> i32 =
-            std::mem::transmute(symbol);
-        set_attribute(search.hwnd, &mut data) != 0
-    }
+    set_accent_policy(search.hwnd, &mut policy)
 }
 
 fn configure_system_font(ctx: &egui::Context) {
@@ -344,9 +563,9 @@ fn configure_system_font(ctx: &egui::Context) {
     }
 }
 
-fn configure_theme(ctx: &egui::Context, theme:&str) {
-    let p=theme_palette(theme);
-    let mut visuals = egui::Visuals::dark();
+fn configure_theme(ctx: &egui::Context, theme: &str, glass_mode: &str) {
+    let p = palette_with_backdrop(theme, glass_mode);
+    let mut visuals = if p.light { egui::Visuals::light() } else { egui::Visuals::dark() };
     visuals.override_text_color = Some(p.text);
     visuals.weak_text_color = Some(p.muted);
     visuals.panel_fill = p.background;
@@ -449,7 +668,7 @@ impl App {
         if s.glass_mode == "none" { s.glass_enabled = false; }
         s.preview_fps = s.preview_fps.clamp(8, 30);
         s.custom_colors.truncate(12);
-        configure_theme(&cc.egui_ctx, &s.theme);
+        configure_theme(&cc.egui_ctx, &s.theme, &s.glass_mode);
         if !presets.iter().any(|p| p.id == s.preset) { s.preset = Settings::default().preset; }
         s.ui_scale = s.ui_scale.clamp(75, 150);
         s.sync_active_preset();
@@ -468,7 +687,7 @@ impl App {
         let (tray_tx, tray_rx) = mpsc::channel();
         #[cfg(target_os = "windows")]
         let glass_start = Instant::now();
-        let applied_theme = s.theme.clone();
+        let applied_theme = format!("{}:{}", s.theme, s.glass_mode);
         Ok(App {
             sent:s.clone(), s, shared, tx, handle:Some(handle), presets, keys, dir,
             pending, last_status:String::new(), window_hidden:false, settings_open:false, scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None, preview_height_drag:None, applied_theme, last_preview_ping:Instant::now(),
@@ -487,7 +706,9 @@ impl App {
         })
     }
 
-    fn palette(&self)->ThemePalette { theme_palette(&self.s.theme) }
+    fn palette(&self) -> ThemePalette {
+        palette_with_backdrop(&self.s.theme, &self.s.glass_mode)
+    }
 
     fn sync_audio_sensitivity_links(&mut self) {
         if self.s.link_bass_sens { self.s.bass_sens = self.s.sens; }
@@ -610,13 +831,14 @@ impl App {
                             "Desactivado: todos los presets comparten los mismos ajustes."
                         }
                     ).size(11.0).color(self.palette().muted));
+                    ui.label(RichText::new("Envío USB limitado a 30 FPS para dar margen al motor y evitar saturar la conexión.").size(10.5).color(self.palette().muted));
                     ui.add_space(8.0);
                     let compact = ui.available_width() < 390.0;
                     if compact {
                         let width=ui.available_width();
                         ui.label("Cuadros por segundo");
                         egui::ComboBox::from_id_salt("fps").selected_text(format!("{} FPS",self.s.fps)).width(width).show_ui(ui,|ui|{
-                            for v in [8u32,12,15,20,30,45,60] {ui.selectable_value(&mut self.s.fps,v,format!("{v} FPS"));}
+                            for v in [8u32, 12, 15, 20, 24, 30] {ui.selectable_value(&mut self.s.fps,v,format!("{v} FPS"));}
                         });
                         ui.add_space(7.0);
                         ui.label("Velocidad del efecto").on_hover_text("Cambia el ritmo de la animación, no los FPS enviados.");
@@ -643,7 +865,7 @@ impl App {
                         egui::Grid::new("opts").num_columns(2).spacing([18.0,10.0]).show(ui,|ui|{
                             ui.label("Cuadros por segundo");
                             egui::ComboBox::from_id_salt("fps").selected_text(format!("{} FPS",self.s.fps)).show_ui(ui,|ui|{
-                                for v in [8u32,12,15,20,30,45,60] {ui.selectable_value(&mut self.s.fps,v,format!("{v} FPS"));}
+                                for v in [8u32, 12, 15, 20, 24, 30] {ui.selectable_value(&mut self.s.fps,v,format!("{v} FPS"));}
                             });
                             ui.end_row();
                             ui.label("Velocidad del efecto").on_hover_text("Cambia el ritmo de la animación, no los FPS enviados.");
@@ -750,47 +972,68 @@ impl App {
                     ui.label(RichText::new("Tema visual").size(15.0).strong());
                     egui::ComboBox::from_id_salt("app_theme")
                         .width(240.0)
-                        .height(190.0)
-                        .selected_text(match self.s.theme.as_str() {
-                            "carbon"=>"Carbón", "noche"=>"Noche", "obsidiana"=>"Obsidiana",
-                            "petroleo"=>"Petróleo", "hierro"=>"Hierro", "marfil"=>"Marfil",
-                            "pizarra"=>"Pizarra", "calido"=>"Cálido", _=>"Grafito"
-                        })
-                        .show_ui(ui,|ui|{
-                            egui::ScrollArea::vertical().max_height(180.0).auto_shrink([false,false]).show(ui,|ui|{
-                                ui.label(RichText::new("OSCUROS").size(9.0).strong().color(self.palette().muted));
-                                ui.selectable_value(&mut self.s.theme,"grafito".into(),"Grafito");
-                                ui.selectable_value(&mut self.s.theme,"carbon".into(),"Carbón");
-                                ui.selectable_value(&mut self.s.theme,"noche".into(),"Noche");
-                                ui.selectable_value(&mut self.s.theme,"obsidiana".into(),"Obsidiana");
-                                ui.selectable_value(&mut self.s.theme,"petroleo".into(),"Petróleo");
-                                ui.selectable_value(&mut self.s.theme,"hierro".into(),"Hierro");
-                                ui.selectable_value(&mut self.s.theme,"pizarra".into(),"Pizarra");
-                                ui.selectable_value(&mut self.s.theme,"calido".into(),"Cálido");
-                                ui.separator();
-                                ui.label(RichText::new("CLÁSICO").size(9.0).strong().color(self.palette().muted));
-                                ui.selectable_value(&mut self.s.theme,"marfil".into(),"Marfil");
-                            });
+                        .height(240.0)
+                        .selected_text(theme_label(&self.s.theme))
+                        .show_ui(ui, |ui| {
+                            egui::ScrollArea::vertical()
+                                .max_height(230.0)
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.label(RichText::new("OSCUROS").size(9.0).strong().color(self.palette().muted));
+                                    for (id, label) in [
+                                        ("grafito", "Grafito"),
+                                        ("carbon", "Carbón"),
+                                        ("noche", "Noche"),
+                                        ("obsidiana", "Obsidiana"),
+                                        ("petroleo", "Petróleo"),
+                                        ("bosque", "Bosque"),
+                                        ("borgona", "Borgoña"),
+                                        ("cobre", "Cobre"),
+                                        ("pizarra", "Pizarra"),
+                                    ] {
+                                        ui.selectable_value(&mut self.s.theme, id.to_owned(), label);
+                                    }
+                                    ui.separator();
+                                    ui.label(RichText::new("CLAROS").size(9.0).strong().color(self.palette().muted));
+                                    for (id, label) in [
+                                        ("marfil", "Marfil"),
+                                        ("papel", "Papel"),
+                                        ("arena", "Arena"),
+                                        ("salvia", "Salvia"),
+                                        ("lavanda", "Lavanda"),
+                                        ("rosa", "Rosa antiguo"),
+                                        ("celadon", "Celadón"),
+                                        ("hielo", "Hielo"),
+                                    ] {
+                                        ui.selectable_value(&mut self.s.theme, id.to_owned(), label);
+                                    }
+                                });
                         });
-                    ui.label(RichText::new("Variantes oscuras con contrastes discretos y acentos moderados.").size(11.0).color(self.palette().muted));
+                    ui.label(RichText::new("Paletas claras y oscuras con fondos, superficies y acentos diferenciados.").size(11.0).color(self.palette().muted));
                 });
                 ui.add_space(12.0);
                 card(ui,|ui|{
                     ui.label(RichText::new("Estilo de ventana").size(15.0).strong());
                     egui::ComboBox::from_id_salt("glass_mode")
                         .width(240.0)
-                        .height(140.0)
-                        .selected_text(match self.s.glass_mode.as_str() { "blur"=>"Desenfoque", "none"=>"Opaco", _=>"Acrylic" })
-                        .show_ui(ui,|ui|{
-                            egui::ScrollArea::vertical().max_height(130.0).show(ui,|ui|{
-                                ui.selectable_value(&mut self.s.glass_mode,"acrylic".into(),"Acrylic");
-                                ui.selectable_value(&mut self.s.glass_mode,"blur".into(),"Desenfoque");
-                                ui.selectable_value(&mut self.s.glass_mode,"none".into(),"Opaco");
-                            });
+                        .height(170.0)
+                        .selected_text(match self.s.glass_mode.as_str() {
+                            "mica" => "Mica",
+                            "blur" => "Desenfoque",
+                            "none" => "Opaco",
+                            _ => "Acrylic",
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.s.glass_mode, "mica".into(), "Mica");
+                            ui.selectable_value(&mut self.s.glass_mode, "acrylic".into(), "Acrylic");
+                            ui.selectable_value(&mut self.s.glass_mode, "blur".into(), "Desenfoque");
+                            ui.selectable_value(&mut self.s.glass_mode, "none".into(), "Opaco");
                         });
                     self.s.glass_enabled = self.s.glass_mode != "none";
-                    ui.add_enabled(self.s.glass_enabled, Slider::new(&mut self.s.glass_opacity, 20..=90).suffix(" %").trailing_fill(true));
+                    let tint_enabled = self.s.glass_enabled && self.s.glass_mode != "mica";
+                    ui.add_enabled(tint_enabled, Slider::new(&mut self.s.glass_opacity, 20..=90).suffix(" %").trailing_fill(true));
                     ui.label(RichText::new(match self.s.glass_mode.as_str() {
+                        "mica" => "Material nativo de Windows 11. En Windows 10 o versiones anteriores se usa Acrylic como alternativa.",
                         "blur" => "Desenfoque básico de Windows, sin el tinte de Acrylic.",
                         "none" => "Fondo sólido, sin composición translúcida.",
                         _ => "Acrylic combina desenfoque y tinte translúcido. La intensidad controla el tinte."
@@ -1046,12 +1289,22 @@ impl eframe::App for App {
             let now = Instant::now();
             let startup_retry = now < self.glass_retry_until;
             let glass_mode = if self.s.glass_enabled { self.s.glass_mode.as_str() } else { "none" };
-            let mode_code = match glass_mode { "acrylic" => 1u32, "blur" => 2u32, _ => 0u32 };
-            let opacity = if mode_code == 0 { 0 } else { self.s.glass_opacity.clamp(20, 90) as u8 };
-            let target_glass = (mode_code << 8) | opacity as u32;
+            let mode_code = match glass_mode {
+                "acrylic" => 1u32,
+                "blur" => 2u32,
+                "mica" => 3u32,
+                _ => 0u32,
+            };
+            let opacity = if mode_code == 1 || mode_code == 2 {
+                self.s.glass_opacity.clamp(20, 90) as u8
+            } else {
+                0
+            };
+            let is_light = self.palette().light;
+            let target_glass = (mode_code << 8) | opacity as u32 | ((is_light as u32) << 16);
             let settings_changed = self.glass_applied != target_glass;
             if (startup_retry || settings_changed) && now >= self.glass_next_attempt {
-                if apply_window_backdrop(glass_mode, opacity) {
+                if apply_window_backdrop(glass_mode, opacity, is_light) {
                     self.glass_applied = target_glass;
                 }
                 // Windows puede aceptar la política antes de que la ventana termine
@@ -1062,9 +1315,10 @@ impl eframe::App for App {
                 ctx.request_repaint_after(Duration::from_millis(120));
             }
         }
-        if self.applied_theme != self.s.theme {
-            configure_theme(ctx, &self.s.theme);
-            self.applied_theme = self.s.theme.clone();
+        let visual_key = format!("{}:{}", self.s.theme, self.s.glass_mode);
+        if self.applied_theme != visual_key {
+            configure_theme(ctx, &self.s.theme, &self.s.glass_mode);
+            self.applied_theme = visual_key;
         }
         let animation_time = if self.s.reduce_animations { 0.0 } else { 0.28 };
         if (ctx.style().animation_time - animation_time).abs() > 0.001 {
