@@ -990,7 +990,7 @@ impl Worker {
                 log(&self.dir, &format!("DEVICE ID PROBE: bytes=[{identity_hex}]"));
                 let mut successful = 0;
                 let mut failed = 0;
-                let mut captured: Vec<Option<Vec<u8>>> = vec![None; proto::KEYMAP_LAYER_COUNT];
+                let mut captured: Vec<Option<Vec<u8>>> = vec![None; proto::KEYMAP_LAYER_COUNT as usize];
                 for (layer, reply) in layers {
                     let name = match layer {
                         0 => "base",
@@ -1002,7 +1002,7 @@ impl Worker {
                     match reply {
                         Ok(reply) => {
                             self.log_keymap_reply(name, &reply);
-                            if let Some(slot) = captured.get_mut(layer) {
+                            if let Some(slot) = captured.get_mut(layer as usize) {
                                 *slot = Some(reply.data.clone());
                             }
                             successful += 1;
