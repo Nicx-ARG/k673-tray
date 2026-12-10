@@ -233,30 +233,14 @@ Tras el informe de desensamblado de Gemini se actualizó el diagnóstico de solo
 Esta estrategia separa explícitamente el máximo del buffer que el driver oficial admite (576 bytes) del tamaño histórico ya observado en el dispositivo (504 bytes). El resultado de la próxima consulta física determinará si el firmware BA devuelve los dos fragmentos completos o si debe conservarse el fallback de 504 bytes. La cuarta capa Tap también queda pendiente de confirmación física.
 
 
-## Decodificador conservador de registros de matriz
+## Modelo lossless de matriz
 
-Se incorporó `src/keymap.rs` como capa pura de interpretación, sin acceso HID ni capacidad de escritura. Cada registro conserva sus cuatro bytes originales y se clasifica únicamente cuando coincide con una variante documentada por el análisis de `CDevG5KB::EncodeKey`:
+El módulo `src/keymap.rs` agrupa los datos en registros de cuatro bytes y permite conservarlos, modificarlos en memoria por capa e índice y serializarlos sin alterar los bytes no editados. Solo identifica como vacío el registro de cuatro ceros.
 
-- Tecla HID estándar: modificador, segundo uso y uso principal.
-- Consumer Control: usage de 16 bits.
-- Botón/acción de mouse.
-- Referencia a macro.
-- Funciones especiales y de sistema.
-- Registro vacío o registro desconocido conservado en bruto.
-
-La matriz se divide en entradas de cuatro bytes y exige una longitud múltiplo de cuatro. El índice de entrada se mantiene como `matrix_index`; todavía no se aplica un mapa visual de teclas ni se convierte automáticamente cada usage a una etiqueta de Windows.
-
-Se agregaron pruebas unitarias para teclas HID, modificadores, Consumer Control, mouse, entradas vacías, entradas desconocidas y matrices de 504/576 bytes. Este módulo no escribe al teclado ni altera el lector HID.
+**No decodifica todavía teclas HID, multimedia, mouse ni macros.** Aunque el análisis estático identificó la función `EncodeKey`, no se debe dar por confirmada la semántica de cada variante hasta reconstruir y contrastar sus ramas y valores. La interfaz futura debe mostrar temporalmente los registros como datos sin interpretar, no asignarles etiquetas supuestas.
 
 
-### Modelo de documento de keymap
 
-Se añadió `KeymapDocument` en `src/keymap.rs` como estructura de trabajo en memoria:
+### Precisión sobre la semántica de los registros
 
-- Admite de una a cuatro capas.
-- Conserva cada registro de cuatro bytes sin normalizarlo.
-- Permite sustituir una entrada por `layer + matrix_index`.
-- Serializa una capa preservando los registros desconocidos y los bytes no editados.
-- No tiene dependencia HID ni función de escritura al dispositivo.
-
-Esto establece la base para un editor que pueda cambiar una asignación sin destruir registros que todavía no sepamos interpretar. La edición es local y aún no se conecta a la interfaz ni al teclado.
+Se retiró la clasificación provisional de registros por tipo. Los valores de opcode no deben inferirse solo por patrones plausibles: hasta verificar cada rama de `EncodeKey` y su decodificador complementario, el diagnóstico informa únicamente registros vacíos y no vacíos. Esta restricción evita mostrar asignaciones incorrectas o construir una futura escritura a partir de una interpretación especulativa.
