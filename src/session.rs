@@ -946,10 +946,13 @@ impl Worker {
         let tail = reply.data.get(reply.data.len().saturating_sub(8)..)
             .map(|bytes| bytes.iter().map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(" "))
             .unwrap_or_else(|| "incompleto".into());
+        let decoded = crate::keymap::decode_matrix(&reply.data)
+            .map(|entries| crate::keymap::summarize(&entries))
+            .unwrap_or_else(|error| format!("decodificación estructural: {error}"));
         log(
             &self.dir,
             &format!(
-                "KEYMAP PROBE: capa={layer} raw_len={} payload_len={} cola=[{}] respuesta_hex={}",
+                "KEYMAP PROBE: capa={layer} raw_len={} payload_len={} {decoded} cola=[{}] respuesta_hex={}",
                 reply.raw.len(),
                 reply.data.len(),
                 tail,
