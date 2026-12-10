@@ -244,3 +244,10 @@ El módulo `src/keymap.rs` agrupa los datos en registros de cuatro bytes y permi
 ### Precisión sobre la semántica de los registros
 
 Se retiró la clasificación provisional de registros por tipo. Los valores de opcode no deben inferirse solo por patrones plausibles: hasta verificar cada rama de `EncodeKey` y su decodificador complementario, el diagnóstico informa únicamente registros vacíos y no vacíos. Esta restricción evita mostrar asignaciones incorrectas o construir una futura escritura a partir de una interpretación especulativa.
+
+
+## Inspector visual de matrices
+
+La sección de configuración del teclado ahora conserva en memoria el último resultado de la consulta de solo lectura y permite inspeccionar Base, Fn1, Fn2 y Tap por separado. La tabla muestra el índice de matriz, los cuatro bytes hexadecimales y si el registro está vacío o permanece sin interpretar.
+
+El inspector no asume que `matrix_index` sea una posición física del teclado. Tampoco convierte bytes en nombres de teclas ni ofrece todavía un botón para enviar cambios. Esa separación es intencional: primero se valida la correspondencia entre índices físicos y registros del firmware, después se habilita una edición visual con significado confiable.
