@@ -1640,21 +1640,20 @@ impl App {
                                             ui.label(RichText::new(&self.keymap_draft_status).size(10.0).color(palette.muted));
                                         }
                                         ui.separator();
-                                        egui::ScrollArea::vertical().max_height(170.0).auto_shrink([false, false]).show(ui, |ui| {
-                                            egui::Grid::new("keymap_raw_inspector").striped(true).num_columns(3).show(ui, |ui| {
-                                                ui.label(RichText::new("Índice").strong().size(10.5));
-                                                ui.label(RichText::new("Bytes").strong().size(10.5));
-                                                ui.label(RichText::new("Estado").strong().size(10.5));
-                                                ui.end_row();
+                                        ui.label(RichText::new("Vista de matriz lógica · el índice no representa una posición física del teclado").size(9.5).color(palette.muted));
+                                        egui::ScrollArea::vertical().max_height(220.0).auto_shrink([false, false]).show(ui, |ui| {
+                                            egui::Grid::new("keymap_matrix_grid").spacing([3.0, 3.0]).num_columns(12).show(ui, |ui| {
                                                 for (index, entry) in self.keymap_draft.iter().enumerate() {
-                                                    if ui.selectable_label(self.selected_keymap_entry == index, format!("{index:03}")).clicked() {
+                                                    let label = format!("{index:03}\n{:02X}", entry.0[0]);
+                                                    let mut cell = Button::new(RichText::new(label).monospace().size(9.5))
+                                                        .min_size(Vec2::new(39.0, 32.0));
+                                                    if self.selected_keymap_entry == index {
+                                                        cell = cell.fill(palette.selected).stroke(Stroke::new(1.0, palette.accent));
+                                                    }
+                                                    if ui.add(cell).clicked() {
                                                         self.selected_keymap_entry = index;
                                                     }
-                                                    ui.monospace(format!("{:02X} {:02X} {:02X} {:02X}", entry.0[0], entry.0[1], entry.0[2], entry.0[3]));
-                                                    let differs = self.keymap_original.get(index).is_some_and(|original| original != entry);
-                                                    let action = if entry.is_empty() { "Vacío".to_owned() } else { entry.decode_known().description() };
-                                                    ui.label(if differs { format!("Modificado · {action}") } else { action });
-                                                    ui.end_row();
+                                                    if (index + 1) % 12 == 0 { ui.end_row(); }
                                                 }
                                             });
                                         });
