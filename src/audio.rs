@@ -144,6 +144,21 @@ impl Audio {
             .unwrap_or(false)
     }
 
+    /// Snapshot de diagnóstico, consultado desde el worker y nunca desde el callback de audio.
+    pub fn diagnostic_summary(&self) -> String {
+        match self.shared.lock() {
+            Ok(state) => format!(
+                "rate={}Hz callbacks={} buffer={}frames callback_age={}ms callback_error={}",
+                self.rate,
+                state.callbacks,
+                state.buf.len(),
+                state.last.elapsed().as_millis(),
+                state.callback_error.as_deref().unwrap_or("ninguno")
+            ),
+            Err(_) => "estado_compartido=bloqueado".into(),
+        }
+    }
+
     /// Combina ambos canales por magnitud, no por suma de muestras.
     pub fn bytes(&mut self) -> Vec<u8> {
         self.samples_l.clear();
