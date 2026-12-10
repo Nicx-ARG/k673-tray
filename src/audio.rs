@@ -40,6 +40,8 @@ impl Spectrum {
 struct Shared {
     buf: VecDeque<[f32; 2]>,
     last: Instant,
+    callbacks: u64,
+    callback_error: Option<String>,
 }
 pub struct Audio {
     _stream: cpal::Stream,
@@ -49,7 +51,6 @@ pub struct Audio {
     samples_l: Vec<f32>,
     samples_r: Vec<f32>,
     pub rate: u32,
-    last_restart: Instant,
 }
 
 /// Conserva L/R hasta despues de la FFT. Promediarlos antes puede cancelar
@@ -74,6 +75,7 @@ fn push(sh: &Mutex<Shared>, it: impl Iterator<Item = f32>, channels: usize) {
         g.buf.push_back(frame);
     }
     while g.buf.len() > N * 2 { g.buf.pop_front(); }
+    g.callbacks = g.callbacks.saturating_add(1);
     g.last = Instant::now();
 }
 impl Audio {
@@ -83,27 +85,63 @@ impl Audio {
         let cfg = dev.default_output_config().map_err(|e| e.to_string())?;
         let rate: u32 = cfg.sample_rate().0;
         let channels = cfg.channels() as usize;
-        let shared = Arc::new(Mutex::new(Shared { buf: VecDeque::with_capacity(N * 2), last: Instant::now() }));
+        let shared = Arc::new(Mutex::new(Shared {
+            buf: VecDeque::with_capacity(N * 2),
+            last: Instant::now(),
+            callbacks: 0,
+            callback_error: None,
+        }));
         let sh = shared.clone();
-        let err = |e| eprintln!("audio: {e}");
+        let error_shared = shared.clone();
+        let err = move |e: cpal::StreamError| {
+            if let Ok(mut state) = error_shared.lock() {
+                state.callback_error = Some(e.to_string());
+            }
+        };
         let stream = match cfg.sample_format() {
             cpal::SampleFormat::F32 => dev.build_input_stream(&cfg.clone().into(), move |d: &[f32], _| push(&sh, d.iter().copied(), channels), err, None),
             cpal::SampleFormat::I16 => dev.build_input_stream(&cfg.clone().into(), move |d: &[i16], _| push(&sh, d.iter().map(|s| *s as f32 / 32768.0), channels), err, None),
             f => return Err(format!("formato de audio no soportado: {f:?}")),
         }.map_err(|e| e.to_string())?;
         stream.play().map_err(|e| e.to_string())?;
-        Ok(Audio { _stream: stream, shared, left_spec: Spectrum::new(), right_spec: Spectrum::new(), samples_l: Vec::with_capacity(N), samples_r: Vec::with_capacity(N), rate, last_restart: Instant::now() - Duration::from_secs(10) })
+        Ok(Audio {
+            _stream: stream,
+            shared,
+            left_spec: Spectrum::new(),
+            right_spec: Spectrum::new(),
+            samples_l: Vec::with_capacity(N),
+            samples_r: Vec::with_capacity(N),
+            rate,
+        })
     }
-    /// Detecta si WASAPI dejó de entregar callbacks mientras el stream sigue activo.
-    /// El worker puede reconstruir el stream sin exigir pausar y reanudar la música.
-    pub fn should_restart(&mut self) -> bool {
-        let stale = self.shared.lock().unwrap().last.elapsed() > Duration::from_millis(1800);
-        if stale && self.last_restart.elapsed() > Duration::from_secs(10) {
-            self.last_restart = Instant::now();
-            true
-        } else {
-            false
+
+    /// Devuelve un motivo si WASAPI informó un error o dejó de entregar callbacks.
+    /// El worker aplica una espera progresiva para evitar reinicios en bucle.
+    pub fn restart_reason(&self) -> Option<String> {
+        let state = self.shared.lock().ok()?;
+        if let Some(error) = &state.callback_error {
+            return Some(format!("error de WASAPI: {error}"));
         }
+        if state.last.elapsed() > Duration::from_millis(1800) {
+            return Some(if state.callbacks == 0 {
+                "WASAPI no entregó callbacks desde que se abrió la captura".into()
+            } else {
+                "WASAPI dejó de entregar audio durante más de 1,8 segundos".into()
+            });
+        }
+        None
+    }
+
+    /// La captura solo se considera recuperada cuando vuelven a llegar callbacks.
+    pub fn is_receiving(&self) -> bool {
+        self.shared
+            .lock()
+            .map(|state| {
+                state.callbacks > 0
+                    && state.callback_error.is_none()
+                    && state.last.elapsed() <= Duration::from_millis(250)
+            })
+            .unwrap_or(false)
     }
 
     /// Combina ambos canales por magnitud, no por suma de muestras.

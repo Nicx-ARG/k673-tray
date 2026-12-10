@@ -6,14 +6,16 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs,
     io::Write,
     path::{Path, PathBuf},
-    sync::{atomic::{AtomicBool, Ordering}, mpsc::Receiver, Arc, Mutex},
+    sync::{atomic::{AtomicBool, Ordering}, mpsc::Receiver, Arc, Mutex, OnceLock},
     thread::sleep,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+
+pub const MAX_LIVE_FPS: u32 = 30;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -269,7 +271,27 @@ pub fn app_dir() -> PathBuf {
     d
 }
 pub fn load_settings(dir: &Path) -> Settings {
-    fs::read_to_string(dir.join("settings.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    let mut settings = fs::read_to_string(dir.join("settings.json"))
+        .ok()
+        .and_then(|data| serde_json::from_str(&data).ok())
+        .unwrap_or_default();
+
+    let mut changed = false;
+    if settings.fps > MAX_LIVE_FPS || settings.fps < 8 {
+        settings.fps = settings.fps.clamp(8, MAX_LIVE_FPS);
+        changed = true;
+    }
+    for options in settings.preset_options.values_mut() {
+        if options.fps > MAX_LIVE_FPS || options.fps < 8 {
+            options.fps = options.fps.clamp(8, MAX_LIVE_FPS);
+            changed = true;
+        }
+    }
+    if changed {
+        let _ = save_settings(dir, &settings);
+        log(dir, "Se normalizaron los perfiles: el envío en vivo quedó limitado a 30 FPS.");
+    }
+    settings
 }
 fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
     let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
@@ -295,14 +317,53 @@ fn save_settings(dir: &Path, s: &Settings) -> Result<(), String> {
     let data = serde_json::to_vec_pretty(s).map_err(|e| format!("no se pudieron serializar los ajustes: {e}"))?;
     atomic_write(&dir.join("settings.json"), &data)
 }
+static LOG_THROTTLE: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
+
+fn log_throttle_key(path: &Path, msg: &str) -> (String, Duration) {
+    let (category, cooldown) = if msg.starts_with("Perf UI:") {
+        ("Perf UI".to_owned(), Duration::from_secs(60))
+    } else if msg.starts_with("Perf ") {
+        (
+            msg.split(':').next().unwrap_or(msg).to_owned(),
+            Duration::from_secs(60),
+        )
+    } else {
+        (msg.to_owned(), Duration::from_secs(3))
+    };
+    (format!("{}|{category}", path.display()), cooldown)
+}
+
 pub fn log(dir: &Path, msg: &str) {
-    let p = dir.join("k673-tray.log");
-    if fs::metadata(&p).map(|m| m.len() > 200_000).unwrap_or(false) {
-        let _ = fs::remove_file(&p);
+    let path = dir.join("k673-tray.log");
+    let (key, cooldown) = log_throttle_key(&path, msg);
+    let now = Instant::now();
+    let throttle = LOG_THROTTLE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(mut entries) = throttle.lock() {
+        if entries
+            .get(&key)
+            .is_some_and(|last| now.duration_since(*last) < cooldown)
+        {
+            return;
+        }
+        entries.insert(key, now);
+        if entries.len() > 256 {
+            entries.retain(|_, last| now.duration_since(*last) < Duration::from_secs(180));
+        }
     }
-    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(p) {
-        let _ = writeln!(f, "{secs} {msg}");
+
+    // Rotación: conserva un archivo anterior en vez de borrar todo el historial.
+    if fs::metadata(&path).map(|meta| meta.len() > 256_000).unwrap_or(false) {
+        let previous = dir.join("k673-tray.log.1");
+        let _ = fs::remove_file(&previous);
+        let _ = fs::rename(&path, previous);
+    }
+
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(file, "{secs} {msg}");
     }
 }
 
@@ -356,6 +417,8 @@ struct Worker {
     live: Option<Live>,
     audio: Option<Audio>,
     audio_retry: Instant,
+    audio_retry_delay: Duration,
+    audio_outage: bool,
     preview_until: Instant,
     t0: Instant,
     last: Instant,
@@ -420,6 +483,9 @@ impl Worker {
     fn apply_preset(&mut self) {
         if !self.needs_audio() {
             self.audio = None;
+            self.audio_outage = false;
+            self.audio_retry_delay = Duration::from_secs(2);
+            self.audio_retry = Instant::now();
         } else if self.audio.is_none() {
             self.start_audio();
         }
@@ -429,14 +495,79 @@ impl Worker {
         }
         self.t0 = Instant::now();
     }
+    fn schedule_audio_retry(&mut self, reason: String) {
+        self.audio = None;
+        let delay = self.audio_retry_delay;
+        self.audio_retry = Instant::now() + delay;
+        self.audio_retry_delay = delay.saturating_mul(2).min(Duration::from_secs(30));
+
+        if !self.audio_outage {
+            self.say(format!(
+                "Captura de audio interrumpida ({reason}). Se reintentará en {} s.",
+                delay.as_secs()
+            ));
+            self.audio_outage = true;
+        } else {
+            self.status(format!(
+                "Captura de audio sin señal. Próximo intento en {} s.",
+                delay.as_secs()
+            ));
+        }
+    }
+
     fn start_audio(&mut self) {
+        if Instant::now() < self.audio_retry {
+            return;
+        }
         match Audio::start() {
-            Ok(a) => self.audio = Some(a),
-            Err(e) => {
-                self.audio_retry = Instant::now() + Duration::from_secs(3);
-                self.say(format!("Sin audio: {e}"));
+            Ok(audio) => self.audio = Some(audio),
+            Err(error) => self.schedule_audio_retry(format!("no se pudo iniciar la captura: {error}")),
+        }
+    }
+
+    fn reconnect_live_device(&mut self) -> Result<(), String> {
+        let base = self
+            .live
+            .as_ref()
+            .ok_or_else(|| "no hay una sesión en vivo que recuperar".to_owned())?
+            .base
+            .clone();
+        let expected_live = proto::live_config(&base)?;
+        let mut errors = Vec::new();
+
+        for attempt in 0..3 {
+            if attempt > 0 {
+                sleep(Duration::from_millis(180 * attempt as u64));
+            }
+            let mut device = match (self.opener)() {
+                Ok(device) => device,
+                Err(error) => {
+                    errors.push(error);
+                    continue;
+                }
+            };
+
+            match proto::query(&mut *device, &proto::CONFIG_Q) {
+                Ok(current) if current == expected_live => {
+                    let live = self
+                        .live
+                        .as_mut()
+                        .ok_or_else(|| "la sesión en vivo terminó durante la reconexión".to_owned())?;
+                    live.dev = device;
+                    live.errs = 0;
+                    return Ok(());
+                }
+                Ok(current) if current == base => {
+                    return Err("el teclado volvió a conectarse, pero ya restauró su configuración original; se detuvo el envío".into());
+                }
+                Ok(_) => {
+                    return Err("el teclado volvió a conectarse, pero la configuración ya no coincide con la sesión en vivo; no se reanudó el envío".into());
+                }
+                Err(error) => errors.push(error),
             }
         }
+
+        Err(format!("no se pudo reabrir el K673 tras tres intentos: {}", errors.join(" | ")))
     }
     fn start(&mut self) {
         if self.live.is_some() {
@@ -479,11 +610,24 @@ impl Worker {
         if self.needs_audio() && self.audio.is_none() && Instant::now() >= self.audio_retry {
             self.start_audio();
         }
-        let recover_audio = self.audio.as_mut().map(|a| a.should_restart()).unwrap_or(false);
-        if recover_audio {
-            self.say("La captura de audio se quedó sin datos, reiniciando el stream...");
+        if self.needs_audio() {
+            let audio_error = self.audio.as_ref().and_then(|audio| audio.restart_reason());
+            if let Some(reason) = audio_error {
+                self.schedule_audio_retry(reason);
+            }
+
+            let receiving = self.audio.as_ref().is_some_and(|audio| audio.is_receiving());
+            if receiving && self.audio_outage {
+                self.audio_outage = false;
+                self.audio_retry_delay = Duration::from_secs(2);
+                self.say("Captura de audio recuperada.");
+            }
+
+            if self.audio.is_none() && Instant::now() >= self.audio_retry {
+                self.start_audio();
+            }
+        } else {
             self.audio = None;
-            self.start_audio();
         }
         let now = Instant::now();
         let dt = now.duration_since(self.last).as_secs_f32().min(0.25);
@@ -552,12 +696,23 @@ impl Worker {
                 }
             }
         }
-        if let Some(e) = fail {
-            self.say(format!("Se detuvo por errores de envio: {e}"));
-            self.stop();
-            return;
+        if let Some(error) = fail {
+            match self.reconnect_live_device() {
+                Ok(()) => self.say("Conexión USB recuperada. El modo en vivo continúa."),
+                Err(reconnect_error) => {
+                    self.say(format!(
+                        "Se interrumpió el envío USB ({error}). No se pudo reanudar: {reconnect_error}"
+                    ));
+                    self.stop();
+                    return;
+                }
+            }
         }
-        let fps = if self.live.is_some() { self.s.fps.clamp(1, 120) } else { self.s.preview_fps.clamp(8, 30) };
+        let fps = if self.live.is_some() {
+            self.s.fps.clamp(8, MAX_LIVE_FPS)
+        } else {
+            self.s.preview_fps.clamp(8, 30)
+        };
         let interval = Duration::from_secs_f64(1.0 / fps as f64);
         self.next += interval;
         if self.next < now {
@@ -588,20 +743,30 @@ impl Worker {
         }
         let result = (self.opener)().and_then(|mut dev| {
             let base = proto::query_keymap(&mut *dev, 0)?;
-            let function = proto::query_keymap(&mut *dev, 1)?;
             let base_keys = proto::keymap_basic_key_count(&base);
-            let fn_keys = proto::keymap_basic_key_count(&function);
             if base_keys < 20 {
                 return Err(format!(
-                    "el dispositivo respondió a 0x83, pero el mapa base no parece un keymap válido ({base_keys} códigos HID normales). No se habilitó ninguna escritura"
+                    "el K673 respondió a la consulta, pero el mapa base no parece válido ({base_keys} códigos HID reconocibles)"
                 ));
             }
-            Ok(format!(
-                "Lectura confirmada: base y Fn, 512 bytes cada una. Códigos HID reconocidos: base {base_keys}, Fn {fn_keys}. Solo lectura, todavía no se modificó nada"
-            ))
+
+            match proto::query_keymap(&mut *dev, 1) {
+                Ok(function) => {
+                    let fn_keys = proto::keymap_basic_key_count(&function);
+                    Ok(format!(
+                        "K673 detectado. Las capas base y Fn se leyeron correctamente: 512 bytes cada una, {base_keys} y {fn_keys} códigos HID. Todavía no se habilitaron escrituras."
+                    ))
+                }
+                Err(error) if error.contains("marcador 5A A5") => Ok(format!(
+                    "K673 detectado. La capa base respondió correctamente ({base_keys} códigos HID). La consulta Fn devolvió una trama pero no el marcador 5A A5, así que esa capa no está validada para este firmware. No se modificó nada."
+                )),
+                Err(error) => Ok(format!(
+                    "K673 detectado y capa base leída ({base_keys} códigos HID). No se pudo validar la capa Fn: {error}. No se modificó nada."
+                )),
+            }
         });
         self.say(result.unwrap_or_else(|error| format!(
-            "Remapeo aún no confirmado para este firmware: {error}. No se modificó nada"
+            "No se pudo validar el mapa base del K673: {error}. No se modificó nada"
         )));
     }
 
@@ -638,7 +803,30 @@ pub fn run(rx: Receiver<Cmd>, opener: Opener, dir: PathBuf, shared: Arc<Mutex<Sh
     let now = Instant::now();
     let (key_rx, key_input_enabled) = crate::hidio::key_events();
     let key_count = engine.keys().len();
-    let mut w = Worker { rx, key_rx, key_input_enabled, key_shadow: vec![0.0; key_count], opener, dir, shared, wake, s, engine, live: None, audio: None, audio_retry: now, preview_until: now, t0: now, last: now, next: now, stat_t: now, stat_n: 0, frames: 0 };
+    let mut w = Worker {
+        rx,
+        key_rx,
+        key_input_enabled,
+        key_shadow: vec![0.0; key_count],
+        opener,
+        dir,
+        shared,
+        wake,
+        s,
+        engine,
+        live: None,
+        audio: None,
+        audio_retry: now,
+        audio_retry_delay: Duration::from_secs(2),
+        audio_outage: false,
+        preview_until: now,
+        t0: now,
+        last: now,
+        next: now,
+        stat_t: now,
+        stat_n: 0,
+        frames: 0,
+    };
     w.apply_preset();
     w.status("Listo".into());
     'main: loop {
@@ -793,6 +981,27 @@ mod tests {
         settings.preset_options.insert("radial".into(), PresetOptions { speed: 65, ..PresetOptions::default() });
         save_settings(&dir, &settings).unwrap();
         assert_eq!(load_settings(&dir), settings);
+    }
+
+    #[test]
+    fn saved_profiles_above_the_safe_live_fps_are_normalized_and_persisted() {
+        let dir = tmp("fps-cap");
+        let mut settings = Settings::default();
+        settings.fps = 60;
+        settings.preset_options.insert(
+            "matriz".into(),
+            PresetOptions { fps: 60, ..PresetOptions::default() },
+        );
+        save_settings(&dir, &settings).unwrap();
+
+        let loaded = load_settings(&dir);
+        assert_eq!(loaded.fps, MAX_LIVE_FPS);
+        assert_eq!(loaded.preset_options["matriz"].fps, MAX_LIVE_FPS);
+
+        let persisted: Settings =
+            serde_json::from_slice(&fs::read(dir.join("settings.json")).unwrap()).unwrap();
+        assert_eq!(persisted.fps, MAX_LIVE_FPS);
+        assert_eq!(persisted.preset_options["matriz"].fps, MAX_LIVE_FPS);
     }
 
     #[test]
