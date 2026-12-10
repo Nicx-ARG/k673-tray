@@ -4,9 +4,9 @@ use std::{thread::sleep, time::Duration};
 pub const REPORT_ID: u8 = 6;
 pub const FRAME_LEN: usize = 520;
 pub const IDENTITY: [u8; 6] = [3, 0, 0, 0, 0, 0xba];
-pub const KEYMAP_SLOTS: usize = 126;
+pub const KEYMAP_SLOTS: usize = 144;
 pub const KEYMAP_ENTRY_LEN: usize = 4;
-pub const KEYMAP_LAYER_COUNT: u8 = 3;
+pub const KEYMAP_LAYER_COUNT: u8 = 4;
 pub const KEYMAP_LEN: usize = KEYMAP_SLOTS * KEYMAP_ENTRY_LEN;
 
 /// Canal HID: `send` manda un feature report de 520 bytes (con Report ID), `recv` lee el feature report 6.
@@ -35,56 +35,95 @@ pub struct KeymapReply {
     pub raw: Vec<u8>,
 }
 
-/// Consulta de solo lectura para el keymap de la familia CDevG5KB.
-/// El soporte para la firma .BA del K673 no se presupone.
+/// Lectura USB cableada CDevG5KB. El driver oficial fragmenta matrices en bloques
+/// de hasta 512 bytes y procesa cuatro capas. Se intenta primero el máximo de
+/// 576 bytes; si el firmware solo entrega el bloque histórico de 504 bytes,
+/// se conserva ese volcado como fallback de diagnóstico. Nunca escribe datos.
 pub fn query_keymap_reply(h: &mut dyn Hid, layer: u8) -> Result<KeymapReply, String> {
     if layer >= KEYMAP_LAYER_COUNT {
         return Err("capa de teclado no válida".into());
     }
-    let request = frame(0x83, layer, KEYMAP_LEN, &[]);
-    let mut last = String::new();
-    for _ in 0..3 {
-        let result = h.send(&request).and_then(|_| {
-            sleep(Duration::from_millis(50));
-            h.recv()
-        });
-        match result.and_then(|raw| {
-            decode_keymap_payload(layer, &raw)
-                .map(|data| KeymapReply { data, raw })
-        }) {
-            Ok(reply) => return Ok(reply),
-            Err(error) => {
-                last = error;
-                sleep(Duration::from_millis(40));
-            }
+    match read_keymap_len(h, layer, KEYMAP_LEN) {
+        Ok(reply) => Ok(reply),
+        Err(full_error) if KEYMAP_LEN != 504 => {
+            read_keymap_len(h, layer, 504).map_err(|fallback_error| {
+                format!("lectura de 576 bytes: {full_error}; fallback 504: {fallback_error}")
+            })
         }
+        Err(error) => Err(error),
     }
-    Err(format!("el firmware no confirmó la lectura de la capa {layer}: {last}"))
 }
 
-/// Valida cabecera y tamaño, pero conserva mapas sin marcador para diagnóstico.
-/// Esta función no valida compatibilidad y nunca autoriza escrituras.
-pub fn decode_keymap_payload(layer: u8, raw: &[u8]) -> Result<Vec<u8>, String> {
-    if layer >= KEYMAP_LAYER_COUNT {
-        return Err("capa de teclado no válida".into());
+fn read_keymap_len(h: &mut dyn Hid, layer: u8, len: usize) -> Result<KeymapReply, String> {
+    let mut data = Vec::with_capacity(len);
+    let mut raw_all = Vec::new();
+    let packets = len.div_ceil(512);
+    for index in 0..packets {
+        let offset = index * 512;
+        let chunk = (len - offset).min(512);
+        let request = keymap_frame(layer, len, packets, index, chunk);
+        let mut last = String::new();
+        let mut packet_data = None;
+        for _ in 0..3 {
+            let result = h.send(&request).and_then(|_| {
+                sleep(Duration::from_millis(20));
+                h.recv()
+            });
+            match result.and_then(|raw| {
+                decode_keymap_packet(layer, len, packets, index, chunk, &raw)
+                    .map(|payload| (raw, payload))
+            }) {
+                Ok((raw, payload)) => {
+                    raw_all.extend_from_slice(&raw);
+                    packet_data = Some(payload);
+                    break;
+                }
+                Err(error) => {
+                    last = error;
+                    sleep(Duration::from_millis(70));
+                }
+            }
+        }
+        let payload = packet_data.ok_or_else(|| {
+            format!("paquete {}/{} de capa {layer}: {last}", index + 1, packets)
+        })?;
+        data.extend_from_slice(&payload);
     }
-    let expected = header(0x83, layer, KEYMAP_LEN);
+    Ok(KeymapReply { data, raw: raw_all })
+}
+
+fn keymap_frame(layer: u8, total_len: usize, packets: usize, index: usize, chunk: usize) -> Vec<u8> {
+    let mut f = vec![0u8; FRAME_LEN];
+    f[..8].copy_from_slice(&[
+        REPORT_ID, 0x83, layer, 0, packets as u8, index as u8,
+        (chunk & 0xff) as u8, ((chunk >> 8) & 0xff) as u8,
+    ]);
+    let _ = total_len;
+    f
+}
+
+fn decode_keymap_packet(
+    layer: u8, _total_len: usize, packets: usize, index: usize, chunk: usize, raw: &[u8],
+) -> Result<Vec<u8>, String> {
     let mut prefixed = Vec::with_capacity(raw.len() + 1);
     prefixed.push(REPORT_ID);
     prefixed.extend_from_slice(raw);
-
     for candidate in [raw, prefixed.as_slice()] {
-        if candidate.len() < 8 + KEYMAP_LEN || candidate[0] != REPORT_ID {
-            continue;
-        }
-        if ![0x83, 0x03].contains(&candidate[1])
-            || candidate[2..8] != expected[2..8]
-        {
-            continue;
-        }
-        return Ok(candidate[8..8 + KEYMAP_LEN].to_vec());
+        if candidate.len() < 8 + chunk || candidate[0] != REPORT_ID { continue; }
+        if candidate[1] != 0x83 || candidate[2] != layer || candidate[3] != 0
+            || candidate[4] != packets as u8 || candidate[5] != index as u8
+            || candidate[6] as usize | ((candidate[7] as usize) << 8) != chunk
+        { continue; }
+        return Ok(candidate[8..8 + chunk].to_vec());
     }
-    Err(format!("respuesta de keymap inválida o incompleta ({} bytes)", raw.len()))
+    Err(format!("respuesta incompleta o cabecera distinta ({} bytes)", raw.len()))
+}
+
+/// Decodificador de compatibilidad para volcados de una sola trama.
+/// No interpreta los cuatro bytes de cada entrada.
+pub fn decode_keymap_payload(layer: u8, raw: &[u8]) -> Result<Vec<u8>, String> {
+    if layer >= KEYMAP_LAYER_COUNT { return Err("capa de teclado no válida".into()); }
+    decode_keymap_packet(layer, 504, 1, 0, 504, raw)
 }
 
 fn header(cmd: u8, arg: u8, len: usize) -> [u8; 8] {
@@ -177,36 +216,42 @@ pub fn is_live_patched(c: &[u8]) -> bool {
 mod keymap_tests {
     use super::*;
 
-    fn frame(layer: u8) -> Vec<u8> {
-        let mut response = vec![0u8; 8 + KEYMAP_LEN];
-        response[..8].copy_from_slice(&header(0x83, layer, KEYMAP_LEN));
-        response
+    fn response(layer: u8, len: usize) -> Vec<u8> {
+        let mut r = vec![0u8; 8 + len];
+        r[..8].copy_from_slice(&[REPORT_ID, 0x83, layer, 0, 1, 0, (len & 255) as u8, (len >> 8) as u8]);
+        r
     }
 
     #[test]
-    fn keymap_payload_matches_126_four_byte_slots() {
-        assert_eq!(KEYMAP_LEN, 504);
+    fn official_matrix_capacity_is_144_four_byte_slots() {
+        assert_eq!(KEYMAP_LEN, 576);
         assert_eq!(KEYMAP_SLOTS * KEYMAP_ENTRY_LEN, KEYMAP_LEN);
+        assert_eq!(KEYMAP_LAYER_COUNT, 4);
     }
 
     #[test]
-    fn accepts_all_three_documented_layers_as_opaque_payloads() {
-        for layer in 0..KEYMAP_LAYER_COUNT {
-            let response = frame(layer);
-            let decoded = decode_keymap_payload(layer, &response).unwrap();
-            assert_eq!(decoded.len(), KEYMAP_LEN);
-        }
+    fn accepts_504_byte_observed_fallback() {
+        let r = response(0, 504);
+        assert_eq!(decode_keymap_payload(0, &r).unwrap().len(), 504);
     }
 
     #[test]
-    fn rejects_layers_outside_the_documented_range() {
-        assert!(decode_keymap_payload(KEYMAP_LAYER_COUNT, &frame(0)).is_err());
+    fn decodes_both_fragments_of_a_576_byte_matrix() {
+        let first = response(2, 512);
+        let second = {
+            let mut r = vec![0u8; 8 + 64];
+            r[..8].copy_from_slice(&[REPORT_ID, 0x83, 2, 0, 2, 1, 64, 0]);
+            r
+        };
+        assert_eq!(decode_keymap_packet(2, 576, 2, 0, 512, &first).unwrap().len(), 512);
+        assert_eq!(decode_keymap_packet(2, 576, 2, 1, 64, &second).unwrap().len(), 64);
     }
 
     #[test]
-    fn rejects_a_layer_mismatch() {
-        let response = frame(0);
-        assert!(decode_keymap_payload(1, &response).is_err());
+    fn rejects_layer_and_packet_mismatches() {
+        let r = response(0, 504);
+        assert!(decode_keymap_payload(1, &r).is_err());
+        assert!(decode_keymap_packet(0, 576, 2, 1, 64, &r).is_err());
     }
 
 }
