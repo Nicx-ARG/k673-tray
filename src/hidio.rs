@@ -82,8 +82,8 @@ pub struct KeyInputStats {
     pub key_presses: u64,
     pub read_errors: u64,
     pub last_report: Option<Instant>,
-    pub last_key_code: Option<u8>,
-    pub last_key: Option<String>,
+    pub last_report_len: usize,
+    pub last_report_id: Option<u8>,
     pub device_path: Option<String>,
     pub last_error: Option<String>,
 }
@@ -93,16 +93,16 @@ impl KeyInputStats {
             .map(|at| format!("{}ms", at.elapsed().as_millis()))
             .unwrap_or_else(|| "sin_reportes".into());
         format!(
-            "aperturas={} fallos_apertura={} reportes={} teclas={} ultima_tecla={} codigo_HID={} errores_lectura={} ultimo_reporte={} interfaz={} ultimo_error={}",
+            "aperturas={} fallos_apertura={} reportes={} teclas_recibidas={} ultimo_reporte={} largo_reporte={} report_id={} interfaz={} errores_lectura={} ultimo_error={}",
             self.open_attempts,
             self.open_failures,
             self.reports,
             self.key_presses,
-            self.last_key.as_deref().unwrap_or("ninguna"),
-            self.last_key_code.map(|code| format!("0x{code:02X}")).unwrap_or_else(|| "ninguno".into()),
-            self.read_errors,
             age,
+            self.last_report_len,
+            self.last_report_id.map(|id| format!("0x{id:02X}")).unwrap_or_else(|| "ninguno".into()),
             self.device_path.as_deref().unwrap_or("ninguna"),
+            self.read_errors,
             self.last_error.as_deref().unwrap_or("ninguno")
         )
     }
@@ -141,7 +141,13 @@ pub fn key_events() -> (Receiver<String>, Arc<AtomicBool>, Arc<Mutex<KeyInputSta
                     d.vendor_id() == 0x258a && d.product_id() == 0x010c &&
                     d.usage_page() == 0x01 && d.usage() == 0x06
                 ) {
-                    let path = info.path().to_string_lossy().into_owned();
+                    let path = format!(
+                        "usage_page={:04X} usage={:04X} interface={} path={}",
+                        info.usage_page(),
+                        info.usage(),
+                        info.interface_number(),
+                        info.path().to_string_lossy()
+                    );
                     match api.open_path(info.path()) {
                         Ok(opened) => {
                             device = Some(opened);
@@ -198,25 +204,21 @@ pub fn key_events() -> (Receiver<String>, Arc<AtomicBool>, Arc<Mutex<KeyInputSta
             if let Ok(mut state) = thread_stats.lock() {
                 state.reports += 1;
                 state.last_report = Some(Instant::now());
+                state.last_report_len = count;
+                state.last_report_id = if report[0] == REPORT_ID { Some(report[0]) } else { None };
             }
             let Some(current) = decode_keyboard_report(&report[..count]) else { continue };
             let mut presses = 0u64;
-            let mut last_key = None;
             for code in current.difference(&previous).copied() {
                 if let Some(label) = keyboard_label(code) {
                     if tx.try_send(label.to_owned()).is_ok() {
                         presses += 1;
-                        last_key = Some((code, label.to_owned()));
                     }
                 }
             }
             if presses > 0 {
                 if let Ok(mut state) = thread_stats.lock() {
                     state.key_presses += presses;
-                    if let Some((code, label)) = last_key {
-                        state.last_key_code = Some(code);
-                        state.last_key = Some(label);
-                    }
                 }
             }
             previous = current;
