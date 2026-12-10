@@ -187,7 +187,7 @@ La publicación de `v0.1.2` se ejecutó desde la rama de versión `v0.1.2`. El w
 
 ## Editor experimental de matrices de teclas
 
-La rama `feat/fn-keymap-diagnostics` incorpora un inspector de cuatro capas (Base, Fn1, Fn2 y Tap) y un borrador local por capa. La consulta HID es exclusivamente de lectura. Cada entrada se conserva como cuatro bytes y el usuario puede cambiar esos bytes en el borrador, comparar contra el original, descartar modificaciones y exportar JSON local.
+La rama `feat/fn-keymap-diagnostics` incorpora un inspector de cuatro capas (Base, Fn1, Fn2 y Tap) y un borrador local por capa. La consulta HID es exclusivamente de lectura. La vista lógica de 12 columnas permite navegar por los índices de matriz sin fingir que son posiciones físicas. Cada entrada se conserva como cuatro bytes y el usuario puede cambiar esos bytes en el borrador, comparar contra el original, descartar modificaciones y exportar JSON local.
 
 ### Decodificación confirmada parcialmente
 
