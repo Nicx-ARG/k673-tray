@@ -137,9 +137,12 @@ pub fn key_events() -> (Receiver<String>, Arc<AtomicBool>, Arc<Mutex<KeyInputSta
             if device.is_none() {
                 let _ = api.refresh_devices();
                 let mut found = false;
+                // El K673 expone sus reportes de entrada (Report ID 6) en la
+                // colección del fabricante FF00, no necesariamente en la colección
+                // de teclado genérica 01:06.
                 for info in api.device_list().filter(|d|
                     d.vendor_id() == 0x258a && d.product_id() == 0x010c &&
-                    d.usage_page() == 0x01 && d.usage() == 0x06
+                    d.usage_page() == 0xff00
                 ) {
                     let path = format!(
                         "usage_page={:04X} usage={:04X} interface={} path={}",
