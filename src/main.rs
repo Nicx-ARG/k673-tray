@@ -1498,7 +1498,7 @@ impl App {
                         card(system, |ui| {
                             ui.label(RichText::new("Configuración del teclado").size(15.0).strong().color(palette.text));
                             ui.label(RichText::new("Comprobar remapeo de teclas").size(13.0).strong().color(palette.text));
-                            ui.label(RichText::new("Consulta las capas base y Fn del firmware por USB. Es una prueba de lectura: no cambia ninguna tecla ni guarda nada en el teclado.").size(11.0).color(palette.muted));
+                            ui.label(RichText::new("Consulta las cuatro capas del firmware por USB (Base, Fn1, Fn2 y Tap). Es una prueba de lectura: no cambia ninguna tecla ni guarda nada en el teclado.").size(11.0).color(palette.muted));
                             ui.add_space(6.0);
                             ui.add_enabled_ui(!running, |ui| {
                                 if ui.button("Comprobar compatibilidad").clicked() {
