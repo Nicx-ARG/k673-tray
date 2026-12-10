@@ -271,7 +271,7 @@ pub fn app_dir() -> PathBuf {
     d
 }
 pub fn load_settings(dir: &Path) -> Settings {
-    let mut settings = fs::read_to_string(dir.join("settings.json"))
+    let mut settings: Settings = fs::read_to_string(dir.join("settings.json"))
         .ok()
         .and_then(|data| serde_json::from_str(&data).ok())
         .unwrap_or_default();
@@ -537,7 +537,8 @@ impl Worker {
 
         for attempt in 0..3 {
             if attempt > 0 {
-                sleep(Duration::from_millis(180 * attempt as u64));
+                let delay_ms = [0u64, 250, 650, 1300][attempt];
+                sleep(Duration::from_millis(delay_ms));
             }
             let mut device = match (self.opener)() {
                 Ok(device) => device,
