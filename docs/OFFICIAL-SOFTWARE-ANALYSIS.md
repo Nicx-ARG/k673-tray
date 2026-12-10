@@ -185,3 +185,40 @@ Por tanto, se mantienen separadas estas tres piezas:
 ### Estado del siguiente paso
 
 La inspección de código fuente público ya no aporta evidencia suficiente para reconstruir el `GetMatrix`/`SetMatrix` cableado del ejecutable oficial. El avance requiere el binario exacto `OemDrv.exe` para desensamblar esas funciones y seguir las llamadas a HID. No se debe sustituir ese análisis con el framing de 20 bytes del receptor ni con el checksum de otros paquetes CDev3632.
+
+## Segunda pasada de desensamblado: hallazgos reportados por Gemini (2026-12-10)
+
+Se recibió un segundo informe de análisis estático de `OemDrv.exe`, supuestamente realizado con `objdump` y scripts Python. El informe identifica correctamente una separación arquitectónica que cambia la interpretación de las cadenas iniciales:
+
+- `CDevG5KB` sería la implementación USB cableada seleccionada para `Fw=24`, VID/PID `258A:010C`, UsagePage `FF00` / Usage `01`, Feature Report ID `06`, longitud 520.
+- `CDev3632` sería el delegado para el receptor 2.4 GHz, VID/PID `3554:FA09`, UsagePage `FF02` / Usage `02`, transporte `ReadFile`/`WriteFile`, reportes de 20 bytes.
+- `CDev916KB` y los strings `Fn Matrix (Single key func)`, `Fn Matrix (Fn Combo key func)` y `SetKeyMatrix` corresponderían a otra familia de firmware (`Fw=22`), no al K673 `Fw=24`.
+
+El informe atribuye a `CDevG5KB` los comandos cableados `GetMatrix=0x83` y `SetMatrix=0x03`, con cabecera de 8 bytes, fragmentos de hasta 512 bytes y reintentos de `HidD_SetFeature`. También reporta que `LayerNum=4` se usa para iterar las capas 0..3 y que las asignaciones Fn se almacenan en la capa 1. Estos hallazgos son plausibles y mucho más específicos que la primera pasada, pero todavía no se han contrastado byte por byte contra el ejecutable en este entorno.
+
+### Conflicto pendiente: longitud de matriz
+
+El informe de Gemini describe un máximo de 144 entradas de 4 bytes (576 bytes, dos paquetes) y recomienda consultar 576 bytes. Sin embargo, la captura real previa del K673 conectado muestra una respuesta de 512 bytes totales: 8 bytes de cabecera + **504 bytes de payload**, con cabecera `06 83 <capa> 00 01 00 F8 01`. Además, el lector actual del proyecto consulta 504 bytes y obtuvo respuestas completas en las capas 0, 1 y 2.
+
+Por tanto, no deben mezclarse estos dos tamaños:
+
+- **504 bytes / 126 entradas**: longitud realmente observada en las respuestas del firmware BA conectado.
+- **576 bytes / 144 entradas**: máximo de buffer que Gemini atribuye a la ruta `ApplySetting` del software oficial. No está demostrado que sea la longitud utilizada por defecto para este teclado ni que el firmware BA devuelva 576 bytes.
+
+El informe también menciona 96 índices físicos definidos en `KB.ini` (0..95). Esto no equivale necesariamente al tamaño de la matriz serializada: el ejecutable podría reservar slots adicionales o usar una longitud de matriz configurable.
+
+### Capas: evidencia y límite
+
+El informe atribuye a `FillMatrix` y `ApplySetting` un bucle de cuatro capas. La configuración `KB.ini` también declara `LayerNum=4`. La prueba real del dispositivo, sin embargo, solo consultó capas 0, 1 y 2. La capa 3 todavía no está observada en el hardware. No se debe ampliar silenciosamente el lector ni asumir que una lectura de capa 3 funciona hasta ejecutar una consulta de solo lectura y registrar su respuesta.
+
+### Estado de implementación
+
+No se habilitan escrituras de keymap ni macros a partir de este informe. Antes de implementarlas deben resolverse, como mínimo:
+
+1. Obtener evidencia reproducible de la longitud exacta usada por `ApplySetting` para el perfil K673 BA: 504, 384 o 576 bytes.
+2. Consultar de forma aislada la capa 3 con el mismo framing de lectura y registrar longitud/cabecera/respuesta.
+3. Contrastar la estructura de los cuatro bytes por entrada con una lectura real del teclado y con los índices de `KB.ini`.
+4. Confirmar el tratamiento de los fragmentos: en particular, si una lectura de 576 bytes requiere dos transacciones SetFeature/GetFeature y cómo se valida la cabecera de la segunda.
+5. Implementar escritura detrás de una barrera explícita y solo después de contar con un respaldo legible del mapa original y una estrategia de restauración.
+
+El informe de Gemini aporta direcciones virtuales, offsets y pseudocódigo útiles como guía de verificación, pero hasta disponer del binario y repetir el análisis de forma independiente, las direcciones y semánticas específicas se consideran **hallazgos reportados, no verificación independiente del proyecto**.
