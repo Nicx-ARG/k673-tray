@@ -4,6 +4,28 @@
 //! documentados por el análisis de CDevG5KB. La semántica completa de cada
 //! byte todavía no está verificada, por lo que este módulo no inventa acciones.
 
+/// Correspondencia física extraída de [KEY] en el KB.ini del perfil
+/// 258A:010C / Fw=24 / firma BA. El índice es el último campo de cada Kx,
+/// no el slot RGB (off / 3) usado por los efectos.
+pub const PHYSICAL_KEY_MAP: [(&str, usize); 82] = [
+    ("Esc", 0), ("F1", 12), ("F2", 18), ("F3", 24), ("F4", 30), ("F5", 36),
+    ("F6", 42), ("F7", 48), ("F8", 54), ("F9", 60), ("F10", 66), ("F11", 72), ("F12", 78),
+    ("`", 1), ("1", 7), ("2", 13), ("3", 19), ("4", 25), ("5", 31), ("6", 37),
+    ("7", 43), ("8", 49), ("9", 55), ("0", 61), ("-", 67), ("=", 73), ("Backspace", 79), ("Insert", 91),
+    ("Tab", 2), ("Q", 8), ("W", 14), ("E", 20), ("R", 26), ("T", 32), ("Y", 38),
+    ("U", 44), ("I", 50), ("O", 56), ("P", 62), ("[", 68), ("]", 74), ("\\", 80), ("Delete", 92),
+    ("CapsLock", 3), ("A", 9), ("S", 15), ("D", 21), ("F", 27), ("G", 33), ("H", 39),
+    ("J", 45), ("K", 51), ("L", 57), ("Ñ", 63), ("'", 69), ("Enter", 81), ("PgUp", 93),
+    ("LShift", 4), ("Z", 10), ("X", 16), ("C", 22), ("V", 28), ("B", 34), ("N", 40),
+    ("M", 46), (",", 52), (".", 58), ("/", 64), ("RShift", 82), ("Up", 88), ("PgDn", 94),
+    ("LCtrl", 5), ("LWin", 11), ("LAlt", 17), ("Space", 35), ("RAlt", 53), ("FN", 59),
+    ("Left", 83), ("Down", 89), ("Right", 95), ("RCtrl", 65), ("Mute", 90),
+];
+
+pub fn physical_key_index(label: &str) -> Option<usize> {
+    PHYSICAL_KEY_MAP.iter().find(|(key, _)| *key == label).map(|(_, index)| *index)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RawEntry(pub [u8; 4]);
 
@@ -185,6 +207,20 @@ mod tests {
         assert_eq!(decode_matrix(&[0; 576]).unwrap().len(), 144);
         assert!(decode_matrix(&[0; 503]).is_err());
         assert!(decode_matrix(&[0; 580]).is_err());
+    }
+
+    #[test]
+    fn physical_key_map_matches_all_82_kb_ini_entries_without_collisions() {
+        assert_eq!(PHYSICAL_KEY_MAP.len(), 82);
+        let mut indices: Vec<usize> = PHYSICAL_KEY_MAP.iter().map(|(_, index)| *index).collect();
+        indices.sort_unstable();
+        indices.dedup();
+        assert_eq!(indices.len(), 82);
+        assert_eq!(physical_key_index("Esc"), Some(0));
+        assert_eq!(physical_key_index("F12"), Some(78));
+        assert_eq!(physical_key_index("Ñ"), Some(63));
+        assert_eq!(physical_key_index("Mute"), Some(90));
+        assert_eq!(physical_key_index("Knob"), None);
     }
 
     #[test]
