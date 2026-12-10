@@ -204,7 +204,7 @@ No se etiquetan otros códigos por analogía. La tabla física K1–K82 de `KB.i
 
 ### Formato de borrador
 
-Los archivos `keymap-layer-N-draft.json` se guardan en el directorio de datos de la aplicación. Contienen `format=k673-keymap-draft`, versión, capa, tamaño de entrada, bytes por registro y volcado hexadecimal concatenado. Son borradores de trabajo, no archivos aplicables al firmware.
+Los archivos `keymap-layer-N-draft.json` se guardan en el directorio de datos de la aplicación. Contienen `format=k673-keymap-draft`, versión 2, capa, tamaño de entrada, bytes por registro, volcado hexadecimal y huella hexadecimal de la matriz original. Al volver a abrir una capa, el borrador se restaura solo si coincide con la lectura de origen actual, evitando aplicar por accidente un borrador viejo a una matriz distinta. Son borradores de trabajo, no archivos aplicables al firmware.
 
 ### Bloqueos de seguridad
 
