@@ -2,6 +2,7 @@
 use crate::proto::{self, Hid, FRAME_LEN, IDENTITY, IDENTITY_Q, REPORT_ID};
 use hidapi::{HidApi, HidDevice};
 use std::{
+    collections::HashSet,
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver},
@@ -10,7 +11,7 @@ use std::{
     time::Instant,
 };
 #[cfg(target_os = "windows")]
-use std::{collections::HashSet, thread, time::Duration};
+use std::{thread, time::Duration};
 
 pub struct Dev(HidDevice, String);
 impl Hid for Dev {
