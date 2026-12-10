@@ -26,7 +26,7 @@ App de Windows en Rust, con ventana y vista previa, que manda al Redragon K673SP
 
 ## Inspector experimental de remapeo
 
-En Preferencias > Configuración del teclado podés consultar las cuatro capas del firmware (Base, Fn1, Fn2 y Tap). La matriz lógica muestra cada registro de cuatro bytes, permite editar un borrador hexadecimal con deshacer/rehacer y guardarlo o cargarlo como JSON local. La navegación por índices todavía no representa el teclado físico, porque el mapa completo de índices OEM está pendiente de reconstrucción.
+En Preferencias > Configuración del teclado podés consultar las cuatro capas del firmware (Base, Fn1, Fn2 y Tap). El layout físico permite seleccionar una tecla y saltar a su índice real de matriz, usando el mapa K1–K82 del `KB.ini` correspondiente al firmware BA. También hay una vista lógica de todos los slots. Cada registro conserva sus cuatro bytes y se puede editar en un borrador hexadecimal con deshacer/rehacer, guardarlo o cargarlo como JSON local.
 
 **Esta función todavía no escribe en el teclado.** Los borradores son archivos de trabajo locales, no perfiles aplicables ni archivos de firmware. La escritura permanece deshabilitada hasta validar el mapa físico y completar el encoder de acciones.
 
