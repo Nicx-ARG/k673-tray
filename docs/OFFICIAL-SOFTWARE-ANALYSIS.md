@@ -268,3 +268,12 @@ La familia `0x09` queda sin decodificar: el análisis reporta que el tratamiento
 
 
 El borrador local dispone de historial de deshacer/rehacer limitado a 100 estados. El selector de capa queda bloqueado mientras existan cambios sin guardar, para impedir que una navegación accidental descarte bytes editados. Guardar actualiza el punto de control local; descartar vuelve al último punto de control. La carga del JSON valida la versión, la capa, el número de registros y que el volcado hexadecimal coincida exactamente con los cuatro bytes de cada entrada.
+
+
+## Mapa físico K1–K82 integrado desde KB.ini
+
+Se recuperó el archivo original `KB.ini` del perfil `258A:010C`, `Fw=24`, firma `03 00 00 00 00 BA`, y se incorporó la correspondencia de las 82 entradas `K1`–`K82`. El último campo de cada entrada `Kx` es el `matrix_index` usado por la matriz de keymap. El mapa se encuentra en `src/keymap.rs` como `PHYSICAL_KEY_MAP` y tiene una prueba que comprueba 82 claves, índices únicos y referencias conocidas.
+
+La aplicación reutiliza el layout geométrico de K673 que ya existe en el motor de vista previa y ahora permite seleccionar una tecla física para saltar a su entrada de matriz. La tecla Mute (K82, índice 90) no forma parte del dibujo principal y se ofrece como control separado. La matriz lógica sigue mostrando todos los slots, incluidos los que no están asociados a teclas visibles.
+
+**Separación de índices:** el último campo de `Kx` es el índice de matriz. El campo `off` de `K673.KEYS` en JavaScript es un offset RGB y su slot es `off / 3`. No son intercambiables. El mapa físico procede del archivo de perfil aportado y no depende de una inferencia sobre la distribución RGB.
