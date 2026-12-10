@@ -202,7 +202,12 @@ mod tests {
     }
     #[test]
     fn push_keeps_stereo_channels_separate() {
-        let sh=Mutex::new(Shared{buf:VecDeque::new(),last:Instant::now()});
+        let sh=Mutex::new(Shared{
+            buf:VecDeque::new(),
+            last:Instant::now(),
+            callbacks:0,
+            callback_error:None,
+        });
         push(&sh,[0.4,-0.4,0.2,-0.2].into_iter(),2);
         let g=sh.lock().unwrap();
         assert_eq!(g.buf.len(),2);
