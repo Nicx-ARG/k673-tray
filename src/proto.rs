@@ -319,6 +319,74 @@ pub mod fake {
 }
 
 #[cfg(test)]
+mod keymap_transport_tests {
+    use super::*;
+
+    struct FakeKeymap {
+        data: Vec<u8>,
+        reject_chunks_over: Option<usize>,
+        pending: Option<Vec<u8>>,
+        sent: Vec<Vec<u8>>,
+    }
+
+    impl FakeKeymap {
+        fn new(data: Vec<u8>, reject_chunks_over: Option<usize>) -> Self {
+            Self { data, reject_chunks_over, pending: None, sent: Vec::new() }
+        }
+    }
+
+    impl Hid for FakeKeymap {
+        fn send(&mut self, frame: &[u8]) -> Result<(), String> {
+            if frame.len() != FRAME_LEN || frame[1] != 0x83 {
+                return Err("consulta de keymap inesperada".into());
+            }
+            self.sent.push(frame.to_vec());
+            self.pending = Some(frame.to_vec());
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Vec<u8>, String> {
+            let request = self.pending.take().ok_or("sin consulta pendiente")?;
+            let chunk = request[6] as usize | ((request[7] as usize) << 8);
+            if self.reject_chunks_over.is_some_and(|limit| chunk > limit) {
+                return Err("el firmware simulado rechaza el tamaño solicitado".into());
+            }
+            let index = request[5] as usize;
+            let offset = index * 512;
+            let end = offset + chunk;
+            if end > self.data.len() {
+                return Err("la matriz simulada no contiene el fragmento".into());
+            }
+            let mut response = request[..8].to_vec();
+            response.extend_from_slice(&self.data[offset..end]);
+            Ok(response)
+        }
+    }
+
+    #[test]
+    fn reads_576_byte_matrix_as_512_and_64_byte_packets() {
+        let expected: Vec<u8> = (0..576).map(|index| (index % 251) as u8).collect();
+        let mut device = FakeKeymap::new(expected.clone(), None);
+        let reply = query_keymap_reply(&mut device, 3).unwrap();
+        assert_eq!(reply.data, expected);
+        assert_eq!(device.sent.len(), 2);
+        assert_eq!(&device.sent[0][..8], &[REPORT_ID, 0x83, 3, 0, 2, 0, 0, 2]);
+        assert_eq!(&device.sent[1][..8], &[REPORT_ID, 0x83, 3, 0, 2, 1, 64, 0]);
+    }
+
+    #[test]
+    fn falls_back_to_observed_504_byte_matrix_when_576_is_rejected() {
+        let expected: Vec<u8> = (0..504).map(|index| (index % 251) as u8).collect();
+        let mut device = FakeKeymap::new(expected.clone(), Some(504));
+        let reply = query_keymap_reply(&mut device, 0).unwrap();
+        assert_eq!(reply.data, expected);
+        assert_eq!(device.sent.last().unwrap()[4], 1);
+        assert_eq!(device.sent.last().unwrap()[6] as usize
+            | ((device.sent.last().unwrap()[7] as usize) << 8), 504);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::fake::FakeKb;
     use super::*;
