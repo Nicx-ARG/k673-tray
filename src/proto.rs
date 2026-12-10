@@ -65,7 +65,7 @@ pub fn query_keymap_reply(h: &mut dyn Hid, layer: u8) -> Result<KeymapReply, Str
 /// Valida cabecera y tamaño, pero conserva mapas sin marcador para diagnóstico.
 /// Esta función no valida compatibilidad y nunca autoriza escrituras.
 pub fn decode_keymap_payload(layer: u8, raw: &[u8]) -> Result<Vec<u8>, String> {
-    if layer > 1 {
+    if layer >= KEYMAP_LAYER_COUNT {
         return Err("capa de teclado no válida".into());
     }
     let expected = header(0x83, layer, KEYMAP_LEN);
