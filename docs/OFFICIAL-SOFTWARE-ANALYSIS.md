@@ -247,3 +247,16 @@ Se incorporó `src/keymap.rs` como capa pura de interpretación, sin acceso HID 
 La matriz se divide en entradas de cuatro bytes y exige una longitud múltiplo de cuatro. El índice de entrada se mantiene como `matrix_index`; todavía no se aplica un mapa visual de teclas ni se convierte automáticamente cada usage a una etiqueta de Windows.
 
 Se agregaron pruebas unitarias para teclas HID, modificadores, Consumer Control, mouse, entradas vacías, entradas desconocidas y matrices de 504/576 bytes. Este módulo no escribe al teclado ni altera el lector HID.
+
+
+### Modelo de documento de keymap
+
+Se añadió `KeymapDocument` en `src/keymap.rs` como estructura de trabajo en memoria:
+
+- Admite de una a cuatro capas.
+- Conserva cada registro de cuatro bytes sin normalizarlo.
+- Permite sustituir una entrada por `layer + matrix_index`.
+- Serializa una capa preservando los registros desconocidos y los bytes no editados.
+- No tiene dependencia HID ni función de escritura al dispositivo.
+
+Esto establece la base para un editor que pueda cambiar una asignación sin destruir registros que todavía no sepamos interpretar. La edición es local y aún no se conecta a la interfaz ni al teclado.
