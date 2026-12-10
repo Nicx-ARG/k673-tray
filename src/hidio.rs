@@ -1,10 +1,13 @@
 //! Acceso real al teclado con hidapi. Se prueban las interfaces con el VID:PID hasta que una responda con la identidad.
 use crate::proto::{self, Hid, FRAME_LEN, IDENTITY, IDENTITY_Q, REPORT_ID};
 use hidapi::{HidApi, HidDevice};
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    mpsc::{self, Receiver},
-    Arc,
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver},
+        Arc, Mutex,
+    },
+    time::Instant,
 };
 #[cfg(target_os = "windows")]
 use std::{collections::HashSet, thread, time::Duration};
