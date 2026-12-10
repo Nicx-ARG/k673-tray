@@ -11,6 +11,47 @@ impl RawEntry {
     pub fn is_empty(self) -> bool {
         self.0 == [0; 4]
     }
+
+    /// Decodifica únicamente las ramas confirmadas en el análisis estático
+    /// de CDevG5KB::EncodeKey. Los campos se conservan sin reinterpretarlos
+    /// como nombres de tecla hasta validar la tabla completa.
+    pub fn decode_known(self) -> KeyAction {
+        let [kind, a, b, c] = self.0;
+        match kind {
+            0x00 => KeyAction::HidKey { modifier: a, vk2: b, vk1: c },
+            0x01 => KeyAction::Mouse { button: a, mode: b, parameter: c },
+            0x02 if a == 0 => KeyAction::Consumer { usage: u16::from_be_bytes([b, c]) },
+            0x03 => KeyAction::Macro { loop_mode: a, repeat: b, index: c },
+            0x08 if a == 0 && b == 0 && c == 0 => KeyAction::Fn,
+            _ => KeyAction::Raw(self.0),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyAction {
+    HidKey { modifier: u8, vk2: u8, vk1: u8 },
+    Consumer { usage: u16 },
+    Mouse { button: u8, mode: u8, parameter: u8 },
+    Macro { loop_mode: u8, repeat: u8, index: u8 },
+    Fn,
+    Raw([u8; 4]),
+}
+
+impl KeyAction {
+    pub fn description(self) -> String {
+        match self {
+            Self::HidKey { modifier, vk2, vk1 } =>
+                format!("HID · mod {modifier:02X} · vk2 {vk2:02X} · vk1 {vk1:02X}"),
+            Self::Consumer { usage } => format!("Consumer · usage {usage:04X}"),
+            Self::Mouse { button, mode, parameter } =>
+                format!("Mouse · botón {button:02X} · modo {mode:02X} · parámetro {parameter:02X}"),
+            Self::Macro { loop_mode, repeat, index } =>
+                format!("Macro · loop {loop_mode:02X} · repeticiones {repeat:02X} · índice {index:02X}"),
+            Self::Fn => "Fn".into(),
+            Self::Raw(bytes) => format!("Sin decodificar · {:02X} {:02X} {:02X} {:02X}", bytes[0], bytes[1], bytes[2], bytes[3]),
+        }
+    }
 }
 
 /// Documento editable en memoria. No contiene un handle HID ni capacidad
@@ -49,9 +90,10 @@ impl KeymapDocument {
 /// Resumen estructural, sin atribuir significado a bytes no confirmados.
 pub fn summarize(entries: &[RawEntry]) -> String {
     let empty = entries.iter().filter(|entry| entry.is_empty()).count();
-    let non_empty = entries.len() - empty;
-    format!("registros={} vacíos={} no vacíos={} (semántica pendiente de validar)",
-        entries.len(), empty, non_empty)
+    let known = entries.iter().filter(|entry| !entry.is_empty() && !matches!(entry.decode_known(), KeyAction::Raw(_))).count();
+    let unknown = entries.len() - empty - known;
+    format!("registros={} vacíos={} ramas conocidas={} sin decodificar={}",
+        entries.len(), empty, known, unknown)
 }
 
 /// Divide la respuesta en registros consecutivos de cuatro bytes.
@@ -98,6 +140,21 @@ mod tests {
         assert_eq!(decode_matrix(&[0; 576]).unwrap().len(), 144);
         assert!(decode_matrix(&[0; 503]).is_err());
         assert!(decode_matrix(&[0; 580]).is_err());
+    }
+
+    #[test]
+    fn decodes_only_confirmed_encode_key_branches() {
+        assert_eq!(RawEntry([0, 2, 0x1d, 0x04]).decode_known(),
+            KeyAction::HidKey { modifier: 2, vk2: 0x1d, vk1: 0x04 });
+        assert_eq!(RawEntry([2, 0, 0x00, 0xe9]).decode_known(),
+            KeyAction::Consumer { usage: 0x00e9 });
+        assert_eq!(RawEntry([1, 1, 2, 3]).decode_known(),
+            KeyAction::Mouse { button: 1, mode: 2, parameter: 3 });
+        assert_eq!(RawEntry([3, 1, 2, 7]).decode_known(),
+            KeyAction::Macro { loop_mode: 1, repeat: 2, index: 7 });
+        assert_eq!(RawEntry([8, 0, 0, 0]).decode_known(), KeyAction::Fn);
+        assert_eq!(RawEntry([9, 0, 0, 1]).decode_known(), KeyAction::Raw([9, 0, 0, 1]));
+        assert_eq!(RawEntry([5, 0, 0, 0]).decode_known(), KeyAction::Raw([5, 0, 0, 0]));
     }
 
     #[test]
