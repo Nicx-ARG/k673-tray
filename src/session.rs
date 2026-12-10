@@ -492,6 +492,9 @@ struct Live {
     started: Instant,
     last_diag: Instant,
     diag_samples: u64,
+    total_samples: u64,
+    render_ms_total_all: f64,
+    hid_ms_total_all: f64,
     render_ms_total: f64,
     render_ms_max: f64,
     hid_ms_total: f64,
@@ -778,6 +781,9 @@ impl Worker {
             started: now,
             last_diag: now,
             diag_samples: 0,
+            total_samples: 0,
+            render_ms_total_all: 0.0,
+            hid_ms_total_all: 0.0,
             render_ms_total: 0.0,
             render_ms_max: 0.0,
             hid_ms_total: 0.0,
@@ -872,12 +878,15 @@ impl Worker {
         let mut first_send_error = None;
         if let Some(l) = self.live.as_mut() {
             l.diag_samples += 1;
+            l.total_samples += 1;
+            l.render_ms_total_all += render_ms;
             l.render_ms_total += render_ms;
             l.render_ms_max = l.render_ms_max.max(render_ms);
 
             let send_started = Instant::now();
             let send_result = proto::send_stream(&mut *l.dev, &data);
             let hid_ms = send_started.elapsed().as_secs_f64() * 1000.0;
+            l.hid_ms_total_all += hid_ms;
             l.hid_ms_total += hid_ms;
             l.hid_ms_max = l.hid_ms_max.max(hid_ms);
 
@@ -947,11 +956,11 @@ impl Worker {
         sleep(Duration::from_millis(100));
         let elapsed = live.started.elapsed().as_secs_f64();
         let average_fps = if elapsed > 0.0 { live.frames as f64 / elapsed } else { 0.0 };
-        let avg_render = if live.diag_samples > 0 {
-            live.render_ms_total / live.diag_samples as f64
+        let avg_render = if live.total_samples > 0 {
+            live.render_ms_total_all / live.total_samples as f64
         } else { 0.0 };
-        let avg_hid = if live.diag_samples > 0 {
-            live.hid_ms_total / live.diag_samples as f64
+        let avg_hid = if live.total_samples > 0 {
+            live.hid_ms_total_all / live.total_samples as f64
         } else { 0.0 };
 
         let (restore_state, restore_detail) = match self.restore_device(live.dev, &live.base) {
