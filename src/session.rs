@@ -964,10 +964,11 @@ impl Worker {
             return self.say("Detené el modo en vivo antes de comprobar el remapeo");
         }
         let result = (self.opener)().and_then(|mut dev| {
-            // El protocolo de referencia 258A:010C define 126 slots de 4 bytes
-            // y tres capas (base, Fn, Fn2). La firma BA del K673SP no está
-            // identificada, así que las respuestas siguen siendo datos opacos.
-            // Todas las consultas son de solo lectura.
+            // El análisis estático de OemDrv identifica CDevG5KB para Fw=24:
+            // cuatro capas y hasta 144 entradas de 4 bytes (576 bytes).
+            // Se intenta el tamaño máximo fragmentado y se conserva fallback
+            // de 504 bytes si el firmware solo devuelve el bloque observado.
+            // Todas las consultas son de solo lectura; no se escribe keymap.
             let identity = proto::query(&mut *dev, &proto::IDENTITY_Q)?;
             let layers = (0..proto::KEYMAP_LAYER_COUNT)
                 .map(|layer| (layer, proto::query_keymap_reply(&mut *dev, layer)))
@@ -989,6 +990,7 @@ impl Worker {
                         0 => "base",
                         1 => "fn",
                         2 => "fn2",
+                        3 => "tap",
                         _ => "unknown",
                     };
                     match reply {
@@ -1003,7 +1005,7 @@ impl Worker {
                     }
                 }
                 self.say(format!(
-                    "Dispositivo consultado. ID de firmware [{identity_hex}]. Respuestas de keymap: {successful}/{} capas con 504 bytes estructurales, {failed} fallidas. El formato de esta revisión sigue sin validarse. Se guardaron los volcados sin interpretar ni modificar nada.",
+                    "Dispositivo consultado. ID de firmware [{identity_hex}]. Respuestas de keymap: {successful}/{} capas, {failed} fallidas. Se solicitaron hasta 576 bytes por capa, con fallback de 504 cuando el firmware no entrega la matriz completa. Volcados opacos, sin interpretar ni modificar nada.",
                     proto::KEYMAP_LAYER_COUNT
                 ));
             }
