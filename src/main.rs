@@ -3,6 +3,7 @@
 mod audio;
 mod engine;
 mod hidio;
+mod keymap;
 mod proto;
 #[cfg(target_os = "windows")]
 mod raw_input;
