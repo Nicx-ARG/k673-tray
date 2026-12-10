@@ -265,3 +265,6 @@ El archivo exportado conserva tanto la lista de cuatro bytes por entrada como un
 Con el informe estático detallado disponible se incorporó una primera decodificación limitada a ramas reportadas explícitamente: estándar `0x00`, mouse `0x01`, Consumer `0x02`, macro `0x03` y Fn `0x08 00 00 00`. Los campos se muestran en hexadecimal o como parámetros, sin convertir los valores VK a nombres ni deducir teclas físicas.
 
 La familia `0x09` queda sin decodificar: el análisis reporta que el tratamiento del parámetro cambia según el subtipo (incluye una ruta con `bswap32`), pero no se habilita una interpretación parcial hasta disponer de todas las ramas y validar su orden exacto. Los códigos no confirmados permanecen raw. Esta decodificación es una ayuda de inspección, no un encoder de escritura.
+
+
+El borrador local dispone de historial de deshacer/rehacer limitado a 100 estados. El selector de capa queda bloqueado mientras existan cambios sin guardar, para impedir que una navegación accidental descarte bytes editados. Guardar actualiza el punto de control local; descartar vuelve al último punto de control. La carga del JSON valida la versión, la capa, el número de registros y que el volcado hexadecimal coincida exactamente con los cuatro bytes de cada entrada.
