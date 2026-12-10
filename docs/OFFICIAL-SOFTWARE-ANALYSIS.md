@@ -155,3 +155,33 @@ En el `OemDrv.exe` exacto, localizar las implementaciones de `CDev3632::GetMatri
 4. Diferencias entre `GetMatrix`, `SetMatrix` y `FillMatrix`.
 
 Hasta completar esa comparación, las tres capas del firmware BA permanecen como volcados opacos de solo lectura.
+
+## Contraste con implementaciones públicas específicas del K673
+
+Se inspeccionaron además dos referencias públicas centradas en el K673:
+
+- [A7ALABS/redragon-k673-macos](https://github.com/A7ALABS/redragon-k673-macos), implementación para el receptor 2.4 GHz, declarada como reverse-engineered del software BeiYing/OemDrv y probada en hardware.
+- [orgixmh/HIDra, sinowealth.rs](https://github.com/orgixmh/HIDra/blob/main/src-tauri/src/sinowealth.rs) y [devices.rs](https://github.com/orgixmh/HIDra/blob/main/src-tauri/src/devices.rs), implementación de Feature Reports para el K673SP.
+
+### Lo que sí queda corroborado
+
+1. El proyecto A7ALABS identifica explícitamente al configurador Windows como `OemDrv.exe`, con directorio de datos `BYCOMBO4`, coincidente con `Cfg.ini`.
+2. A7ALABS documenta el receptor 2.4 GHz como Report ID `0x13` con 19 bytes de payload y comandos para perfil, paleta, colores por tecla y matriz de teclas. Su implementación reconstruye matrices de 126 registros de cuatro bytes.
+3. HIDra implementa el transporte cableado SinoWealth con Feature Reports de 520 bytes, cabecera de ocho bytes y consulta de identidad `0x82`. La identidad BA observada en este teclado coincide con la especificación K673SP de HIDra.
+4. El código cableado de HIDra separa explícitamente el protocolo Compx de 20 bytes del protocolo SinoWealth de 520 bytes. También limita las escrituras a comandos de iluminación conocidos, no implementa escrituras arbitrarias de matriz.
+
+### Lo que no se debe trasladar al firmware BA por analogía
+
+El formato de matriz de 126 × 4 bytes documentado por A7ALABS corresponde a la ruta del receptor 2.4 GHz. No valida que la consulta cableada `0x83` use el mismo orden, los mismos registros ni el mismo formato de escritura. Tampoco valida que el transporte CDev3632 del ejecutable Windows use los mismos bytes que el proyecto macOS: la API HID y la representación de reportes son distintas.
+
+Por tanto, se mantienen separadas estas tres piezas:
+
+| Ruta | Evidencia | Estado para keymap BA cableado |
+|---|---|---|
+| SinoWealth cableado, Feature Report 520 bytes | Identidad BA y lectura `0x83` de tres capas observadas en hardware | Lectura estructural confirmada; semántica de registros y escritura no confirmadas |
+| Compx/CDev3632 por receptor, Report ID `0x13` | Implementación pública específica del K673, probada por su autor en RF | Referencia para RF; no trasladar al cable |
+| `CDev3632` del OemDrv.exe oficial | Nombres de métodos y uso de `HidD_GetFeature`/`HidD_SetFeature` confirmados estáticamente | Falta desensamblar las funciones para conocer framing y CRC exactos |
+
+### Estado del siguiente paso
+
+La inspección de código fuente público ya no aporta evidencia suficiente para reconstruir el `GetMatrix`/`SetMatrix` cableado del ejecutable oficial. El avance requiere el binario exacto `OemDrv.exe` para desensamblar esas funciones y seguir las llamadas a HID. No se debe sustituir ese análisis con el framing de 20 bytes del receptor ni con el checksum de otros paquetes CDev3632.
