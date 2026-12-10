@@ -1390,7 +1390,7 @@ impl App {
         });
     }
 
-    fn app_settings_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, running: bool) {
+    fn app_settings_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, running: bool, keymap_layers: &[Option<Vec<u8>>]) {
         let content_width = ui.available_width().min(1060.0);
         let side_space = ((ui.available_width() - content_width) * 0.5).max(0.0);
         let keyboard_keys = self.keys.clone();
@@ -1856,9 +1856,9 @@ impl eframe::App for App {
             self.last_preview_ping = preview_now;
         }
 
-        let (colors,status,running)={
+        let (colors,status,running,keymap_layers)={
             let sh=self.shared.lock().unwrap();
-            (sh.colors.clone(),sh.status.clone(),sh.running)
+            (sh.colors.clone(),sh.status.clone(),sh.running,sh.keymap_layers.clone())
         };
         if status!=self.last_status {
             self.pending=session::has_pending_base(&self.dir);
@@ -1962,7 +1962,7 @@ impl eframe::App for App {
                     // ni un max_width que deje la mayor parte de la ventana vacía.
                     egui::ScrollArea::vertical().id_salt("preferences_workspace").auto_shrink([false, false]).show(ui, |ui| {
                         ui.add_space(4.0);
-                        self.app_settings_panel(ui, ctx, running);
+                        self.app_settings_panel(ui, ctx, running, &keymap_layers);
                         ui.add_space(4.0);
                     });
                 } else {
