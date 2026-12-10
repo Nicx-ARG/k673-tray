@@ -949,12 +949,11 @@ impl Worker {
         log(
             &self.dir,
             &format!(
-                "KEYMAP PROBE: capa={layer} raw_len={} payload_len={} marcador={} footer=[{}] codigos_HID={} respuesta_hex={}",
+                "KEYMAP PROBE: capa={layer} raw_len={} payload_len={} marcador={} footer=[{}] respuesta_hex={}",
                 reply.raw.len(),
                 reply.data.len(),
                 proto::keymap_has_marker(&reply.data),
                 footer,
-                proto::keymap_basic_key_count(&reply.data),
                 raw_hex
             ),
         );
@@ -966,27 +965,18 @@ impl Worker {
             return self.say("Detené el modo en vivo antes de comprobar el remapeo");
         }
         let result = (self.opener)().and_then(|mut dev| {
-            // Identificación de solo lectura: el VID/PID 258A:010C lo comparten
-            // varios teclados SinoWealth, así que registramos el ID del firmware
-            // antes de interpretar las capas. No se presupone que coincida con otro modelo.
+            // El VID/PID no identifica el modelo. La firma BA del K673SP es distinta
+            // de las firmas CD (AULA F75) y 73 (K673RGB-Pro documentado públicamente).
+            // Las respuestas 0x83 se conservan como volcados opacos: no hay formato
+            // de keymap confirmado para esta revisión de firmware.
             let identity = proto::query(&mut *dev, &proto::IDENTITY_Q)?;
             let base = proto::query_keymap_reply(&mut *dev, 0)?;
-            if !proto::keymap_has_marker(&base.data) {
-                return Err("la respuesta de la capa base no contiene el marcador 5A A5".into());
-            }
-            let base_keys = proto::keymap_basic_key_count(&base.data);
-            if base_keys < 20 {
-                return Err(format!(
-                    "el dispositivo respondió a la consulta, pero el mapa base no parece válido ({base_keys} códigos HID reconocibles)"
-                ));
-            }
             let function = proto::query_keymap_reply(&mut *dev, 1)?;
-            let fn_keys = proto::keymap_basic_key_count(&function.data);
-            Ok((identity, base, function, base_keys, fn_keys))
+            Ok((identity, base, function))
         });
 
         match result {
-            Ok((identity, base, function, base_keys, fn_keys)) => {
+            Ok((identity, base, function)) => {
                 let identity_hex = identity.iter()
                     .map(|byte| format!("{byte:02X}"))
                     .collect::<Vec<_>>()
@@ -994,21 +984,12 @@ impl Worker {
                 log(&self.dir, &format!("DEVICE ID PROBE: bytes=[{identity_hex}]"));
                 self.log_keymap_reply("base", &base);
                 self.log_keymap_reply("fn", &function);
-                if proto::keymap_has_marker(&function.data) {
-                    self.say(format!(
-                        "Dispositivo identificado por USB. ID de firmware [{identity_hex}]. Se leyeron las capas base y Fn: 512 bytes cada una, {base_keys} y {fn_keys} códigos HID. La lectura está confirmada, pero todavía no se habilitaron escrituras."
-                    ));
-                } else {
-                    let footer = function.data.get(function.data.len().saturating_sub(2)..)
-                        .map(|bytes| bytes.iter().map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(" "))
-                        .unwrap_or_else(|| "incompleto".into());
-                    self.say(format!(
-                        "Dispositivo USB consultado. ID de firmware [{identity_hex}]. La capa base respondió correctamente ({base_keys} códigos HID). La consulta Fn devolvió una respuesta estructural de 512 bytes con {fn_keys} códigos plausibles, pero termina en {footer}, no en 5A A5. Guardé el volcado hexadecimal de ambas capas en el log para analizar el formato. Fn todavía no está validada y no se modificó nada."
-                    ));
-                }
+                self.say(format!(
+                    "Dispositivo consultado. ID de firmware [{identity_hex}]. Las consultas de mapas devolvieron 512 bytes por capa, pero el formato de keymap de esta revisión no está validado. Los volcados se guardaron para análisis. No se interpretaron códigos ni se modificó nada."
+                ));
             }
             Err(error) => self.say(format!(
-                "No se pudo completar la comprobación de compatibilidad del K673: {error}. No se modificó nada."
+                "No se pudo completar el diagnóstico de solo lectura: {error}. No se modificó nada."
             )),
         }
     }
