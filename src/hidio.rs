@@ -7,7 +7,7 @@ use std::sync::{
     Arc,
 };
 
-pub struct Dev(HidDevice);
+pub struct Dev(HidDevice, String);
 impl Hid for Dev {
     fn send(&mut self, frame: &[u8]) -> Result<(), String> {
         self.0.send_feature_report(frame).map_err(|e| e.to_string())
@@ -18,6 +18,9 @@ impl Hid for Dev {
         let n = self.0.get_feature_report(&mut b).map_err(|e| e.to_string())?;
         b.truncate(n);
         Ok(b)
+    }
+    fn diagnostic_info(&self) -> String {
+        self.1.clone()
     }
 }
 
@@ -31,7 +34,14 @@ pub fn find(api: &HidApi) -> Result<Dev, String> {
     for d in cands {
         match api.open_path(d.path()) {
             Ok(dev) => {
-                let mut dev = Dev(dev);
+                let info = format!(
+                    "usage_page={:04X} usage={:04X} interface={} path={}",
+                    d.usage_page(),
+                    d.usage(),
+                    d.interface_number(),
+                    d.path().to_string_lossy()
+                );
+                let mut dev = Dev(dev, info);
                 match proto::query(&mut dev, &IDENTITY_Q) {
                     Ok(id) if id == IDENTITY => return Ok(dev),
                     Ok(id) => last = format!("identidad inesperada {id:02X?}"),

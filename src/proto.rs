@@ -4,11 +4,15 @@ use std::{thread::sleep, time::Duration};
 pub const REPORT_ID: u8 = 6;
 pub const FRAME_LEN: usize = 520;
 pub const IDENTITY: [u8; 6] = [3, 0, 0, 0, 0, 0xba];
+pub const KEYMAP_LEN: usize = 512;
 
 /// Canal HID: `send` manda un feature report de 520 bytes (con Report ID), `recv` lee el feature report 6.
 pub trait Hid {
     fn send(&mut self, frame: &[u8]) -> Result<(), String>;
     fn recv(&mut self) -> Result<Vec<u8>, String>;
+    fn diagnostic_info(&self) -> String {
+        "interfaz HID no especificada".into()
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -19,6 +23,65 @@ pub struct Query {
 }
 pub const IDENTITY_Q: Query = Query { cmd: 0x82, arg: 1, len: 6 };
 pub const CONFIG_Q: Query = Query { cmd: 0x84, arg: 0, len: 128 };
+
+/// Consulta de solo lectura para el keymap de la familia CDevG5KB.
+/// El soporte para la firma .BA del K673 no se presupone.
+pub fn query_keymap(h: &mut dyn Hid, layer: u8) -> Result<Vec<u8>, String> {
+    if layer > 1 {
+        return Err("capa de teclado no válida".into());
+    }
+    let request = frame(0x83, layer, KEYMAP_LEN, &[]);
+    let mut last = String::new();
+    for _ in 0..3 {
+        let result = h.send(&request).and_then(|_| {
+            sleep(Duration::from_millis(50));
+            h.recv()
+        });
+        match result.and_then(|raw| decode_keymap(layer, &raw)) {
+            Ok(data) => return Ok(data),
+            Err(error) => {
+                last = error;
+                sleep(Duration::from_millis(40));
+            }
+        }
+    }
+    Err(format!("el firmware no confirmó la lectura de la capa {layer}: {last}"))
+}
+
+/// Valida cabecera, tamaño y marcador final. No interpreta ni escribe el mapa.
+pub fn decode_keymap(layer: u8, raw: &[u8]) -> Result<Vec<u8>, String> {
+    if layer > 1 {
+        return Err("capa de teclado no válida".into());
+    }
+    let expected = header(0x83, layer, KEYMAP_LEN);
+    let mut prefixed = Vec::with_capacity(raw.len() + 1);
+    prefixed.push(REPORT_ID);
+    prefixed.extend_from_slice(raw);
+
+    for candidate in [raw, prefixed.as_slice()] {
+        if candidate.len() < 8 + KEYMAP_LEN || candidate[0] != REPORT_ID {
+            continue;
+        }
+        if ![0x83, 0x03].contains(&candidate[1])
+            || candidate[2..8] != expected[2..8]
+        {
+            continue;
+        }
+        let data = &candidate[8..8 + KEYMAP_LEN];
+        if data[KEYMAP_LEN - 2..] != [0x5a, 0xa5] {
+            return Err("el keymap no contiene el marcador 5A A5".into());
+        }
+        return Ok(data.to_vec());
+    }
+    Err(format!("respuesta de keymap inválida o incompleta ({} bytes)", raw.len()))
+}
+
+/// Cuenta entradas HID plausibles, sin interpretar el layout.
+pub fn keymap_basic_key_count(data: &[u8]) -> usize {
+    data.chunks_exact(4)
+        .filter(|entry| entry[0] == 0 && entry[2] == 0 && (0x04..=0x73).contains(&entry[3]))
+        .count()
+}
 
 fn header(cmd: u8, arg: u8, len: usize) -> [u8; 8] {
     [REPORT_ID, cmd, arg, 0, 1, 0, (len & 255) as u8, (len >> 8) as u8]
@@ -104,6 +167,36 @@ pub fn live_config(base: &[u8]) -> Result<Vec<u8>, String> {
 }
 pub fn is_live_patched(c: &[u8]) -> bool {
     c.len() == 128 && c[9] == 1 && c[10] == 21 && c[59] == 0x47
+}
+
+#[cfg(test)]
+mod keymap_tests {
+    use super::*;
+
+    fn frame(layer: u8, marker: [u8; 2]) -> Vec<u8> {
+        let mut response = vec![0u8; 8 + KEYMAP_LEN];
+        response[..8].copy_from_slice(&header(0x83, layer, KEYMAP_LEN));
+        response[8 + KEYMAP_LEN - 2..].copy_from_slice(&marker);
+        response
+    }
+
+    #[test]
+    fn accepts_a_valid_base_keymap() {
+        let response = frame(0, [0x5a, 0xa5]);
+        assert_eq!(decode_keymap(0, &response).unwrap().len(), KEYMAP_LEN);
+    }
+
+    #[test]
+    fn rejects_a_keymap_without_the_firmware_marker() {
+        let response = frame(1, [0, 0]);
+        assert!(decode_keymap(1, &response).unwrap_err().contains("5A A5"));
+    }
+
+    #[test]
+    fn rejects_a_layer_mismatch() {
+        let response = frame(0, [0x5a, 0xa5]);
+        assert!(decode_keymap(1, &response).is_err());
+    }
 }
 
 #[cfg(test)]

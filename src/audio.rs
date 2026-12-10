@@ -40,6 +40,8 @@ impl Spectrum {
 struct Shared {
     buf: VecDeque<[f32; 2]>,
     last: Instant,
+    callbacks: u64,
+    callback_error: Option<String>,
 }
 pub struct Audio {
     _stream: cpal::Stream,
@@ -49,7 +51,6 @@ pub struct Audio {
     samples_l: Vec<f32>,
     samples_r: Vec<f32>,
     pub rate: u32,
-    last_restart: Instant,
 }
 
 /// Conserva L/R hasta despues de la FFT. Promediarlos antes puede cancelar
@@ -74,6 +75,7 @@ fn push(sh: &Mutex<Shared>, it: impl Iterator<Item = f32>, channels: usize) {
         g.buf.push_back(frame);
     }
     while g.buf.len() > N * 2 { g.buf.pop_front(); }
+    g.callbacks = g.callbacks.saturating_add(1);
     g.last = Instant::now();
 }
 impl Audio {
@@ -83,26 +85,77 @@ impl Audio {
         let cfg = dev.default_output_config().map_err(|e| e.to_string())?;
         let rate: u32 = cfg.sample_rate().0;
         let channels = cfg.channels() as usize;
-        let shared = Arc::new(Mutex::new(Shared { buf: VecDeque::with_capacity(N * 2), last: Instant::now() }));
+        let shared = Arc::new(Mutex::new(Shared {
+            buf: VecDeque::with_capacity(N * 2),
+            last: Instant::now(),
+            callbacks: 0,
+            callback_error: None,
+        }));
         let sh = shared.clone();
-        let err = |e| eprintln!("audio: {e}");
+        let error_shared = shared.clone();
+        let err = move |e: cpal::StreamError| {
+            if let Ok(mut state) = error_shared.lock() {
+                state.callback_error = Some(e.to_string());
+            }
+        };
         let stream = match cfg.sample_format() {
             cpal::SampleFormat::F32 => dev.build_input_stream(&cfg.clone().into(), move |d: &[f32], _| push(&sh, d.iter().copied(), channels), err, None),
             cpal::SampleFormat::I16 => dev.build_input_stream(&cfg.clone().into(), move |d: &[i16], _| push(&sh, d.iter().map(|s| *s as f32 / 32768.0), channels), err, None),
             f => return Err(format!("formato de audio no soportado: {f:?}")),
         }.map_err(|e| e.to_string())?;
         stream.play().map_err(|e| e.to_string())?;
-        Ok(Audio { _stream: stream, shared, left_spec: Spectrum::new(), right_spec: Spectrum::new(), samples_l: Vec::with_capacity(N), samples_r: Vec::with_capacity(N), rate, last_restart: Instant::now() - Duration::from_secs(10) })
+        Ok(Audio {
+            _stream: stream,
+            shared,
+            left_spec: Spectrum::new(),
+            right_spec: Spectrum::new(),
+            samples_l: Vec::with_capacity(N),
+            samples_r: Vec::with_capacity(N),
+            rate,
+        })
     }
-    /// Detecta si WASAPI dejó de entregar callbacks mientras el stream sigue activo.
-    /// El worker puede reconstruir el stream sin exigir pausar y reanudar la música.
-    pub fn should_restart(&mut self) -> bool {
-        let stale = self.shared.lock().unwrap().last.elapsed() > Duration::from_millis(1800);
-        if stale && self.last_restart.elapsed() > Duration::from_secs(10) {
-            self.last_restart = Instant::now();
-            true
-        } else {
-            false
+
+    /// Devuelve un motivo solo cuando WASAPI informa un error real.
+    /// La ausencia de callbacks puede ser silencio normal en loopback.
+    pub fn restart_reason(&self) -> Option<String> {
+        let state = self.shared.lock().ok()?;
+        if let Some(error) = &state.callback_error {
+            return Some(format!("error de WASAPI: {error}"));
+        }
+        // WASAPI loopback puede no emitir callbacks cuando no hay reproducción.
+        // La ausencia de datos se trata como silencio, no como una desconexión.
+        None
+    }
+
+    /// Compatibilidad con el worker anterior: el silencio no reinicia WASAPI.
+    pub fn should_restart(&self) -> bool {
+        self.restart_reason().is_some()
+    }
+
+    /// La captura solo se considera recuperada cuando vuelven a llegar callbacks.
+    pub fn is_receiving(&self) -> bool {
+        self.shared
+            .lock()
+            .map(|state| {
+                state.callbacks > 0
+                    && state.callback_error.is_none()
+                    && state.last.elapsed() <= Duration::from_millis(250)
+            })
+            .unwrap_or(false)
+    }
+
+    /// Snapshot de diagnóstico, consultado desde el worker y nunca desde el callback de audio.
+    pub fn diagnostic_summary(&self) -> String {
+        match self.shared.lock() {
+            Ok(state) => format!(
+                "rate={}Hz callbacks={} buffer={}frames callback_age={}ms callback_error={}",
+                self.rate,
+                state.callbacks,
+                state.buf.len(),
+                state.last.elapsed().as_millis(),
+                state.callback_error.as_deref().unwrap_or("ninguno")
+            ),
+            Err(_) => "estado_compartido=bloqueado".into(),
         }
     }
 
@@ -164,7 +217,12 @@ mod tests {
     }
     #[test]
     fn push_keeps_stereo_channels_separate() {
-        let sh=Mutex::new(Shared{buf:VecDeque::new(),last:Instant::now()});
+        let sh=Mutex::new(Shared{
+            buf:VecDeque::new(),
+            last:Instant::now(),
+            callbacks:0,
+            callback_error:None,
+        });
         push(&sh,[0.4,-0.4,0.2,-0.2].into_iter(),2);
         let g=sh.lock().unwrap();
         assert_eq!(g.buf.len(),2);
