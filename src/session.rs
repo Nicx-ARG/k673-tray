@@ -968,6 +968,9 @@ impl Worker {
         if self.live.is_some() {
             return self.say("Detené el modo en vivo antes de comprobar el remapeo");
         }
+        // No dejar visibles matrices de una consulta anterior si la nueva
+        // lectura no consigue confirmar identidad o falla antes de responder.
+        self.shared.lock().unwrap().keymap_layers = vec![None; proto::KEYMAP_LAYER_COUNT as usize];
         let result = (self.opener)().and_then(|mut dev| {
             // El análisis estático de OemDrv identifica CDevG5KB para Fw=24:
             // cuatro capas y hasta 144 entradas de 4 bytes (576 bytes).
