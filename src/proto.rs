@@ -4,7 +4,10 @@ use std::{thread::sleep, time::Duration};
 pub const REPORT_ID: u8 = 6;
 pub const FRAME_LEN: usize = 520;
 pub const IDENTITY: [u8; 6] = [3, 0, 0, 0, 0, 0xba];
-pub const KEYMAP_LEN: usize = 512;
+pub const KEYMAP_SLOTS: usize = 126;
+pub const KEYMAP_ENTRY_LEN: usize = 4;
+pub const KEYMAP_LAYER_COUNT: u8 = 3;
+pub const KEYMAP_LEN: usize = KEYMAP_SLOTS * KEYMAP_ENTRY_LEN;
 
 /// Canal HID: `send` manda un feature report de 520 bytes (con Report ID), `recv` lee el feature report 6.
 pub trait Hid {
@@ -35,7 +38,7 @@ pub struct KeymapReply {
 /// Consulta de solo lectura para el keymap de la familia CDevG5KB.
 /// El soporte para la firma .BA del K673 no se presupone.
 pub fn query_keymap_reply(h: &mut dyn Hid, layer: u8) -> Result<KeymapReply, String> {
-    if layer > 1 {
+    if layer >= KEYMAP_LAYER_COUNT {
         return Err("capa de teclado no válida".into());
     }
     let request = frame(0x83, layer, KEYMAP_LEN, &[]);
@@ -57,15 +60,6 @@ pub fn query_keymap_reply(h: &mut dyn Hid, layer: u8) -> Result<KeymapReply, Str
         }
     }
     Err(format!("el firmware no confirmó la lectura de la capa {layer}: {last}"))
-}
-
-/// Consulta estricta: además de la cabecera y los 512 bytes, exige el marcador 5A A5.
-pub fn query_keymap(h: &mut dyn Hid, layer: u8) -> Result<Vec<u8>, String> {
-    let reply = query_keymap_reply(h, layer)?;
-    if !keymap_has_marker(&reply.data) {
-        return Err("el keymap no contiene el marcador 5A A5".into());
-    }
-    Ok(reply.data)
 }
 
 /// Valida cabecera y tamaño, pero conserva mapas sin marcador para diagnóstico.
@@ -91,19 +85,6 @@ pub fn decode_keymap_payload(layer: u8, raw: &[u8]) -> Result<Vec<u8>, String> {
         return Ok(candidate[8..8 + KEYMAP_LEN].to_vec());
     }
     Err(format!("respuesta de keymap inválida o incompleta ({} bytes)", raw.len()))
-}
-
-/// Valida cabecera, tamaño y marcador final. No interpreta ni escribe el mapa.
-pub fn decode_keymap(layer: u8, raw: &[u8]) -> Result<Vec<u8>, String> {
-    let data = decode_keymap_payload(layer, raw)?;
-    if !keymap_has_marker(&data) {
-        return Err("el keymap no contiene el marcador 5A A5".into());
-    }
-    Ok(data)
-}
-
-pub fn keymap_has_marker(data: &[u8]) -> bool {
-    data.len() == KEYMAP_LEN && data[KEYMAP_LEN - 2..] == [0x5a, 0xa5]
 }
 
 fn header(cmd: u8, arg: u8, len: usize) -> [u8; 8] {
@@ -196,38 +177,36 @@ pub fn is_live_patched(c: &[u8]) -> bool {
 mod keymap_tests {
     use super::*;
 
-    fn frame(layer: u8, marker: [u8; 2]) -> Vec<u8> {
+    fn frame(layer: u8) -> Vec<u8> {
         let mut response = vec![0u8; 8 + KEYMAP_LEN];
         response[..8].copy_from_slice(&header(0x83, layer, KEYMAP_LEN));
-        response[8 + KEYMAP_LEN - 2..].copy_from_slice(&marker);
         response
     }
 
     #[test]
-    fn accepts_a_valid_base_keymap() {
-        let response = frame(0, [0x5a, 0xa5]);
-        assert_eq!(decode_keymap(0, &response).unwrap().len(), KEYMAP_LEN);
+    fn keymap_payload_matches_126_four_byte_slots() {
+        assert_eq!(KEYMAP_LEN, 504);
+        assert_eq!(KEYMAP_SLOTS * KEYMAP_ENTRY_LEN, KEYMAP_LEN);
     }
 
     #[test]
-    fn rejects_a_keymap_without_the_firmware_marker() {
-        let response = frame(1, [0, 0]);
-        assert!(decode_keymap(1, &response).unwrap_err().contains("5A A5"));
+    fn accepts_all_three_documented_layers_as_opaque_payloads() {
+        for layer in 0..KEYMAP_LAYER_COUNT {
+            let response = frame(layer);
+            let decoded = decode_keymap_payload(layer, &response).unwrap();
+            assert_eq!(decoded.len(), KEYMAP_LEN);
+        }
+    }
+
+    #[test]
+    fn rejects_layers_outside_the_documented_range() {
+        assert!(decode_keymap_payload(KEYMAP_LAYER_COUNT, &frame(0)).is_err());
     }
 
     #[test]
     fn rejects_a_layer_mismatch() {
-        let response = frame(0, [0x5a, 0xa5]);
-        assert!(decode_keymap(1, &response).is_err());
-    }
-
-    #[test]
-    fn diagnostic_decoder_keeps_a_header_valid_map_without_the_marker() {
-        let response = frame(1, [0, 0]);
-        let decoded = decode_keymap_payload(1, &response).unwrap();
-        assert_eq!(decoded.len(), KEYMAP_LEN);
-        assert!(!keymap_has_marker(&decoded));
-        assert!(decode_keymap(1, &response).unwrap_err().contains("5A A5"));
+        let response = frame(0);
+        assert!(decode_keymap_payload(1, &response).is_err());
     }
 
 }

@@ -943,17 +943,16 @@ impl Worker {
         for byte in &reply.raw {
             let _ = write!(&mut raw_hex, "{byte:02X}");
         }
-        let footer = reply.data.get(reply.data.len().saturating_sub(2)..)
+        let tail = reply.data.get(reply.data.len().saturating_sub(8)..)
             .map(|bytes| bytes.iter().map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(" "))
             .unwrap_or_else(|| "incompleto".into());
         log(
             &self.dir,
             &format!(
-                "KEYMAP PROBE: capa={layer} raw_len={} payload_len={} marcador={} footer=[{}] respuesta_hex={}",
+                "KEYMAP PROBE: capa={layer} raw_len={} payload_len={} cola=[{}] respuesta_hex={}",
                 reply.raw.len(),
                 reply.data.len(),
-                proto::keymap_has_marker(&reply.data),
-                footer,
+                tail,
                 raw_hex
             ),
         );
@@ -965,27 +964,47 @@ impl Worker {
             return self.say("Detené el modo en vivo antes de comprobar el remapeo");
         }
         let result = (self.opener)().and_then(|mut dev| {
-            // El VID/PID no identifica el modelo. La firma BA del K673SP es distinta
-            // de las firmas CD (AULA F75) y 73 (K673RGB-Pro documentado públicamente).
-            // Las respuestas 0x83 se conservan como volcados opacos: no hay formato
-            // de keymap confirmado para esta revisión de firmware.
+            // El protocolo de referencia 258A:010C define 126 slots de 4 bytes
+            // y tres capas (base, Fn, Fn2). La firma BA del K673SP no está
+            // identificada, así que las respuestas siguen siendo datos opacos.
+            // Todas las consultas son de solo lectura.
             let identity = proto::query(&mut *dev, &proto::IDENTITY_Q)?;
-            let base = proto::query_keymap_reply(&mut *dev, 0)?;
-            let function = proto::query_keymap_reply(&mut *dev, 1)?;
-            Ok((identity, base, function))
+            let layers = (0..proto::KEYMAP_LAYER_COUNT)
+                .map(|layer| (layer, proto::query_keymap_reply(&mut *dev, layer)))
+                .collect::<Vec<_>>();
+            Ok((identity, layers))
         });
 
         match result {
-            Ok((identity, base, function)) => {
+            Ok((identity, layers)) => {
                 let identity_hex = identity.iter()
                     .map(|byte| format!("{byte:02X}"))
                     .collect::<Vec<_>>()
                     .join(" ");
                 log(&self.dir, &format!("DEVICE ID PROBE: bytes=[{identity_hex}]"));
-                self.log_keymap_reply("base", &base);
-                self.log_keymap_reply("fn", &function);
+                let mut successful = 0;
+                let mut failed = 0;
+                for (layer, reply) in layers {
+                    let name = match layer {
+                        0 => "base",
+                        1 => "fn",
+                        2 => "fn2",
+                        _ => "unknown",
+                    };
+                    match reply {
+                        Ok(reply) => {
+                            self.log_keymap_reply(name, &reply);
+                            successful += 1;
+                        }
+                        Err(error) => {
+                            log(&self.dir, &format!("KEYMAP PROBE: capa={name} error={error}"));
+                            failed += 1;
+                        }
+                    }
+                }
                 self.say(format!(
-                    "Dispositivo consultado. ID de firmware [{identity_hex}]. Las consultas de mapas devolvieron 512 bytes por capa, pero el formato de keymap de esta revisión no está validado. Los volcados se guardaron para análisis. No se interpretaron códigos ni se modificó nada."
+                    "Dispositivo consultado. ID de firmware [{identity_hex}]. Respuestas de keymap: {successful}/{} capas con 504 bytes estructurales, {failed} fallidas. El formato de esta revisión sigue sin validarse. Se guardaron los volcados sin interpretar ni modificar nada.",
+                    proto::KEYMAP_LAYER_COUNT
                 ));
             }
             Err(error) => self.say(format!(
