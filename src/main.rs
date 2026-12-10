@@ -1604,7 +1604,7 @@ impl App {
                                             let restored = std::fs::read(&draft_path)
                                                 .ok()
                                                 .and_then(|data| serde_json::from_slice::<crate::keymap::KeymapDraftFile>(&data).ok())
-                                                .and_then(|draft| draft.validate(self.selected_keymap_layer, entries.len()).ok());
+                                                .and_then(|draft| draft.validate(self.selected_keymap_layer, &entries).ok());
                                             let restored_valid = restored.is_some();
                                             let initial_draft = restored.unwrap_or_else(|| entries.clone());
                                             self.keymap_saved = initial_draft.clone();
@@ -1675,7 +1675,7 @@ impl App {
                                                 self.keymap_draft_status = "Borrador restaurado al último guardado.".into();
                                             }
                                             if ui.add_enabled(changed > 0, Button::new("Guardar borrador")).clicked() {
-                                                let payload = crate::keymap::KeymapDraftFile::new(self.selected_keymap_layer, &self.keymap_draft);
+                                                let payload = crate::keymap::KeymapDraftFile::new(self.selected_keymap_layer, &self.keymap_draft, &self.keymap_original);
                                                 let path = self.dir.join(format!("keymap-layer-{}-draft.json", self.selected_keymap_layer));
                                                 match serde_json::to_vec_pretty(&payload)
                                                     .map_err(|error| error.to_string())
@@ -1693,7 +1693,7 @@ impl App {
                                                 let loaded = std::fs::read(&path)
                                                     .map_err(|error| error.to_string())
                                                     .and_then(|data| serde_json::from_slice::<crate::keymap::KeymapDraftFile>(&data).map_err(|error| error.to_string()))
-                                                    .and_then(|draft| draft.validate(self.selected_keymap_layer, self.keymap_original.len()));
+                                                    .and_then(|draft| draft.validate(self.selected_keymap_layer, &self.keymap_original));
                                                 match loaded {
                                                     Ok(entries) => {
                                                         self.keymap_undo.push(self.keymap_draft.clone());
