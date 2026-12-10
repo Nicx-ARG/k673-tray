@@ -847,6 +847,59 @@ fn preset_row(
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+fn draw_keymap_keyboard_canvas(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    keys: &[KeyInfo],
+    selected_index: &mut usize,
+    palette: ThemePalette,
+) {
+    let board_width = (rect.width() - 28.0).min((rect.height() - 28.0).max(60.0) * 2.615);
+    let board_height = board_width / 2.615;
+    let chassis = Rect::from_center_size(rect.center(), Vec2::new(board_width + 28.0, board_height + 28.0));
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(chassis, 7.0, palette.sidebar);
+    painter.rect_stroke(chassis, 7.0, Stroke::new(1.0, palette.border), StrokeKind::Inside);
+    let board = chassis.shrink(14.0);
+    painter.rect_filled(board, 4.0, palette.background);
+    painter.rect_stroke(board, 4.0, Stroke::new(0.8, palette.border), StrokeKind::Inside);
+    let key_area = board.shrink(3.0);
+
+    for key in keys {
+        let Some(matrix_index) = crate::keymap::physical_key_index(&key.label) else { continue };
+        let min = Pos2::new(
+            key_area.left() + key.x / 100.0 * key_area.width(),
+            key_area.top() + key.y / 100.0 * key_area.height(),
+        );
+        let key_rect = Rect::from_min_size(min, Vec2::new(
+            key.w / 100.0 * key_area.width(),
+            key.h / 100.0 * key_area.height(),
+        )).shrink(0.3);
+        let selected = *selected_index == matrix_index;
+        let fill = if selected { palette.selected } else { palette.card };
+        let edge = if selected { palette.accent } else { palette.border };
+        painter.rect_filled(key_rect, 3.0, fill);
+        painter.rect_stroke(key_rect, 3.0, Stroke::new(if selected { 1.3 } else { 0.7 }, edge), StrokeKind::Inside);
+        let font_size = (key_rect.height() * 0.42).clamp(6.5, 9.0);
+        painter.text(
+            key_rect.center(),
+            egui::Align2::CENTER_CENTER,
+            &key.label,
+            egui::FontId::proportional(font_size),
+            palette.text,
+        );
+        let response = ui.interact(
+            key_rect,
+            ui.id().with(("keymap-physical-key", key.label.as_str())),
+            Sense::click(),
+        );
+        response.on_hover_text(format!("{} · índice de matriz {}", key.label, matrix_index));
+        if response.clicked() {
+            *selected_index = matrix_index;
+        }
+    }
+}
+
 fn draw_keyboard_canvas(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -1642,6 +1695,18 @@ impl App {
                                         if !self.keymap_draft_status.is_empty() {
                                             ui.label(RichText::new(&self.keymap_draft_status).size(10.0).color(palette.muted));
                                         }
+                                        ui.separator();
+                                        ui.label(RichText::new("Distribución física · seleccioná una tecla").size(10.5).strong().color(palette.text));
+                                        let canvas_width = ui.available_width();
+                                        let canvas_size = Vec2::new(canvas_width, canvas_width / 2.615 + 30.0);
+                                        let (keyboard_rect, _) = ui.allocate_exact_size(canvas_size, Sense::hover());
+                                        draw_keymap_keyboard_canvas(ui, keyboard_rect, &keyboard_keys, &mut self.selected_keymap_entry, palette);
+                                        ui.horizontal_wrapped(|ui| {
+                                            let selected = self.selected_keymap_entry == 90;
+                                            if ui.selectable_label(selected, "Mute · índice 090").clicked() {
+                                                self.selected_keymap_entry = 90;
+                                            }
+                                        });
                                         ui.separator();
                                         ui.label(RichText::new("Vista de matriz lógica · el índice no representa una posición física del teclado").size(9.5).color(palette.muted));
                                         egui::ScrollArea::vertical().max_height(220.0).auto_shrink([false, false]).show(ui, |ui| {
