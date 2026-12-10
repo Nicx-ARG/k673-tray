@@ -1561,6 +1561,7 @@ impl App {
                                                     });
                                                 }
                                             });
+                                            ui.label(RichText::new(entry.decode_known().description()).size(10.0).color(palette.muted));
                                             if let Some(original) = self.keymap_original.get(self.selected_keymap_entry) {
                                                 ui.label(RichText::new(format!(
                                                     "Original: {:02X} {:02X} {:02X} {:02X}",
@@ -1611,7 +1612,8 @@ impl App {
                                                     }
                                                     ui.monospace(format!("{:02X} {:02X} {:02X} {:02X}", entry.0[0], entry.0[1], entry.0[2], entry.0[3]));
                                                     let differs = self.keymap_original.get(index).is_some_and(|original| original != entry);
-                                                    ui.label(if differs { "Modificado" } else if entry.is_empty() { "Vacío" } else { "Sin interpretar" });
+                                                    let action = if entry.is_empty() { "Vacío".to_owned() } else { entry.decode_known().description() };
+                                                    ui.label(if differs { format!("Modificado · {action}") } else { action });
                                                     ui.end_row();
                                                 }
                                             });
