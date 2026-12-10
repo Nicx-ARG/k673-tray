@@ -187,7 +187,7 @@ La publicación de `v0.1.2` se ejecutó desde la rama de versión `v0.1.2`. El w
 
 ## Editor experimental de matrices de teclas
 
-La rama `feat/fn-keymap-diagnostics` incorpora un inspector de cuatro capas (Base, Fn1, Fn2 y Tap) y un borrador local por capa. La consulta HID es exclusivamente de lectura. La vista lógica de 12 columnas permite navegar por los índices de matriz sin fingir que son posiciones físicas. Cada entrada se conserva como cuatro bytes y el usuario puede cambiar esos bytes en el borrador, comparar contra el original, descartar modificaciones y exportar JSON local.
+La rama `feat/fn-keymap-diagnostics` incorpora un inspector de cuatro capas (Base, Fn1, Fn2 y Tap) y un borrador local por capa. La consulta HID es exclusivamente de lectura. La vista física usa las posiciones del layout K673 y traduce cada tecla visible al `matrix_index` definido en `KB.ini`; Mute (K82) aparece como control separado. La vista lógica de 12 columnas sigue disponible para inspeccionar también slots no asociados a teclas visibles. Cada entrada se conserva como cuatro bytes y el usuario puede cambiar esos bytes en el borrador, comparar contra el original, descartar modificaciones y exportar JSON local.
 
 ### Decodificación confirmada parcialmente
 
@@ -200,7 +200,7 @@ El análisis estático externo de `OemDrv.exe` identifica `CDevG5KB` para la rut
 - `08 00 00 00`: tecla Fn.
 - `09`: familia especial con transformación de parámetro dependiente del subtipo. Se mantiene raw hasta reconstruir todos los casos.
 
-No se etiquetan otros códigos por analogía. La tabla física completa K1–K82 no está disponible en el repositorio todavía. No equiparar `matrix_index` con el slot RGB (`off / 3`): son espacios de índices distintos hasta que el mapeo OEM esté completo y validado.
+No se etiquetan otros códigos por analogía. La tabla física K1–K82 de `KB.ini` ya está incorporada en `src/keymap.rs` y se usa para seleccionar teclas sobre el layout real de la aplicación. El índice de matriz procede del último campo de cada entrada `Kx`; no se debe equiparar con el slot RGB (`off / 3`), que es un espacio de índices distinto.
 
 ### Formato de borrador
 
