@@ -196,6 +196,8 @@ pub struct Shared {
     pub status: String,
     pub running: bool,
     pub done: bool,
+    /// Último volcado de matrices leído. Cada posición corresponde a Base/Fn1/Fn2/Tap.
+    pub keymap_layers: Vec<Option<Vec<u8>>>,
 }
 pub type Opener = Box<dyn FnMut() -> Result<Box<dyn Hid>, String> + Send>;
 pub type Wake = Box<dyn Fn() + Send>;
@@ -988,6 +990,7 @@ impl Worker {
                 log(&self.dir, &format!("DEVICE ID PROBE: bytes=[{identity_hex}]"));
                 let mut successful = 0;
                 let mut failed = 0;
+                let mut captured: Vec<Option<Vec<u8>>> = vec![None; proto::KEYMAP_LAYER_COUNT];
                 for (layer, reply) in layers {
                     let name = match layer {
                         0 => "base",
@@ -999,6 +1002,9 @@ impl Worker {
                     match reply {
                         Ok(reply) => {
                             self.log_keymap_reply(name, &reply);
+                            if let Some(slot) = captured.get_mut(layer) {
+                                *slot = Some(reply.data.clone());
+                            }
                             successful += 1;
                         }
                         Err(error) => {
@@ -1007,6 +1013,7 @@ impl Worker {
                         }
                     }
                 }
+                self.shared.lock().unwrap().keymap_layers = captured;
                 self.say(format!(
                     "Dispositivo consultado. ID de firmware [{identity_hex}]. Respuestas de keymap: {successful}/{} capas, {failed} fallidas. Se solicitaron hasta 576 bytes por capa, con fallback de 504 cuando el firmware no entrega la matriz completa. Volcados opacos, sin interpretar ni modificar nada.",
                     proto::KEYMAP_LAYER_COUNT
