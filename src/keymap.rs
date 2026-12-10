@@ -35,6 +35,32 @@ impl RawEntry {
     }
 }
 
+/// Cuenta tipos de registro para el diagnóstico. No infiere nombres de teclas.
+pub fn summarize(entries: &[RawEntry]) -> String {
+    let mut hid = 0usize;
+    let mut consumer = 0usize;
+    let mut mouse = 0usize;
+    let mut macros = 0usize;
+    let mut special = 0usize;
+    let mut system = 0usize;
+    let mut empty = 0usize;
+    let mut raw = 0usize;
+    for entry in entries {
+        match entry.decode() {
+            KeyAction::HidKey { .. } => hid += 1,
+            KeyAction::Consumer { .. } => consumer += 1,
+            KeyAction::Mouse { .. } => mouse += 1,
+            KeyAction::Macro { .. } => macros += 1,
+            KeyAction::Special { .. } => special += 1,
+            KeyAction::System { .. } => system += 1,
+            KeyAction::Empty => empty += 1,
+            KeyAction::Raw { .. } => raw += 1,
+        }
+    }
+    format!("registros={} HID={} consumer={} mouse={} macros={} especiales={} sistema={} vacíos={} desconocidos={}",
+        entries.len(), hid, consumer, mouse, macros, special, system, empty, raw)
+}
+
 /// Lee una matriz de entradas DWORD little-endian. El índice del elemento
 /// coincide con el matrix_index, no con la posición visual de una tecla.
 pub fn decode_matrix(bytes: &[u8]) -> Result<Vec<RawEntry>, String> {
