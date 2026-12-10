@@ -158,6 +158,18 @@ mod tests {
     }
 
     #[test]
+    fn draft_json_roundtrip_preserves_unknown_and_known_records() {
+        let doc = KeymapDocument::from_layers(&[
+            vec![0, 0, 0, 0x04, 0x77, 1, 2, 3],
+            vec![8, 0, 0, 0],
+        ]).unwrap();
+        let json = serde_json::to_vec(&doc).unwrap();
+        let restored: KeymapDocument = serde_json::from_slice(&json).unwrap();
+        assert_eq!(restored, doc);
+        assert_eq!(restored.serialize_layer(0).unwrap(), vec![0, 0, 0, 0x04, 0x77, 1, 2, 3]);
+    }
+
+    #[test]
     fn only_all_zero_records_are_marked_empty() {
         assert!(RawEntry([0; 4]).is_empty());
         assert!(!RawEntry([0, 0, 0, 1]).is_empty());
