@@ -237,7 +237,11 @@ mod keymap_tests {
 
     #[test]
     fn decodes_both_fragments_of_a_576_byte_matrix() {
-        let first = response(2, 512);
+        let first = {
+            let mut r = vec![0u8; 8 + 512];
+            r[..8].copy_from_slice(&[REPORT_ID, 0x83, 2, 0, 2, 0, 0, 2]);
+            r
+        };
         let second = {
             let mut r = vec![0u8; 8 + 64];
             r[..8].copy_from_slice(&[REPORT_ID, 0x83, 2, 0, 2, 1, 64, 0]);
