@@ -1509,8 +1509,10 @@ impl App {
                             ui.label(RichText::new("Configuración del teclado").size(15.0).strong().color(palette.text));
                             ui.label(RichText::new("Comprobar remapeo de teclas").size(13.0).strong().color(palette.text));
                             ui.label(RichText::new("Consulta las cuatro capas del firmware por USB (Base, Fn1, Fn2 y Tap). Es una prueba de lectura: no cambia ninguna tecla ni guarda nada en el teclado.").size(11.0).color(palette.muted));
+                            let has_unsaved = self.keymap_draft.iter().zip(&self.keymap_saved)
+                                .any(|(draft, saved)| draft != saved);
                             ui.add_space(6.0);
-                            ui.add_enabled_ui(!running, |ui| {
+                            ui.add_enabled_ui(!running && !has_unsaved, |ui| {
                                 if ui.button("Comprobar compatibilidad").clicked() {
                                     let _ = self.tx.send(Cmd::ProbeKeymap);
                                 }
@@ -1518,12 +1520,13 @@ impl App {
                             if running {
                                 ui.label(RichText::new("Detené el modo en vivo para liberar la conexión USB.").size(10.5).color(palette.muted));
                             }
+                            if has_unsaved {
+                                ui.label(RichText::new("Guardá o descartá los cambios antes de volver a leer el teclado.").size(10.0).color(palette.muted));
+                            }
                             let layer_names = ["Base", "Fn1", "Fn2", "Tap"];
                             ui.add_space(8.0);
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new("Matriz leída").size(12.0).strong().color(palette.text));
-                                let has_unsaved = self.keymap_draft.iter().zip(&self.keymap_saved)
-                                    .any(|(draft, saved)| draft != saved);
                                 ui.add_enabled_ui(!has_unsaved, |ui| {
                                     egui::ComboBox::from_id_salt("keymap_inspector_layer")
                                         .selected_text(layer_names[self.selected_keymap_layer.min(3)])
@@ -1603,7 +1606,7 @@ impl App {
                                                 self.keymap_draft.clone_from(&self.keymap_saved);
                                                 self.keymap_undo.clear();
                                                 self.keymap_redo.clear();
-                                                self.keymap_draft_status = "Borrador restaurado a la lectura original.".into();
+                                                self.keymap_draft_status = "Borrador restaurado al último guardado.".into();
                                             }
                                             if ui.add_enabled(changed > 0, Button::new("Guardar borrador")).clicked() {
                                                 let payload = crate::keymap::KeymapDraftFile::new(self.selected_keymap_layer, &self.keymap_draft);
