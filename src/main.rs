@@ -1530,18 +1530,88 @@ impl App {
                             if let Some(Some(bytes)) = keymap_layers.get(self.selected_keymap_layer) {
                                 match crate::keymap::decode_matrix(bytes) {
                                     Ok(entries) => {
-                                        let empty = entries.iter().filter(|entry| entry.is_empty()).count();
-                                        ui.label(RichText::new(format!("{} registros · {} vacíos · {} no vacíos", entries.len(), empty, entries.len() - empty)).size(10.5).color(palette.muted));
-                                        egui::ScrollArea::vertical().max_height(190.0).auto_shrink([false, false]).show(ui, |ui| {
+                                        if self.keymap_draft_layer != Some(self.selected_keymap_layer)
+                                            || self.keymap_original != entries
+                                        {
+                                            self.keymap_original = entries.clone();
+                                            self.keymap_draft = entries;
+                                            self.keymap_draft_layer = Some(self.selected_keymap_layer);
+                                            self.selected_keymap_entry = 0;
+                                            self.keymap_draft_status.clear();
+                                        }
+                                        let empty = self.keymap_draft.iter().filter(|entry| entry.is_empty()).count();
+                                        let changed = self.keymap_draft.iter().zip(&self.keymap_original)
+                                            .filter(|(draft, original)| draft != original).count();
+                                        ui.label(RichText::new(format!(
+                                            "{} registros · {} vacíos · {} modificados",
+                                            self.keymap_draft.len(), empty, changed
+                                        )).size(10.5).color(palette.muted));
+                                        ui.horizontal(|ui| {
+                                            ui.label(RichText::new("Entrada").size(11.0).strong().color(palette.text));
+                                            let max_index = self.keymap_draft.len().saturating_sub(1);
+                                            ui.add(egui::DragValue::new(&mut self.selected_keymap_entry).range(0..=max_index));
+                                            ui.label(RichText::new(format!("/ {}", max_index)).size(10.5).color(palette.muted));
+                                        });
+                                        if let Some(entry) = self.keymap_draft.get_mut(self.selected_keymap_entry) {
+                                            ui.horizontal_wrapped(|ui| {
+                                                for byte_index in 0..4 {
+                                                    ui.vertical(|ui| {
+                                                        ui.label(RichText::new(format!("Byte {}", byte_index)).size(9.5).color(palette.muted));
+                                                        ui.add(egui::DragValue::new(&mut entry.0[byte_index]).range(0..=255).hexadecimal(2, false, true));
+                                                    });
+                                                }
+                                            });
+                                            if let Some(original) = self.keymap_original.get(self.selected_keymap_entry) {
+                                                ui.label(RichText::new(format!(
+                                                    "Original: {:02X} {:02X} {:02X} {:02X}",
+                                                    original.0[0], original.0[1], original.0[2], original.0[3]
+                                                )).size(10.0).monospace().color(palette.muted));
+                                            }
+                                        }
+                                        ui.horizontal_wrapped(|ui| {
+                                            if ui.add_enabled(changed > 0, Button::new("Descartar cambios")).clicked() {
+                                                self.keymap_draft.clone_from(&self.keymap_original);
+                                                self.keymap_draft_status = "Borrador restaurado a la lectura original.".into();
+                                            }
+                                            if ui.add_enabled(changed > 0, Button::new("Guardar borrador")).clicked() {
+                                                let raw: Vec<u8> = self.keymap_draft.iter()
+                                                    .flat_map(|entry| entry.0)
+                                                    .collect();
+                                                let payload = serde_json::json!({
+                                                    "format": "k673-keymap-draft",
+                                                    "version": 1,
+                                                    "layer": self.selected_keymap_layer,
+                                                    "entry_size": 4,
+                                                    "entries": self.keymap_draft.iter().map(|entry| entry.0).collect::<Vec<_>>(),
+                                                    "raw_hex": raw.iter().map(|byte| format!("{byte:02X}")).collect::<String>()
+                                                });
+                                                let path = self.dir.join(format!("keymap-layer-{}-draft.json", self.selected_keymap_layer));
+                                                match serde_json::to_vec_pretty(&payload)
+                                                    .map_err(|error| error.to_string())
+                                                    .and_then(|data| std::fs::write(&path, data).map_err(|error| error.to_string()))
+                                                {
+                                                    Ok(()) => self.keymap_draft_status = format!("Borrador guardado: {}", path.display()),
+                                                    Err(error) => self.keymap_draft_status = format!("No se pudo guardar: {error}"),
+                                                }
+                                            }
+                                        });
+                                        if !self.keymap_draft_status.is_empty() {
+                                            ui.label(RichText::new(&self.keymap_draft_status).size(10.0).color(palette.muted));
+                                        }
+                                        ui.separator();
+                                        egui::ScrollArea::vertical().max_height(170.0).auto_shrink([false, false]).show(ui, |ui| {
                                             egui::Grid::new("keymap_raw_inspector").striped(true).num_columns(3).show(ui, |ui| {
                                                 ui.label(RichText::new("Índice").strong().size(10.5));
                                                 ui.label(RichText::new("Bytes").strong().size(10.5));
                                                 ui.label(RichText::new("Estado").strong().size(10.5));
                                                 ui.end_row();
-                                                for (index, entry) in entries.iter().enumerate() {
-                                                    ui.monospace(format!("{index:03}"));
+                                                for (index, entry) in self.keymap_draft.iter().enumerate() {
+                                                    if ui.selectable_label(self.selected_keymap_entry == index, format!("{index:03}")).clicked() {
+                                                        self.selected_keymap_entry = index;
+                                                    }
                                                     ui.monospace(format!("{:02X} {:02X} {:02X} {:02X}", entry.0[0], entry.0[1], entry.0[2], entry.0[3]));
-                                                    ui.label(if entry.is_empty() { "Vacío" } else { "Sin interpretar" });
+                                                    let differs = self.keymap_original.get(index).is_some_and(|original| original != entry);
+                                                    ui.label(if differs { "Modificado" } else if entry.is_empty() { "Vacío" } else { "Sin interpretar" });
                                                     ui.end_row();
                                                 }
                                             });
@@ -1554,7 +1624,7 @@ impl App {
                             } else {
                                 ui.label(RichText::new("Todavía no hay datos. Ejecutá «Comprobar compatibilidad» para leer las matrices.").size(10.5).color(palette.muted));
                             }
-                            ui.label(RichText::new("Inspector de solo lectura. Los registros todavía no se traducen a nombres de teclas y no se envían cambios al dispositivo.").size(10.5).color(palette.muted));
+                            ui.label(RichText::new("Editor de borradores en memoria. Los bytes se pueden inspeccionar y guardar como JSON local, pero nunca se escriben en el teclado.").size(10.5).color(palette.muted));
                         });
                         system.add_space(10.0);
 
