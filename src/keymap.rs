@@ -35,6 +35,39 @@ impl RawEntry {
     }
 }
 
+/// Documento de edición en memoria. No contiene un handle HID ni métodos de escritura.
+/// Mantiene los bytes desconocidos para permitir una futura edición sin destruir datos.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeymapDocument {
+    pub layers: Vec<Vec<RawEntry>>,
+}
+
+impl KeymapDocument {
+    pub fn from_layers(raw_layers: &[Vec<u8>]) -> Result<Self, String> {
+        if raw_layers.is_empty() || raw_layers.len() > 4 {
+            return Err("el documento debe contener entre 1 y 4 capas".into());
+        }
+        let layers = raw_layers.iter()
+            .map(|bytes| decode_matrix(bytes))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Self { layers })
+    }
+
+    pub fn set_raw_entry(&mut self, layer: usize, matrix_index: usize, entry: RawEntry) -> Result<(), String> {
+        let target = self.layers.get_mut(layer).ok_or("capa fuera de rango")?;
+        let slot = target.get_mut(matrix_index).ok_or("matrix_index fuera de rango")?;
+        *slot = entry;
+        Ok(())
+    }
+
+    pub fn serialize_layer(&self, layer: usize) -> Result<Vec<u8>, String> {
+        let entries = self.layers.get(layer).ok_or("capa fuera de rango")?;
+        let mut bytes = Vec::with_capacity(entries.len() * 4);
+        for entry in entries { bytes.extend_from_slice(&entry.0); }
+        Ok(bytes)
+    }
+}
+
 /// Cuenta tipos de registro para el diagnóstico. No infiere nombres de teclas.
 pub fn summarize(entries: &[RawEntry]) -> String {
     let mut hid = 0usize;
@@ -75,6 +108,25 @@ pub fn decode_matrix(bytes: &[u8]) -> Result<Vec<RawEntry>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn document_roundtrips_all_layers_and_preserves_unknown_records() {
+        let mut base = vec![0u8; 504];
+        base[..4].copy_from_slice(&[0x77, 1, 2, 3]);
+        let fn_layer = vec![0u8; 504];
+        let doc = KeymapDocument::from_layers(&[base.clone(), fn_layer]).unwrap();
+        assert_eq!(doc.serialize_layer(0).unwrap(), base);
+        assert_eq!(doc.layers[0][0].decode(), KeyAction::Raw { kind: 0x77, bytes: [0x77, 1, 2, 3] });
+    }
+
+    #[test]
+    fn document_edits_only_the_selected_matrix_slot() {
+        let mut doc = KeymapDocument::from_layers(&[vec![0; 504], vec![0; 504]]).unwrap();
+        doc.set_raw_entry(1, 4, RawEntry([0, 1, 0, 6])).unwrap();
+        assert_eq!(doc.layers[0][4], RawEntry([0; 4]));
+        assert_eq!(doc.layers[1][4], RawEntry([0, 1, 0, 6]));
+        assert!(doc.set_raw_entry(2, 0, RawEntry([0; 4])).is_err());
+    }
 
     #[test]
     fn decodes_standard_keys_and_modifiers() {
