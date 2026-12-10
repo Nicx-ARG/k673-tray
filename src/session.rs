@@ -335,10 +335,13 @@ fn log_throttle_key(path: &Path, msg: &str) -> (String, Duration) {
         )
     } else if msg.starts_with("DIAG EN VIVO:") {
         ("DIAG EN VIVO".to_owned(), Duration::from_secs(12))
-    } else if msg.starts_with("La captura de audio")
-        || msg.starts_with("Captura de audio")
+    } else if msg.starts_with("Captura de audio recuperada") {
+        ("Audio/WASAPI recovery".to_owned(), Duration::from_secs(1))
+    } else if msg.starts_with("La captura de audio se quedó sin datos")
+        || msg.starts_with("Captura de audio interrumpida")
+        || msg.starts_with("Captura de audio sin señal")
     {
-        ("Audio/WASAPI".to_owned(), Duration::from_secs(60))
+        ("Audio/WASAPI outage".to_owned(), Duration::from_secs(60))
     } else if msg.contains("HidD_SetFeature")
         || msg.starts_with("Se interrumpió el envío USB")
         || msg.starts_with("USB/HID:")
@@ -1102,6 +1105,7 @@ pub fn run(rx: Receiver<Cmd>, opener: Opener, dir: PathBuf, shared: Arc<Mutex<Sh
     }
     w.key_input_enabled.store(false, Ordering::Release);
     w.stop_with_reason("fin del hilo de trabajo");
+    flush_suppressed_logs(&w.dir);
     let mut sh = w.shared.lock().unwrap();
     sh.done = true;
     drop(sh);
