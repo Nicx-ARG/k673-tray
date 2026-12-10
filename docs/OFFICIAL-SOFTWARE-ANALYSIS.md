@@ -96,11 +96,7 @@ El título genérico de la aplicación y el nombre interno `K673RGB-PRO-MAX` del
 
 ## Consecuencias para k673-tray
 
-1. **No ampliar todavía el lector de keymap a una cuarta consulta.** La existencia de cuatro capas en `KB.ini` no valida el comando `0x83`, su longitud ni sus argumentos para la firma BA.
-2. El lector actual de tres capas sigue siendo un sondeo de diagnóstico basado en una referencia de protocolo, no una implementación validada del transporte oficial para BA.
-3. El siguiente paso de ingeniería debe ser reconstruir el transporte `CDev3632` y sus comandos a partir del código máquina del ejecutable, en especial el framing, los índices de paquete y el CRC.
-4. La estructura del perfil `KB.ini` ya permite construir una representación de teclado y de las asignaciones base/Fn para la interfaz, pero no debe confundirse con una lectura confirmada de la memoria del teclado.
-5. No habilitar escrituras de keymap ni macros hasta verificar el formato de paquete y probar primero lecturas de solo lectura que coincidan con el software oficial.
+**Esta sección describe el estado anterior y queda supersedida por los hallazgos de la segunda pasada de desensamblado y las actualizaciones posteriores.** En particular, `CDev3632` es la ruta RF delegada, no el transporte USB cableado del K673 `Fw=24`. La ruta cableada relevante es `CDevG5KB`. Las escrituras de keymap y macros siguen deshabilitadas.
 
 ## Límites de este análisis
 
@@ -235,3 +231,19 @@ Tras el informe de desensamblado de Gemini se actualizó el diagnóstico de solo
 - Los datos permanecen opacos. No se decodifican ni se escriben matrices, macros o configuraciones de teclas.
 
 Esta estrategia separa explícitamente el máximo del buffer que el driver oficial admite (576 bytes) del tamaño histórico ya observado en el dispositivo (504 bytes). El resultado de la próxima consulta física determinará si el firmware BA devuelve los dos fragmentos completos o si debe conservarse el fallback de 504 bytes. La cuarta capa Tap también queda pendiente de confirmación física.
+
+
+## Decodificador conservador de registros de matriz
+
+Se incorporó `src/keymap.rs` como capa pura de interpretación, sin acceso HID ni capacidad de escritura. Cada registro conserva sus cuatro bytes originales y se clasifica únicamente cuando coincide con una variante documentada por el análisis de `CDevG5KB::EncodeKey`:
+
+- Tecla HID estándar: modificador, segundo uso y uso principal.
+- Consumer Control: usage de 16 bits.
+- Botón/acción de mouse.
+- Referencia a macro.
+- Funciones especiales y de sistema.
+- Registro vacío o registro desconocido conservado en bruto.
+
+La matriz se divide en entradas de cuatro bytes y exige una longitud múltiplo de cuatro. El índice de entrada se mantiene como `matrix_index`; todavía no se aplica un mapa visual de teclas ni se convierte automáticamente cada usage a una etiqueta de Windows.
+
+Se agregaron pruebas unitarias para teclas HID, modificadores, Consumer Control, mouse, entradas vacías, entradas desconocidas y matrices de 504/576 bytes. Este módulo no escribe al teclado ni altera el lector HID.
