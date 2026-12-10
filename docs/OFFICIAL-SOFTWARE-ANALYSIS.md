@@ -251,3 +251,10 @@ Se retiró la clasificación provisional de registros por tipo. Los valores de o
 La sección de configuración del teclado ahora conserva en memoria el último resultado de la consulta de solo lectura y permite inspeccionar Base, Fn1, Fn2 y Tap por separado. La tabla muestra el índice de matriz, los cuatro bytes hexadecimales y si el registro está vacío o permanece sin interpretar.
 
 El inspector no asume que `matrix_index` sea una posición física del teclado. Tampoco convierte bytes en nombres de teclas ni ofrece todavía un botón para enviar cambios. Esa separación es intencional: primero se valida la correspondencia entre índices físicos y registros del firmware, después se habilita una edición visual con significado confiable.
+
+
+## Borradores de edición raw
+
+El inspector permite seleccionar un registro de la capa leída y editar sus cuatro bytes como valores hexadecimales. La vista compara el borrador con la lectura original, permite descartar todos los cambios y exportar la capa a un JSON local versionado.
+
+El archivo exportado conserva tanto la lista de cuatro bytes por entrada como una representación hexadecimal concatenada. No es un archivo de firmware ni se puede aplicar directamente al dispositivo. La escritura HID sigue deshabilitada: antes hacen falta el mapa físico verificado, la semántica de `EncodeKey` y una estrategia de escritura con lectura de retorno y recuperación.
