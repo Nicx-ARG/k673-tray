@@ -27,6 +27,16 @@ pub struct Query {
 pub const IDENTITY_Q: Query = Query { cmd: 0x82, arg: 1, len: 6 };
 pub const CONFIG_Q: Query = Query { cmd: 0x84, arg: 0, len: 128 };
 
+/// Rechaza otros dispositivos que compartan VID/PID pero no la firma del K673SP.
+pub fn validate_identity(bytes: &[u8]) -> Result<(), String> {
+    if bytes != IDENTITY {
+        let actual = bytes.iter().map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(" ");
+        let expected = IDENTITY.iter().map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(" ");
+        return Err(format!("identidad de firmware no compatible: [{actual}], se esperaba [{expected}]"));
+    }
+    Ok(())
+}
+
 /// Respuesta de keymap. `raw` conserva exactamente los bytes devueltos por HID
 /// para poder diagnosticar firmwares que no usan el marcador esperado.
 #[derive(Clone, Debug)]
@@ -390,6 +400,13 @@ mod keymap_transport_tests {
 mod tests {
     use super::fake::FakeKb;
     use super::*;
+
+    #[test]
+    fn identity_validation_requires_the_exact_k673_ba_signature() {
+        assert!(validate_identity(&IDENTITY).is_ok());
+        assert!(validate_identity(&[3, 0, 0, 0, 0, 0xbb]).is_err());
+        assert!(validate_identity(&[3, 0, 0, 0, 0]).is_err());
+    }
 
     #[test]
     fn identity_and_config_roundtrip() {
