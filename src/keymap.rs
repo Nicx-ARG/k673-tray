@@ -80,6 +80,24 @@ pub enum KeyAction {
 }
 
 impl KeyAction {
+    /// Codifica únicamente variantes cuya disposición de cuatro bytes está
+    /// confirmada por la rama correspondiente de EncodeKey. Raw no se puede
+    /// codificar desde una acción semántica porque no tiene interpretación.
+    pub fn encode_known(self) -> Option<RawEntry> {
+        let bytes = match self {
+            Self::HidKey { modifier, vk2, vk1 } => [0x00, modifier, vk2, vk1],
+            Self::Consumer { usage } => {
+                let [hi, lo] = usage.to_be_bytes();
+                [0x02, 0x00, hi, lo]
+            }
+            Self::Mouse { button, mode, parameter } => [0x01, button, mode, parameter],
+            Self::Macro { loop_mode, repeat, index } => [0x03, loop_mode, repeat, index],
+            Self::Fn => [0x08, 0x00, 0x00, 0x00],
+            Self::Raw(_) => return None,
+        };
+        Some(RawEntry(bytes))
+    }
+
     pub fn description(self) -> String {
         match self {
             Self::HidKey { modifier, vk2, vk1 } =>
@@ -268,6 +286,31 @@ mod tests {
         assert_eq!(RawEntry([8, 0, 0, 0]).decode_known(), KeyAction::Fn);
         assert_eq!(RawEntry([9, 0, 0, 1]).decode_known(), KeyAction::Raw([9, 0, 0, 1]));
         assert_eq!(RawEntry([5, 0, 0, 0]).decode_known(), KeyAction::Raw([5, 0, 0, 0]));
+    }
+
+    #[test]
+    fn confirmed_actions_encode_back_to_their_exact_four_bytes() {
+        let cases = [
+            (RawEntry([0x00, 0x02, 0x1d, 0x04]), KeyAction::HidKey { modifier: 2, vk2: 0x1d, vk1: 0x04 }),
+            (RawEntry([0x02, 0x00, 0x00, 0xe9]), KeyAction::Consumer { usage: 0x00e9 }),
+            (RawEntry([0x01, 0x01, 0x02, 0x03]), KeyAction::Mouse { button: 1, mode: 2, parameter: 3 }),
+            (RawEntry([0x03, 0x01, 0x02, 0x07]), KeyAction::Macro { loop_mode: 1, repeat: 2, index: 7 }),
+            (RawEntry([0x08, 0x00, 0x00, 0x00]), KeyAction::Fn),
+        ];
+        for (raw, action) in cases {
+            assert_eq!(raw.decode_known(), action);
+            assert_eq!(action.encode_known(), Some(raw));
+        }
+        assert_eq!(KeyAction::Raw([0x09, 0, 0, 1]).encode_known(), None);
+    }
+
+    #[test]
+    fn consumer_usage_encoding_preserves_full_big_endian_usage() {
+        for usage in [0x0001, 0x00e9, 0x1234, 0xffff] {
+            let raw = KeyAction::Consumer { usage }.encode_known().unwrap();
+            assert_eq!(raw.0, [0x02, 0x00, (usage >> 8) as u8, usage as u8]);
+            assert_eq!(raw.decode_known(), KeyAction::Consumer { usage });
+        }
     }
 
     #[test]
