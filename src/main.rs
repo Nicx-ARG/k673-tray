@@ -1119,18 +1119,18 @@ fn draw_keyboard_canvas(
         if iso_enter {
             let left=key_rect.left()+0.35;let right=key_rect.right()-0.35;
             let top=key_rect.top()+0.35;let bottom=key_rect.bottom()-0.35;
-            let mid_x=left+key_rect.width()*0.5;let mid_y=top+key_rect.height()*0.5;
-            // Dos rectángulos forman la L ISO sin rellenar la muesca interior.
-            painter.rect_filled(Rect::from_min_max(Pos2::new(left,top),Pos2::new(right,mid_y)),2.0,fill);
-            painter.rect_filled(Rect::from_min_max(Pos2::new(mid_x,mid_y),Pos2::new(right,bottom)),2.0,fill);
+            let mid_x=left+key_rect.width()*0.38;let mid_y=top+key_rect.height()*0.5;
+            // ES-ISO: tramo superior corto a la derecha y tramo inferior completo.
+            painter.rect_filled(Rect::from_min_max(Pos2::new(mid_x,top),Pos2::new(right,mid_y)),0.0,fill);
+            painter.rect_filled(Rect::from_min_max(Pos2::new(left,mid_y),Pos2::new(right,bottom)),0.0,fill);
             let outline=Stroke::new(if is_ignored && !interactive {1.1}else{0.8},edge);
             let corners=[
-                (Pos2::new(left,top),Pos2::new(right,top)),
+                (Pos2::new(mid_x,top),Pos2::new(right,top)),
                 (Pos2::new(right,top),Pos2::new(right,bottom)),
-                (Pos2::new(right,bottom),Pos2::new(mid_x,bottom)),
-                (Pos2::new(mid_x,bottom),Pos2::new(mid_x,mid_y)),
-                (Pos2::new(mid_x,mid_y),Pos2::new(left,mid_y)),
-                (Pos2::new(left,mid_y),Pos2::new(left,top))
+                (Pos2::new(right,bottom),Pos2::new(left,bottom)),
+                (Pos2::new(left,bottom),Pos2::new(left,mid_y)),
+                (Pos2::new(left,mid_y),Pos2::new(mid_x,mid_y)),
+                (Pos2::new(mid_x,mid_y),Pos2::new(mid_x,top))
             ];
             for (a,b) in corners { painter.line_segment([a,b],outline); }
             painter.line_segment([Pos2::new(left+2.0,top+1.0),Pos2::new(right-2.0,top+1.0)],
@@ -1168,7 +1168,7 @@ fn draw_keyboard_canvas(
             "PgUp" => "PU",
             "PgDn" => "PD",
             "\\" => "< >",
-            "Space" => "",
+            "Space" => "Space",
             other => other,
         };
         if !display_label.is_empty() {
@@ -1201,8 +1201,8 @@ fn draw_keyboard_canvas(
     // Perilla e indicadores del K673, visibles en la vista previa 2D.
     // No se dibujan en el editor interactivo para no tapar zonas clicables.
     if !interactive {
-        let knob_center=Pos2::new(key_area.left()+key_area.width()*0.952,key_area.top()+key_area.height()*0.075);
-        let knob_radius=(key_area.height()*0.075).clamp(5.0,13.0);
+        let knob_center=Pos2::new(key_area.left()+key_area.width()*0.962,key_area.top()+key_area.height()*0.075);
+        let knob_radius=(key_area.height()*0.052).clamp(4.0,9.0);
         painter.circle_filled(knob_center+Vec2::new(0.0,1.8),knob_radius+1.2,Color32::from_black_alpha(150));
         painter.circle_filled(knob_center,knob_radius,Color32::from_rgb(49,53,61));
         painter.circle_stroke(knob_center,knob_radius,Stroke::new(1.1,Color32::from_rgb(105,112,124)));
@@ -1211,13 +1211,13 @@ fn draw_keyboard_canvas(
             knob_center+Vec2::new(-knob_radius*0.28,-knob_radius*0.48),
             knob_center+Vec2::new(knob_radius*0.18,-knob_radius*0.68)
         ],Stroke::new(1.2,Color32::from_rgb(174,181,191)));
-        let indicator_x=key_area.left()+key_area.width()*0.895;
+        let indicator_x=key_area.left()+key_area.width()*0.928;
         for (i,label) in ["A","M","B"].iter().enumerate() {
-            let center=Pos2::new(indicator_x,key_area.top()+key_area.height()*(0.205+i as f32*0.075));
+            let center=Pos2::new(indicator_x,key_area.top()+key_area.height()*(0.285+i as f32*0.085));
             let color=match i {0=>Color32::from_rgb(205,78,67),1=>Color32::from_rgb(95,206,137),_=>Color32::from_rgb(92,177,224)};
-            painter.circle_filled(center,2.1,color);
-            painter.text(center+Vec2::new(5.0,0.0),egui::Align2::LEFT_CENTER,*label,
-                egui::FontId::proportional(7.0),Color32::from_rgb(160,168,179));
+            painter.circle_filled(center,2.0,color);
+            painter.text(center-Vec2::new(0.0,5.0),egui::Align2::CENTER_BOTTOM,*label,
+                egui::FontId::proportional(6.5),Color32::from_rgb(160,168,179));
         }
     }
 }
