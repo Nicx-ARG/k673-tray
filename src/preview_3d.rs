@@ -145,7 +145,7 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
 
     let board_w=15.5_f32;
     let board_h=5.85_f32;
-    let scale=(rect.width()*0.78/board_w).min(rect.height()*0.72/board_h);
+    let scale=(rect.width()*0.78/(board_w+0.96)).min(rect.height()*0.72/(board_h+1.15));
     let focal=scale*CAMERA_DISTANCE;
     let center=Pos2::new(rect.center().x,rect.center().y+scale*0.10);
 
