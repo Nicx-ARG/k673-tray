@@ -277,3 +277,16 @@ Se recuperó el archivo original `KB.ini` del perfil `258A:010C`, `Fw=24`, firma
 La aplicación reutiliza el layout geométrico de K673 que ya existe en el motor de vista previa y ahora permite seleccionar una tecla física para saltar a su entrada de matriz. La tecla Mute (K82, índice 90) no forma parte del dibujo principal y se ofrece como control separado. La matriz lógica sigue mostrando todos los slots, incluidos los que no están asociados a teclas visibles.
 
 **Separación de índices:** el último campo de `Kx` es el índice de matriz. El campo `off` de `K673.KEYS` en JavaScript es un offset RGB y su slot es `off / 3`. No son intercambiables. El mapa físico procede del archivo de perfil aportado y no depende de una inferencia sobre la distribución RGB.
+
+
+## Límite entre KB.ini y los registros de GetMatrix
+
+El mapa físico de `[KEY]` y los valores de `[FN1]` del archivo `KB.ini` describen la configuración que consume la interfaz oficial. No se deben copiar sus tuplas directamente a los registros de cuatro bytes devueltos por `GetMatrix`: no hay evidencia suficiente de que ambos formatos sean idénticos ni de que compartan el mismo orden de campos.
+
+En particular, `[FN1]` contiene entradas de tres campos con valores `0x09` y parámetros de 32 bits, mientras que el borrador de matriz trabaja con registros de cuatro bytes. Que ambos contengan valores parecidos no demuestra equivalencia binaria. La familia `0x09` continúa sin interpretación y no puede editarse semánticamente.
+
+La decodificación parcial actual tiene dos garantías:
+- Solo clasifica ramas cuyo formato de cuatro bytes fue reportado en el análisis estático de `CDevG5KB::EncodeKey`.
+- Para toda acción clasificada, `encode_known(decode_known(raw))` debe reconstruir exactamente el registro original. Los opcodes con campos incompatibles quedan como raw.
+
+Se agregaron pruebas de propiedad sobre combinaciones de opcodes y campos, además de casos malformados para evitar que un registro incompleto se interprete como una acción válida. Esto valida la consistencia interna del decodificador, no sustituye la confirmación física del firmware.
