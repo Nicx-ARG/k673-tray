@@ -73,6 +73,8 @@ pub struct Settings {
     pub glass_mode: String,
     pub preview_height: u32,
     pub preview_fps: u32,
+    pub preview_3d: bool,
+    pub preview_table: bool,
     pub reduce_animations: bool,
     pub color_picker_shape: String,
     pub custom_colors: Vec<[u8; 3]>,
@@ -87,7 +89,7 @@ impl Default for Settings {
             use_color: false, color: [255, 255, 255], ui_scale: 100,
             per_preset: false, preset_options: BTreeMap::new(),
             sidebar_open: true, sidebar_width: 230, ignored_keys: Vec::new(), glass_opacity: 72, glass_enabled: true,
-            theme: "grafito".into(), glass_mode: "acrylic".into(), preview_height: 210, preview_fps: 24,
+            theme: "grafito".into(), glass_mode: "acrylic".into(), preview_height: 210, preview_fps: 24, preview_3d: true, preview_table: false,
             reduce_animations: false, color_picker_shape: "square".into(), custom_colors: Vec::new(),
         }
     }
