@@ -27,7 +27,7 @@ impl V3 {
     fn finite(self)->bool { self.x.is_finite()&&self.y.is_finite()&&self.z.is_finite() }
 }
 #[derive(Clone, Copy)]
-enum Material { Solid, Wood, Rubber, Metal, KeyTop }
+enum Material { Solid, Wood, Rubber, Metal, KeyTop, Glyph }
 #[derive(Clone, Copy)]
 struct Vertex { p:V3, c:[f32;3] }
 #[derive(Clone, Copy)]
@@ -162,7 +162,7 @@ fn glyph(c:char)->[u8;7] {
 fn add_key_label(out:&mut Vec<Triangle>,cx:f32,cy:f32,kw:f32,kh:f32,z:f32,text:&str,color:[f32;3]) {
     if text.is_empty(){return;}
     let chars:Vec<char>=text.chars().take(5).collect();
-    let cell=(kw*0.72/(chars.len() as f32*6.0)).min(kh*0.60/9.0).max(0.008);
+    let cell=(kw*0.82/(chars.len() as f32*6.0)).min(kh*0.72/7.0).max(0.008);
     let total=chars.len() as f32*6.0*cell;
     let left=cx-total*0.5;
     let top=cy-3.5*cell;
@@ -175,7 +175,7 @@ fn add_key_label(out:&mut Vec<Triangle>,cx:f32,cy:f32,kw:f32,kh:f32,z:f32,text:&
                 let y=top+ry as f32*cell;
                 let zz=z+0.006;
                 let p=[tilted(x,y,zz),tilted(x+cell*0.88,y,zz),tilted(x+cell*0.88,y+cell*0.88,zz),tilted(x,y+cell*0.88,zz)];
-                quad(out,p,color,Material::Solid);
+                quad(out,p,color,Material::Glyph);
             }
         }
     }
@@ -322,12 +322,32 @@ fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,
             Material::Metal=>{spec=0.25;}
             Material::KeyTop=>{spec=0.11;}
             Material::Rubber=>{base=shade(base,0.72);}
-            Material::Solid=>{}
+            Material::Solid|Material::Glyph=>{}
         }
         for py in miny..=maxy { for px in minx..=maxx {
-            let p=(px as f32+0.5,py as f32+0.5);
-            let wa=edge(b,c,p)/area;let wb=edge(c,a,p)/area;let wc=1.0-wa-wb;
-            if wa< -0.0001||wb< -0.0001||wc< -0.0001 {continue;}
+            let (wa,wb,wc,coverage)=if matches!(tri.material,Material::Glyph) {
+                // Cuatro submuestras solo en los triángulos de las leyendas.
+                // Su coste es pequeño frente a supersamplear todo el fotograma.
+                let offsets=[(0.25,0.25),(0.75,0.25),(0.25,0.75),(0.75,0.75)];
+                let mut sum=[0.0_f32;3];
+                let mut count=0.0_f32;
+                for (sx,sy) in offsets {
+                    let sample=(px as f32+sx,py as f32+sy);
+                    let x=edge(b,c,sample)/area;
+                    let y=edge(c,a,sample)/area;
+                    let z=1.0-x-y;
+                    if x>=-0.0001&&y>=-0.0001&&z>=-0.0001 {
+                        sum[0]+=x;sum[1]+=y;sum[2]+=z;count+=1.0;
+                    }
+                }
+                if count==0.0 {continue;}
+                (sum[0]/count,sum[1]/count,sum[2]/count,count*0.25)
+            } else {
+                let p=(px as f32+0.5,py as f32+0.5);
+                let x=edge(b,c,p)/area;let y=edge(c,a,p)/area;let z=1.0-x-y;
+                if x< -0.0001||y< -0.0001||z< -0.0001 {continue;}
+                (x,y,z,1.0)
+            };
             let invz=wa*a.2+wb*b.2+wc*c.2;
             if invz<=0.0 {continue;}
             let z=1.0/invz;
@@ -342,16 +362,31 @@ fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,
             let mut k=diffuse;
             let mut cval=base;
             if matches!(tri.material,Material::Wood) {
-                let grain=(wx*8.0+(wy*1.7).sin()*1.6).sin()*0.045+(wx*2.1+wy*0.7).sin()*0.025;
-                let knots=((wx*1.8).sin()*(wy*2.3).cos()).powi(8)*0.08;
-                cval=shade(base,1.0+grain+knots);
+                // La veta corre a lo largo del tablero (eje X): las bandas varían
+                // principalmente sobre Y, con una deformación suave para evitar
+                // el aspecto de franjas rectas y repetidas.
+                let warp=(wx*0.37).sin()*0.42+(wx*1.13).sin()*0.11;
+                let broad=(wy*3.8+warp).sin()*0.038;
+                let fine=(wy*11.0+warp*2.4).sin()*0.012;
+                let pores=(wy*26.0+(wx*0.9).sin()*0.6).sin()*0.004;
+                let knot_a=((((wx+5.4)/0.95).powi(2)+((wy-1.7)/0.30).powi(2))*-2.0).exp();
+                let knot_b=((((wx-3.1)/0.72).powi(2)+((wy+2.2)/0.24).powi(2))*-2.0).exp();
+                let knots=(knot_a+knot_b)*-0.055;
+                cval=shade(base,1.0+broad+fine+pores+knots);
                 k=0.72+0.28*normal.dot(light).max(0.0);
             }
             let highlight=if spec>0.0 {spec*(0.35+0.65*view_normal)}else{0.0};
             let out=[(cval[0]*k+255.0*highlight).clamp(0.0,255.0) as u8,
                 (cval[1]*k+255.0*highlight).clamp(0.0,255.0) as u8,
                 (cval[2]*k+255.0*highlight).clamp(0.0,255.0) as u8];
-            let o=idx*4;color[o]=out[0];color[o+1]=out[1];color[o+2]=out[2];
+            let o=idx*4;
+            if coverage<0.999 {
+                for ch in 0..3 {
+                    color[o+ch]=(color[o+ch] as f32*(1.0-coverage)+out[ch] as f32*coverage).round() as u8;
+                }
+            } else {
+                color[o]=out[0];color[o+1]=out[1];color[o+2]=out[2];
+            }
         }}
     }
     // Screen-space gaussian emission is additive and smoothly decays, unlike polygon halos.
