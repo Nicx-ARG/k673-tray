@@ -220,7 +220,7 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
         cylinder(&mut tris,x,y,top+0.006,top+0.018,0.045,12);
         let lens=rounded(x,y,0.055,0.055,0.035,top+0.021);
         disk_mesh(&mut tris,&lens,tilted(x,y,top+0.021),color,Material::Solid);
-        let legend=match i {0=>\"A\",1=>\"M\",_=>\"BAT\"};
+        let legend=match i {0=>"A",1=>"M",_=>"B"};
         add_key_label(&mut tris,x+0.20,y,0.24,0.40,top+0.024,legend,[178.0,184.0,191.0]);
     }
     // Keycaps, all faces enter the same z-buffer. The labels are tiny polygons lying on each top.
