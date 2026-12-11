@@ -77,6 +77,15 @@ fn box_mesh(out:&mut Vec<Triangle>,x0:f32,x1:f32,y0:f32,y1:f32,z0:f32,z1:f32,col
     quad(out,[c,d,h,g],shade(color,0.62),material);
     quad(out,[d,a,e,h],shade(color,0.78),material);
 }
+fn box_mesh_top_sides(out:&mut Vec<Triangle>,x0:f32,x1:f32,y0:f32,y1:f32,z0:f32,z1:f32,color:[f32;3],material:Material) {
+    let a=tilted(x0,y0,z0);let b=tilted(x1,y0,z0);let c=tilted(x1,y1,z0);let d=tilted(x0,y1,z0);
+    let e=tilted(x0,y0,z1);let f=tilted(x1,y0,z1);let g=tilted(x1,y1,z1);let h=tilted(x0,y1,z1);
+    quad(out,[e,f,g,h],color,material);
+    quad(out,[a,b,f,e],shade(color,0.72),material);
+    quad(out,[b,c,g,f],shade(color,0.88),material);
+    quad(out,[c,d,h,g],shade(color,0.62),material);
+    quad(out,[d,a,e,h],shade(color,0.78),material);
+}
 fn rounded(cx:f32,cy:f32,hw:f32,hh:f32,r:f32,z:f32)->Vec<V3> {
     let corners=[(cx+hw-r,cy-hh+r,-90.0_f32),(cx+hw-r,cy+hh-r,0.0),
         (cx-hw+r,cy+hh-r,90.0),(cx-hw+r,cy-hh+r,180.0)];
@@ -198,7 +207,7 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
     if table {
         let tz=bottom-0.005;
         // Tablero completo, con canto visible y veta procedural aplicada en rasterización.
-        box_mesh(&mut tris,-11.2,11.2,-7.1,7.1,tz-0.18,tz,[111.0,75.0,49.0],Material::Wood);
+        box_mesh_top_sides(&mut tris,-11.2,11.2,-7.1,7.1,tz-0.18,tz,[111.0,75.0,49.0],Material::Wood);
         // Cuatro patas, unidas al tablero y extendidas hacia el suelo.
         for (x,y) in [(-9.8,-5.8),(9.8,-5.8),(-9.8,5.8),(9.8,5.8)] {
             box_mesh(&mut tris,x-0.34,x+0.34,y-0.34,y+0.34,tz-2.65,tz-0.16,[83.0,55.0,38.0],Material::Wood);
@@ -289,12 +298,19 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
         if key.label=="Enter" {
             let mid_right=tilted(cx+kw*0.5-inset,cy,zt);
             quad(&mut tris,[t[0],t[1],mid_right,t[5]],emission,Material::KeyTop);
-            quad(&mut tris,[t[5],mid_right,t[2],t[3]],emission,Material::KeyTop);
+            quad(&mut tris,[t[4],mid_right,t[2],t[3]],emission,Material::KeyTop);
         } else {
             quad(&mut tris,[t[0],t[1],t[2],t[3]],emission,Material::KeyTop);
         }
         let _=(top_center,light_key);
         if power>0.012 {emitters.push((tilted(cx,cy,zb+0.08),rgb_led,power,kw.max(kh)*0.95));}
+    }
+    if table {
+        // La mesa deja una zona libre a la derecha para incorporar el mouse más adelante.
+        for tri in &mut tris {
+            tri.a.p.x-=2.8;tri.b.p.x-=2.8;tri.c.p.x-=2.8;
+        }
+        for emitter in &mut emitters { emitter.0.x-=2.8; }
     }
     (tris,emitters)
 }
