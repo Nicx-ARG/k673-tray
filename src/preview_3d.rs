@@ -267,3 +267,36 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
         "ARRASTRAR · ROTAR     DOBLE CLIC · RESTABLECER",FontId::proportional(9.0),
         Color32::from_rgba_unmultiplied(180,188,198,145));
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn near_plane_clips_crossing_polygon_without_invalid_vertices() {
+        let polygon = [
+            V3{x:-1.0,y:-1.0,z:1.0},
+            V3{x:1.0,y:-1.0,z:1.0},
+            V3{x:1.0,y:1.0,z:-2.0},
+            V3{x:-1.0,y:1.0,z:-2.0},
+        ];
+        let clipped = clip_near(&polygon);
+        assert!(clipped.len() >= 3);
+        assert!(clipped.iter().all(|v| v.finite() && v.z >= NEAR_Z));
+    }
+
+    #[test]
+    fn perspective_projection_rejects_points_behind_near_plane() {
+        let center = Pos2::new(100.0, 100.0);
+        assert!(project_camera(V3{x:1.0,y:1.0,z:NEAR_Z-0.001}, center, 400.0).is_none());
+        let projected = project_camera(V3{x:1.0,y:1.0,z:NEAR_Z}, center, 400.0);
+        assert!(projected.is_some_and(|(p,_)| p.x.is_finite() && p.y.is_finite()));
+    }
+
+    #[test]
+    fn degenerate_projected_polygon_has_no_area() {
+        let points = [Pos2::new(0.0,0.0),Pos2::new(1.0,1.0),Pos2::new(2.0,2.0)];
+        assert!(polygon_area(&points) < 0.35);
+    }
+}
