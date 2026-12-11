@@ -1005,10 +1005,12 @@ fn draw_keyboard_canvas(
     ignored_labels: &[String],
     ignored_keys: Option<&mut Vec<String>>,
     palette: ThemePalette,
+    use_3d: bool,
+    table: bool,
 ) {
-    if ignored_keys.is_none() {
+    if use_3d && ignored_keys.is_none() {
         if let Some(colors) = led_colors {
-            preview_3d::draw(ui, rect, keys, colors);
+            preview_3d::draw(ui, rect, keys, colors, table);
             return;
         }
     }
@@ -1354,6 +1356,8 @@ impl App {
             &self.s.ignored_keys,
             None,
             self.palette(),
+            self.s.preview_3d,
+            self.s.preview_table,
         );
     }
 
@@ -1620,6 +1624,16 @@ impl App {
                                     .size(11.0)
                                     .color(palette.muted),
                             );
+                        });
+                        appearance.add_space(10.0);
+
+                        card(appearance, |ui| {
+                            ui.label(RichText::new("Vista previa del teclado").size(15.0).strong().color(palette.text));
+                            ui.checkbox(&mut self.s.preview_3d, "Usar vista 3D");
+                            ui.add_enabled_ui(self.s.preview_3d, |ui| {
+                                ui.checkbox(&mut self.s.preview_table, "Mostrar una mesa debajo del teclado");
+                            });
+                            ui.label(RichText::new("La vista 2D clásica sigue disponible y no modifica los efectos RGB.").size(11.0).color(palette.muted));
                         });
                         appearance.add_space(10.0);
 
@@ -2012,6 +2026,8 @@ impl App {
                                 &ignored_snapshot,
                                 Some(&mut self.s.ignored_keys),
                                 palette,
+                                false,
+                                false,
                             );
                             ui.label(RichText::new("Resaltadas: ignoradas. Neutras: activas.").size(10.0).color(palette.muted));
                         });
