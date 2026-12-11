@@ -68,8 +68,8 @@ fn quad(out:&mut Vec<Triangle>,p:[V3;4],color:[f32;3],material:Material) {
     push_tri(out,p[0],p[2],p[3],color,material);
 }
 fn box_mesh(out:&mut Vec<Triangle>,x0:f32,x1:f32,y0:f32,y1:f32,z0:f32,z1:f32,color:[f32;3],material:Material) {
-    let a=V3{x:x0,y:y0,z:z0};let b=V3{x:x1,y:y0,z:z0};let c=V3{x:x1,y:y1,z:z0};let d=V3{x:x0,y:y1,z:z0};
-    let e=V3{x:x0,y:y0,z:z1};let f=V3{x:x1,y:y0,z:z1};let g=V3{x:x1,y:y1,z:z1};let h=V3{x:x0,y:y1,z:z1};
+    let a=tilted(x0,y0,z0);let b=tilted(x1,y0,z0);let c=tilted(x1,y1,z0);let d=tilted(x0,y1,z0);
+    let e=tilted(x0,y0,z1);let f=tilted(x1,y0,z1);let g=tilted(x1,y1,z1);let h=tilted(x0,y1,z1);
     quad(out,[e,f,g,h],color,material);
     quad(out,[a,d,c,b],shade(color,0.55),material);
     quad(out,[a,b,f,e],shade(color,0.72),material);
@@ -220,6 +220,8 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
         cylinder(&mut tris,x,y,top+0.006,top+0.018,0.045,12);
         let lens=rounded(x,y,0.055,0.055,0.035,top+0.021);
         disk_mesh(&mut tris,&lens,tilted(x,y,top+0.021),color,Material::Solid);
+        let legend=match i {0=>\"A\",1=>\"M\",_=>\"BAT\"};
+        add_key_label(&mut tris,x+0.20,y,0.24,0.40,top+0.024,legend,[178.0,184.0,191.0]);
     }
     // Keycaps, all faces enter the same z-buffer. The labels are tiny polygons lying on each top.
     for (i,key) in keys.iter().enumerate() {
@@ -256,13 +258,14 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
 fn edge(a:(f32,f32,f32),b:(f32,f32,f32),c:(f32,f32))->f32 {
     (c.0-a.0)*(b.1-a.1)-(c.1-a.1)*(b.0-a.0)
 }
-fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,h:usize)->Vec<u8> {
+fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,h:usize,table:bool)->Vec<u8> {
     let mut color=vec![0u8;w*h*4];
     let mut depth=vec![f32::INFINITY;w*h];
     for y in 0..h { for x in 0..w {
         let i=(y*w+x)*4;color[i]=11;color[i+1]=15;color[i+2]=17;color[i+3]=255;
     }}
-    let focal=(w.min(h) as f32)*1.12*orbit.zoom;
+    let scale=if table {(w as f32*0.82/24.0).min(h as f32*0.74/9.5)}else{(w as f32*0.80/17.0).min(h as f32*0.72/7.5)};
+    let focal=scale*CAMERA_DISTANCE*orbit.zoom;
     let light=V3{x:-0.42,y:0.62,z:0.66}.normalized();
     for tri in tris {
         let ca=camera(tri.a.p,orbit);let cb=camera(tri.b.p,orbit);let cc=camera(tri.c.p,orbit);
@@ -353,7 +356,7 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bo
     let w=(rect.width().round() as usize).clamp(240,900);
     let h=(rect.height().round() as usize).clamp(180,600);
     let (tris,emitters)=build_scene(keys,colors,table);
-    let pixels=render(&tris,&emitters,orbit,w,h);
+    let pixels=render(&tris,&emitters,orbit,w,h,table);
     let image=egui::ColorImage::from_rgba_unmultiplied([w,h],&pixels);
     let texture=ui.ctx().load_texture("k673-software-3d-frame",image,TextureOptions::LINEAR);
     ui.painter().image(texture.id(),rect,Rect::from_min_max(Pos2::ZERO,Pos2::new(1.0,1.0)),Color32::WHITE);
