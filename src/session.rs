@@ -485,6 +485,23 @@ fn read_base(dir: &Path) -> Option<Vec<u8>> {
 pub fn has_pending_base(dir: &Path) -> bool {
     read_base(dir).is_some()
 }
+
+/// No permite iniciar otra sesión si existe una copia previa pendiente.
+/// También protege archivos corruptos: no se pueden interpretar como backup,
+/// pero tampoco deben sobrescribirse silenciosamente.
+fn ensure_no_pending_base(dir: &Path) -> Result<(), String> {
+    let path = base_path(dir);
+    match fs::symlink_metadata(&path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("no se pudo comprobar la copia previa {}: {error}", path.display())),
+        Ok(_) if read_base(dir).is_some() => Err(
+            "Hay una copia de seguridad pendiente de restauración. Usá Recuperar antes de iniciar otra sesión; el respaldo original se conserva.".into()
+        ),
+        Ok(_) => Err(
+            "Existe una copia de seguridad previa, pero no se puede leer o validar. No se sobrescribió; conservá el archivo livebase.json para recuperación.".into()
+        ),
+    }
+}
 /// Devuelve la configuracion previa al teclado (solo si hace falta) y la verifica.
 fn restore(dev: &mut dyn Hid, base: &[u8], dir: &Path) -> Result<(), String> {
     let identity = proto::query(dev, &proto::IDENTITY_Q)?;
@@ -645,6 +662,7 @@ impl Worker {
         }
     }
     fn try_start(&mut self) -> Result<Live, String> {
+        ensure_no_pending_base(&self.dir)?;
         let mut dev = (self.opener)()?;
         let device_info = dev.diagnostic_info();
         let identity = proto::query(&mut *dev, &proto::IDENTITY_Q)?;
@@ -1272,6 +1290,40 @@ mod tests {
 
         assert!(error.contains("copia anterior sigue guardada"));
         assert!(has_pending_base(&dir));
+    }
+
+    #[test]
+    fn pending_backup_blocks_a_new_live_session_without_overwriting_it() {
+        let dir = tmp("pending-backup-guard");
+        let kb = FakeKb::new();
+        let original = kb.0.lock().unwrap().config.clone();
+        save_base(&dir, &original).unwrap();
+        let before = fs::read(base_path(&dir)).unwrap();
+
+        let error = ensure_no_pending_base(&dir).unwrap_err();
+
+        assert!(error.contains("copia de seguridad pendiente"));
+        assert_eq!(fs::read(base_path(&dir)).unwrap(), before);
+        assert_eq!(read_base(&dir), Some(original));
+    }
+
+    #[test]
+    fn corrupt_pending_backup_is_never_overwritten() {
+        let dir = tmp("corrupt-backup-guard");
+        let path = base_path(&dir);
+        fs::write(&path, b"{not valid json").unwrap();
+        let before = fs::read(&path).unwrap();
+
+        let error = ensure_no_pending_base(&dir).unwrap_err();
+
+        assert!(error.contains("no se puede leer o validar"));
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn live_start_guard_allows_a_clean_backup_state() {
+        let dir = tmp("clean-backup-guard");
+        assert!(ensure_no_pending_base(&dir).is_ok());
     }
 
     #[test]
