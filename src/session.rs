@@ -1201,7 +1201,8 @@ mod tests {
     #[test]
     fn restore_refuses_wrong_firmware_and_keeps_the_original_backup() {
         let dir = tmp("restore-wrong-firmware");
-        let base = vec![0x24u8; 128];
+        let mut kb = FakeKb::new();
+        let base = proto::query(&mut kb, &proto::CONFIG_Q).unwrap();
         save_base(&dir, &base).unwrap();
         let commands = Arc::new(Mutex::new(Vec::new()));
         let mut dev = WrongIdentityHid { last: Vec::new(), sent_commands: commands.clone() };
