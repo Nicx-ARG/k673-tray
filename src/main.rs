@@ -1045,18 +1045,21 @@ fn draw_keyboard_canvas(
     let key_area = board.shrink(3.0);
     let interactive = ignored_keys.is_some();
     for (index, key) in keys.iter().enumerate() {
+        let (kx,ky,kw,kh)=match key.label.as_str() {
+            "Enter" => (key.x,35.398,key.w,29.0),
+            "\\" => (7.846,68.584,4.174,key.h),
+            "LShift" => (key.x,key.y,7.346,key.h),
+            _ => (key.x,key.y,key.w,key.h),
+        };
         let min = Pos2::new(
-            key_area.left() + key.x / 100.0 * key_area.width(),
-            key_area.top() + key.y / 100.0 * key_area.height(),
+            key_area.left() + kx / 100.0 * key_area.width(),
+            key_area.top() + ky / 100.0 * key_area.height(),
         );
         let key_rect = Rect::from_min_size(
             min,
-            Vec2::new(
-                key.w / 100.0 * key_area.width(),
-                key.h / 100.0 * key_area.height(),
-            ),
-        )
-        .shrink(0.25);
+            Vec2::new(kw / 100.0 * key_area.width(),kh / 100.0 * key_area.height()),
+        ).shrink(0.25);
+        let iso_enter=key.label=="Enter";
 
         let is_ignored = ignored_labels.iter().any(|label| label == &key.label);
         let response = if interactive {
@@ -1113,20 +1116,27 @@ fn draw_keyboard_canvas(
         } else {
             Color32::from_rgb(53, 54, 58)
         };
-        painter.rect_filled(key_rect, 3.0, fill);
-        painter.line_segment(
-            [
-                key_rect.left_top() + Vec2::new(2.0, 1.0),
-                key_rect.right_top() + Vec2::new(-2.0, 1.0),
-            ],
-            Stroke::new(0.6, Color32::from_rgba_unmultiplied(255, 255, 255, 20)),
-        );
-        painter.rect_stroke(
-            key_rect,
-            3.0,
-            Stroke::new(if is_ignored && !interactive { 1.1 } else { 0.8 }, edge),
-            StrokeKind::Inside,
-        );
+        if iso_enter {
+            let left=key_rect.left()+0.35;let right=key_rect.right()-0.35;
+            let top=key_rect.top()+0.35;let bottom=key_rect.bottom()-0.35;
+            let mid_x=left+key_rect.width()*0.5;let mid_y=top+key_rect.height()*0.5;
+            let points=vec![
+                Pos2::new(left,top),Pos2::new(right,top),Pos2::new(right,bottom),
+                Pos2::new(mid_x,bottom),Pos2::new(mid_x,mid_y),Pos2::new(left,mid_y)
+            ];
+            painter.add(egui::Shape::convex_polygon(points.clone(),fill,
+                Stroke::new(if is_ignored && !interactive {1.1}else{0.8},edge)));
+            painter.line_segment([points[0]+Vec2::new(2.0,1.0),points[1]+Vec2::new(-2.0,1.0)],
+                Stroke::new(0.6,Color32::from_rgba_unmultiplied(255,255,255,20)));
+        } else {
+            painter.rect_filled(key_rect,3.0,fill);
+            painter.line_segment(
+                [key_rect.left_top()+Vec2::new(2.0,1.0),key_rect.right_top()+Vec2::new(-2.0,1.0)],
+                Stroke::new(0.6,Color32::from_rgba_unmultiplied(255,255,255,20)),
+            );
+            painter.rect_stroke(key_rect,3.0,
+                Stroke::new(if is_ignored && !interactive {1.1}else{0.8},edge),StrokeKind::Inside);
+        }
         if is_ignored && !interactive {
             painter.circle_filled(
                 key_rect.right_top() + Vec2::new(-3.0, 3.0),
@@ -1150,6 +1160,7 @@ fn draw_keyboard_canvas(
             "Down" => "↓",
             "PgUp" => "PU",
             "PgDn" => "PD",
+            "\\" => "< >",
             "Space" => "",
             other => other,
         };
@@ -1172,13 +1183,34 @@ fn draw_keyboard_canvas(
                 / (display_label.chars().count().max(1) as f32 * 0.62))
                 .clamp(7.0, 10.0);
             let label_size = natural_size.min(width_fit);
-            painter.text(
-                key_rect.left_top() + Vec2::new(3.0, 2.0),
-                egui::Align2::LEFT_TOP,
-                display_label,
-                egui::FontId::proportional(label_size),
-                ink,
-            );
+            let (label_pos,align)=if iso_enter {
+                (Pos2::new(key_rect.center().x,key_rect.top()+key_rect.height()*0.25),egui::Align2::CENTER_CENTER)
+            } else {
+                (key_rect.left_top()+Vec2::new(3.0,2.0),egui::Align2::LEFT_TOP)
+            };
+            painter.text(label_pos,align,display_label,egui::FontId::proportional(label_size),ink);
+        }
+    }
+    // Perilla e indicadores del K673, visibles en la vista previa 2D.
+    // No se dibujan en el editor interactivo para no tapar zonas clicables.
+    if !interactive {
+        let knob_center=Pos2::new(key_area.left()+key_area.width()*0.952,key_area.top()+key_area.height()*0.075);
+        let knob_radius=(key_area.height()*0.075).clamp(5.0,13.0);
+        painter.circle_filled(knob_center+Vec2::new(0.0,1.8),knob_radius+1.2,Color32::from_black_alpha(150));
+        painter.circle_filled(knob_center,knob_radius,Color32::from_rgb(49,53,61));
+        painter.circle_stroke(knob_center,knob_radius,Stroke::new(1.1,Color32::from_rgb(105,112,124)));
+        painter.circle_filled(knob_center,knob_radius*0.66,Color32::from_rgb(31,35,42));
+        painter.line_segment([
+            knob_center+Vec2::new(-knob_radius*0.28,-knob_radius*0.48),
+            knob_center+Vec2::new(knob_radius*0.18,-knob_radius*0.68)
+        ],Stroke::new(1.2,Color32::from_rgb(174,181,191)));
+        let indicator_x=key_area.left()+key_area.width()*0.895;
+        for (i,label) in ["A","M","B"].iter().enumerate() {
+            let center=Pos2::new(indicator_x,key_area.top()+key_area.height()*(0.205+i as f32*0.075));
+            let color=match i {0=>Color32::from_rgb(205,78,67),1=>Color32::from_rgb(95,206,137),_=>Color32::from_rgb(92,177,224)};
+            painter.circle_filled(center,2.1,color);
+            painter.text(center+Vec2::new(5.0,0.0),egui::Align2::LEFT_CENTER,*label,
+                egui::FontId::proportional(7.0),Color32::from_rgb(160,168,179));
         }
     }
 }
