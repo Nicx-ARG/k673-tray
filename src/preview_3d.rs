@@ -236,7 +236,7 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
     }
     // Physical encoder knob, not a camera-facing sprite.
     let kx=bw*0.5-0.55;let ky=-bh*0.5+0.34;
-    cylinder(&mut tris,kx,ky,top+0.025,top+0.24,0.34,32);
+    cylinder(&mut tris,kx,ky,top+0.025,top+0.24,0.38,32);
     // Status window and three inset lenses on the upper-right deck.
     let ix=bw*0.5-0.34;let iy=-0.34;
     for i in 0..3 {
@@ -261,10 +261,10 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
         let inset=(0.075_f32).min(kw*0.13).min(kh*0.13);
         let led=colors.get(i).copied().unwrap_or([0,0,0]);
         let (t,top_center)=if key.label=="Enter" {
-            // ISO Enter: barra superior completa y pata inferior a la derecha.
+            // ISO Enter: tramo superior derecho y tramo inferior de ancho completo.
             let x0=cx-kw*0.5; let x1=cx+kw*0.5;
             let y0=cy-kh*0.5; let y1=cy+kh*0.5;
-            let xm=x0+kw*0.5; let ym=cy;
+            let ym=cy;
             let xm=x0+kw*0.38;
             let base_pts=[(xm,y0),(x1,y0),(x1,y1),(x0,y1),(x0,ym),(xm,ym)];
             let top_pts=[(xm+inset,y0+inset),(x1-inset,y0+inset),(x1-inset,y1-inset),
