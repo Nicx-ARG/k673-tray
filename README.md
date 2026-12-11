@@ -2,11 +2,10 @@
 
 App de Windows en Rust, con ventana y vista previa, que manda al Redragon K673SP (por cable USB) presets en vivo propios y reactivos al audio. No usa navegador. El editor RGB por tecla y los perfiles de color siguen en la página web. Preferencias incluye un editor experimental de matrices de remapeo, todavía sin escritura al teclado.
 
-## Cómo conseguir el .exe (sin instalar nada en tu PC)
-1. Entrá a tu repositorio de GitHub, borrá los archivos de la versión anterior (o creá un repositorio nuevo) y subí todo el contenido de esta carpeta con **Add file > Upload files**, incluida la carpeta `.github`. Si `.github` no se sube, creá `.github/workflows/build.yml` con **Add file > Create new file** y pegá el contenido de ese archivo.
-2. Pestaña **Actions**: se ejecuta sola ("build"). Tarda unos 6 a 12 minutos.
-3. Cuando termina en verde, bajá **k673-live** de *Artifacts*: es un zip con `k673-live.exe`.
-4. Si el build falla, copiá las últimas líneas rojas del log y pasámelas.
+## Cómo conseguir el .exe
+- **Versión estable:** descargá `k673-live.exe` desde [GitHub Releases v0.1.7](https://github.com/Nicx-ARG/k673-tray/releases/tag/v0.1.7).
+- **Build experimental:** abrí [Actions](https://github.com/Nicx-ARG/k673-tray/actions), elegí una ejecución de la rama `feat/fn-keymap-diagnostics` y descargá el artefacto `k673-live`. Es un build de prueba, no una release estable.
+- El ejecutable es portable, no requiere instalador.
 
 ## Uso
 - Cerrá la página web (las dos no pueden usar el teclado a la vez) y abrí `k673-live.exe`.
