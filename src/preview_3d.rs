@@ -318,6 +318,23 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
 fn edge(a:(f32,f32,f32),b:(f32,f32,f32),c:(f32,f32))->f32 {
     (c.0-a.0)*(b.1-a.1)-(c.1-a.1)*(b.0-a.0)
 }
+static WOOD_FACTOR: OnceLock<Vec<f32>> = OnceLock::new();
+fn wood_factor() -> &'static [f32] {
+    WOOD_FACTOR.get_or_init(|| {
+        let mut texture=Vec::with_capacity(256*128);
+        for y in 0..128 {
+            for x in 0..256 {
+                let wx=x as f32/255.0*22.4-11.2;
+                let wy=y as f32/127.0*14.2-7.1;
+                let warp=(wx*0.31).sin()*0.48+(wx*0.83).sin()*0.12;
+                let broad=(wy*3.2+warp).sin()*0.052;
+                let fine=(wy*8.5+warp*1.8).sin()*0.012;
+                texture.push(1.0+broad+fine);
+            }
+        }
+        texture
+    })
+}
 static BLOOM_KERNEL: OnceLock<Vec<f32>> = OnceLock::new();
 fn bloom_kernel() -> &'static [f32] {
     BLOOM_KERNEL.get_or_init(|| (0..4096).map(|i| {
@@ -392,13 +409,11 @@ fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,
             let mut k=diffuse;
             let mut cval=base;
             if matches!(tri.material,Material::Wood) {
-                // La veta corre a lo largo del tablero (eje X): las bandas varían
-                // principalmente sobre Y, con una deformación suave para evitar
-                // el aspecto de franjas rectas y repetidas.
-                let warp=(wx*0.31).sin()*0.48+(wx*0.83).sin()*0.12;
-                let broad=(wy*3.2+warp).sin()*0.052;
-                let fine=(wy*8.5+warp*1.8).sin()*0.012;
-                cval=shade(base,1.0+broad+fine);
+                // La veta se precalcula una vez en una textura pequeña y se
+                // consulta por coordenada mundial, evitando cuatro senos por píxel.
+                let tx=(((wx+2.8+11.2)/22.4)*255.0).round().clamp(0.0,255.0) as usize;
+                let ty=(((wy+7.1)/14.2)*127.0).round().clamp(0.0,127.0) as usize;
+                cval=shade(base,wood_factor()[ty*256+tx]);
                 k=0.72+0.28*normal.dot(light).max(0.0);
             }
             let highlight=if spec>0.0 {spec*(0.35+0.65*view_normal)}else{0.0};
