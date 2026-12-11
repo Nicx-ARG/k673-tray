@@ -78,34 +78,33 @@ fn polygon_area(points:&[Pos2])->f32 {
     }
     twice.abs()*0.5
 }
-fn face_visible(vertices:&[V3],camera_world:V3)->bool {
-    if vertices.len()<3{return false;}
-    let normal=vertices[1].sub(vertices[0]).cross(vertices[2].sub(vertices[0]));
-    let center=vertices.iter().fold(V3{x:0.0,y:0.0,z:0.0},|a,v|a.add(*v)).mul(1.0/vertices.len() as f32);
-    normal.finite() && normal.length()>1.0e-6 && normal.dot(camera_world.sub(center))>1.0e-5
+fn face_visible(camera_vertices:&[V3])->bool {
+    if camera_vertices.len()<3{return false;}
+    let normal=camera_vertices[1].sub(camera_vertices[0]).cross(camera_vertices[2].sub(camera_vertices[0]));
+    let center=camera_vertices.iter().fold(V3{x:0.0,y:0.0,z:0.0},|a,v|a.add(*v)).mul(1.0/camera_vertices.len() as f32);
+    let camera=V3{x:0.0,y:0.0,z:CAMERA_DISTANCE};
+    normal.finite() && normal.length()>1.0e-6 && normal.dot(camera.sub(center))>1.0e-5
 }
-fn add_face(
-    out:&mut Vec<Face>, vertices:&[V3], fill:Color32, edge:Color32,
-    orbit:Orbit, center:Pos2, focal:f32, camera_world:V3,
-) {
-    if vertices.len()<3 || vertices.iter().any(|v|!v.finite()) || !face_visible(vertices,camera_world) {return;}
+fn add_face(out:&mut Vec<Face>,vertices:&[V3],fill:Color32,edge:Color32,orbit:Orbit,center:Pos2,focal:f32) {
+    if vertices.len()<3 || vertices.iter().any(|v|!v.finite()){return;}
     let camera_poly:Vec<V3>=vertices.iter().map(|v|camera_space(*v,orbit)).collect();
+    if !face_visible(&camera_poly){return;}
     let clipped=clip_near(&camera_poly);
     if clipped.len()<3{return;}
     let projected:Option<Vec<(Pos2,f32)>>=clipped.iter().map(|v|project_camera(*v,center,focal)).collect();
     let Some(projected)=projected else{return;};
     let points:Vec<Pos2>=projected.iter().map(|p|p.0).collect();
-    if points.iter().any(|p|!p.x.is_finite()||!p.y.is_finite()) || polygon_area(&points)<0.35 {return;}
+    if points.iter().any(|p|!p.x.is_finite()||!p.y.is_finite())||polygon_area(&points)<0.35{return;}
     let depth=projected.iter().map(|p|p.1).sum::<f32>()/projected.len() as f32;
     if !depth.is_finite(){return;}
     out.push(Face{depth,points,fill,stroke:edge});
 }
-fn draw_faces(painter:&egui::Painter,faces:&mut Vec<Face>) {
-    // En Painter's algorithm se pinta primero lo más lejano.
+fn draw_faces(painter:&egui::Painter,faces:&mut Vec<Face>){
     faces.sort_by(|a,b|b.depth.total_cmp(&a.depth));
-    for face in faces.drain(..) {
-        painter.add(Shape::convex_polygon(face.points,face.fill,Stroke::new(0.7,face.stroke)));
-    }
+    draw_faces_in_order(painter,faces);
+}
+fn draw_faces_in_order(painter:&egui::Painter,faces:&mut Vec<Face>){
+    for face in faces.drain(..){painter.add(Shape::convex_polygon(face.points,face.fill,Stroke::new(0.7,face.stroke)));}
 }
 fn orient_outward(mut vertices:Vec<V3>,inside:V3)->Vec<V3>{
     if vertices.len()>=3 {
@@ -151,8 +150,6 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
     let scale=(rect.width()*0.78/board_w).min(rect.height()*0.72/board_h);
     let focal=scale*CAMERA_DISTANCE;
     let center=Pos2::new(rect.center().x,rect.center().y+scale*0.10);
-    // Cámara en espacio mundo, calculada como inversa de la orientación.
-    let camera_world=rotate(V3{x:0.0,y:0.0,z:CAMERA_DISTANCE},Orbit{yaw:-orbit.yaw,pitch:-orbit.pitch});
 
     let x0=-board_w*0.5-0.48;let x1=board_w*0.5+0.48;
     let y0=-board_h*0.5-0.48;let y1=board_h*0.5+0.48;
@@ -163,12 +160,12 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
     let body_center=V3{x:0.0,y:0.0,z:(z_bottom+z_top)*0.5};
     // Base inferior y cuatro paredes, orientadas hacia el exterior para culling por cara.
     let base=orient_outward(outer_bottom.to_vec(),V3{x:0.0,y:0.0,z:z_bottom+0.01});
-    add_face(&mut body,&base,Color32::from_rgb(20,22,26),Color32::from_rgb(42,45,51),orbit,center,focal,camera_world);
+    add_face(&mut body,&base,Color32::from_rgb(20,22,26),Color32::from_rgb(42,45,51),orbit,center,focal);
     for i in 0..4 {
         let j=(i+1)%4;
         let wall=orient_outward(vec![outer_top[i],outer_top[j],outer_bottom[j],outer_bottom[i]],body_center);
         let factor=[0.56,0.38,0.30,0.48][i];
-        add_face(&mut body,&wall,shade([76,81,90],factor),Color32::from_rgb(14,16,19),orbit,center,focal,camera_world);
+        add_face(&mut body,&wall,shade([76,81,90],factor),Color32::from_rgb(14,16,19),orbit,center,focal);
     }
     // Marco superior: anillo oscuro y plate hundido, nunca mezclados con las teclas.
     let inset=0.22;
@@ -179,10 +176,10 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
     for i in 0..4 {
         let j=(i+1)%4;
         let rim=orient_outward(vec![outer_top[i],outer_top[j],inner[j],inner[i]],V3{x:0.0,y:0.0,z:z_plate});
-        add_face(&mut body,&rim,Color32::from_rgb(29,32,38),Color32::from_rgb(67,71,79),orbit,center,focal,camera_world);
+        add_face(&mut body,&rim,Color32::from_rgb(29,32,38),Color32::from_rgb(67,71,79),orbit,center,focal);
     }
     let plate=orient_outward(inner.to_vec(),V3{x:0.0,y:0.0,z:z_plate-0.01});
-    add_face(&mut body,&plate,Color32::from_rgb(17,20,24),Color32::from_rgb(39,43,50),orbit,center,focal,camera_world);
+    add_face(&mut body,&plate,Color32::from_rgb(17,20,24),Color32::from_rgb(39,43,50),orbit,center,focal);
     draw_faces(&painter,&mut body);
 
     // Under-glow se dibuja sobre el plate después de la carcasa y antes de los keycaps.
@@ -222,11 +219,11 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
             let directional=[0.58,0.38,0.30,0.48][side_idx];
             let graphite=[62,67,75];
             let base_color=if brightness>0.008 {shade(rgb,directional*(0.30+brightness*0.70))} else {shade(graphite,directional)};
-            add_face(&mut key_faces,&side,base_color,Color32::from_rgb(17,19,23),orbit,center,focal,camera_world);
+            add_face(&mut key_faces,&side,base_color,Color32::from_rgb(17,19,23),orbit,center,focal);
         }
         let top_face=orient_outward(top.to_vec(),V3{x:cx,y:cy,z:z_top-0.02});
         let top_color=if brightness>0.008 {shade(rgb,0.76+brightness*0.30)} else {Color32::from_rgb(57,62,70)};
-        add_face(&mut key_faces,&top_face,top_color,Color32::from_rgb(91,96,105),orbit,center,focal,camera_world);
+        add_face(&mut key_faces,&top_face,top_color,Color32::from_rgb(91,96,105),orbit,center,focal);
 
         // Centro real de la tapa superior. El tamaño acompaña la escala de perspectiva.
         let label=key_label(&key.label);
@@ -253,7 +250,7 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
                 V3{x:cx-kw*0.47,y:cy+kh*0.47,z:z_plate+0.012},
             ];
             // Halo como polígono pequeño y semitransparente, no un bloom de pantalla.
-            add_face(&mut glows,&halo,Color32::from_rgba_unmultiplied(rgb[0],rgb[1],rgb[2],(brightness*26.0).round() as u8),Color32::TRANSPARENT,orbit,center,focal,camera_world);
+            add_face(&mut glows,&halo,Color32::from_rgba_unmultiplied(rgb[0],rgb[1],rgb[2],(brightness*26.0).round() as u8),Color32::TRANSPARENT,orbit,center,focal);
         }
     }
     draw_faces(&painter,&mut glows);
@@ -261,9 +258,8 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
     // primero y la tapa al final, para que el volumen sobreviva al cambio de cámara.
     key_models.sort_by(|a,b|b.0.total_cmp(&a.0));
     for (_,mut faces,label) in key_models {
-        // add_face conservó el orden de construcción: laterales, luego tapa superior.
-        // Painter depth-sorting por cara evita que las caras traseras se superpongan.
-        draw_faces(&painter,&mut faces);
+        // Laterales primero y tapa superior al final en cada keycap.
+        draw_faces_in_order(&painter,&mut faces);
         if let Some((pos,text,size))=label {
             painter.text(pos,Align2::CENTER_CENTER,text,FontId::proportional(size),Color32::from_rgb(220,222,226));
         }
