@@ -155,7 +155,7 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 - La consulta, descarga y aplicación usan PowerShell como proceso auxiliar en Windows. Todos los procesos se lanzan con `CREATE_NO_WINDOW` (y el instalador también con `-WindowStyle Hidden`) para que no aparezca una consola al usuario.
 - `releases/latest` devuelve HTTP 404 cuando todavía no existe ninguna release publicada. Ese caso se traduce al estado `CheckResult::NoRelease` y se muestra como información normal, no como error. Un 404 no equivale a que el usuario ya tenga la última versión.
 - Una release existente sin `k673-live.exe` se informa como error de empaquetado separado. Los errores HTTP distintos de 404 siguen mostrándose como errores de actualización.
-- La versión de esta iteración es 0.1.8. Para publicar una actualización posterior hay que incrementar `package.version` en Cargo.toml, actualizar Cargo.lock y crear/push un tag coincidente `vX.Y.Z`.
+- La versión de esta iteración es 0.1.8. Para publicar una actualización posterior hay que incrementar `package.version` en Cargo.toml, actualizar Cargo.lock y crear/push un tag coincidente `vX.Y.Z`. El workflow publica la release cuando recibe el tag `v*`; los pushes a ramas generan artefactos de prueba. El workflow no borra ni mueve tags existentes.
 - La UI mantiene las operaciones de red fuera del hilo de egui. El usuario confirma la instalación antes de cerrar y reiniciar.
 - La release estable más reciente documentada al actualizar este archivo es `v0.1.7`, publicada en https://github.com/Nicx-ARG/k673-tray/releases/tag/v0.1.7, con el asset `k673-live.exe`. La rama experimental `feat/fn-keymap-diagnostics` no publica releases automáticamente, sus builds de CI quedan como artefactos de prueba.
 - Los artefactos de Actions siguen siendo builds de prueba y no forman parte del canal de actualizaciones.
@@ -241,3 +241,5 @@ Las pruebas nuevas verifican:
 
 
 La misma firma de firmware se comprueba también antes de entrar al modo en vivo, antes de consultar la configuración para la recuperación manual y en cada intento de restauración, incluidas las reconexiones. Esto evita que un dispositivo distinto que comparta `258A:010C` reciba el parche de modo en vivo o una restauración automática.
+
+Antes de iniciar una nueva sesión, `ensure_no_pending_base` bloquea el inicio si queda un backup de una sesión anterior. También bloquea y conserva archivos `livebase.json` corruptos o ilegibles para impedir que se sobrescriba silenciosamente la única copia disponible. El botón Recuperar distingue ese caso y no borra el archivo.
