@@ -102,6 +102,32 @@ fn read_keymap_len(h: &mut dyn Hid, layer: u8, len: usize) -> Result<KeymapReply
     Ok(KeymapReply { data, raw: raw_all })
 }
 
+/// Construye tramas candidatas para SetMatrix (0x03), sin enviarlas al HID.
+/// La fragmentación replica el formato observado en GetMatrix (0x83), pero
+/// la aceptación del firmware y la semántica de escritura siguen sin verificarse.
+/// Esta función es deliberadamente un planificador offline, no una ruta de escritura.
+pub fn plan_keymap_write(layer: u8, data: &[u8]) -> Result<Vec<Vec<u8>>, String> {
+    if layer >= KEYMAP_LAYER_COUNT {
+        return Err("capa de teclado no válida".into());
+    }
+    if data.is_empty() || data.len() > KEYMAP_LEN || data.len() % KEYMAP_ENTRY_LEN != 0 {
+        return Err(format!("matriz de escritura inválida: {} bytes (se esperan 4..576, múltiplo de 4)", data.len()));
+    }
+    let packets = data.len().div_ceil(512);
+    let mut frames = Vec::with_capacity(packets);
+    for (index, chunk_data) in data.chunks(512).enumerate() {
+        let mut frame = vec![0u8; FRAME_LEN];
+        frame[..8].copy_from_slice(&[
+            REPORT_ID, 0x03, layer, 0, packets as u8, index as u8,
+            (chunk_data.len() & 0xff) as u8,
+            ((chunk_data.len() >> 8) & 0xff) as u8,
+        ]);
+        frame[8..8 + chunk_data.len()].copy_from_slice(chunk_data);
+        frames.push(frame);
+    }
+    Ok(frames)
+}
+
 fn keymap_frame(layer: u8, total_len: usize, packets: usize, index: usize, chunk: usize) -> Vec<u8> {
     let mut f = vec![0u8; FRAME_LEN];
     f[..8].copy_from_slice(&[
@@ -259,6 +285,40 @@ mod keymap_tests {
         };
         assert_eq!(decode_keymap_packet(2, 576, 2, 0, 512, &first).unwrap().len(), 512);
         assert_eq!(decode_keymap_packet(2, 576, 2, 1, 64, &second).unwrap().len(), 64);
+    }
+
+    #[test]
+    fn write_planner_builds_offline_504_byte_single_frame() {
+        let payload: Vec<u8> = (0..504).map(|n| (n % 251) as u8).collect();
+        let frames = plan_keymap_write(1, &payload).unwrap();
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0].len(), FRAME_LEN);
+        assert_eq!(&frames[0][..8], &[REPORT_ID, 0x03, 1, 0, 1, 0, 0xf8, 0x01]);
+        assert_eq!(&frames[0][8..512], &payload);
+        assert!(frames[0][512..].iter().all(|byte| *byte == 0));
+    }
+
+    #[test]
+    fn write_planner_fragments_576_bytes_without_changing_payload() {
+        let payload: Vec<u8> = (0..576).map(|n| (n % 251) as u8).collect();
+        let frames = plan_keymap_write(3, &payload).unwrap();
+        assert_eq!(frames.len(), 2);
+        assert_eq!(&frames[0][..8], &[REPORT_ID, 0x03, 3, 0, 2, 0, 0, 2]);
+        assert_eq!(&frames[1][..8], &[REPORT_ID, 0x03, 3, 0, 2, 1, 64, 0]);
+        let reconstructed: Vec<u8> = frames.iter().flat_map(|frame| {
+            let len = frame[6] as usize | ((frame[7] as usize) << 8);
+            frame[8..8 + len].iter().copied()
+        }).collect();
+        assert_eq!(reconstructed, payload);
+        assert!(frames.iter().all(|frame| frame.len() == FRAME_LEN));
+    }
+
+    #[test]
+    fn write_planner_rejects_invalid_layer_and_payload_lengths() {
+        assert!(plan_keymap_write(4, &[0; 4]).is_err());
+        assert!(plan_keymap_write(0, &[]).is_err());
+        assert!(plan_keymap_write(0, &[0; 3]).is_err());
+        assert!(plan_keymap_write(0, &[0; 580]).is_err());
     }
 
     #[test]
