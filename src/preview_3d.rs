@@ -123,11 +123,11 @@ fn label_for(s:&str)->&str {
     match s {"Backspace"=>"BS","CapsLock"=>"CAP","Insert"=>"INS","Delete"=>"DEL",
         "LShift"|"RShift"=>"SH","LCtrl"|"RCtrl"=>"CT","LWin"=>"WIN","LAlt"|"RAlt"=>"AL",
         "Left"=>"<","Right"=>">","Up"=>"^","Down"=>"v","PgUp"=>"PU","PgDn"=>"PD",
-        "\\"=>"< >", "Space"=>"",_=>s}
+        "["=>"^¨","]"=>"+*","'"=>"´¨","\\"=>"< >","Space"=>"Space",_=>s}
 }
 fn iso_key_bounds(key:&KeyInfo)->(f32,f32,f32,f32) {
     match key.label.as_str() {
-        "Enter" => (key.x,35.398,key.w,29.0),
+        "Enter" => (key.x,35.398,key.w,33.186),
         "\\" => (7.846,68.584,4.174,key.h),
         "LShift" => (key.x,key.y,7.346,key.h),
         _ => (key.x,key.y,key.w,key.h),
@@ -148,6 +148,14 @@ fn glyph(c:char)->[u8;7] {
         'U'=>[17,17,17,17,17,17,14],'V'=>[17,17,17,17,17,10,4],
         'W'=>[17,17,17,21,21,21,10],'X'=>[17,17,10,4,10,17,17],
         'Y'=>[17,17,10,4,4,4,4],'Z'=>[31,1,2,4,8,16,31],
+        'Ñ'=>[10,0,17,25,25,21,19],
+        'Ç'=>[14,17,16,16,17,14,4],
+        '['=>[14,8,8,8,8,8,14],']'=>[14,2,2,2,2,2,14],
+        '/'=>[1,2,4,8,16,0,0],'\\'=>[16,8,4,2,1,0,0],
+        ','=>[0,0,0,0,0,4,8],'.'=>[0,0,0,0,0,12,12],
+        ';'=>[0,12,12,0,0,4,8],'\''=>[4,4,2,0,0,0,0],
+        '+'=>[0,4,4,31,4,4,0],'*'=>[0,21,14,31,14,21,0],
+        '´'=>[4,2,0,0,0,0,0],'¨'=>[10,0,0,0,0,0,0],
         '0'=>[14,17,19,21,25,17,14],'1'=>[4,12,4,4,4,4,14],
         '2'=>[14,17,1,2,4,8,31],'3'=>[30,1,1,14,1,1,30],
         '4'=>[2,6,10,18,31,2,2],'5'=>[31,16,16,30,1,1,30],
@@ -221,15 +229,15 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
     let kx=bw*0.5-0.55;let ky=-bh*0.5+0.34;
     cylinder(&mut tris,kx,ky,top+0.025,top+0.24,0.34,32);
     // Status window and three inset lenses on the upper-right deck.
-    let ix=bw*0.5-1.13;let iy=-0.15;
+    let ix=bw*0.5-0.34;let iy=-0.34;
     for i in 0..3 {
-        let x=ix;let y=iy+i as f32*0.30;
+        let x=ix;let y=iy+i as f32*0.38;
         let color=match i {0=>[92.0,28.0,25.0],1=>[65.0,205.0,116.0],_=>[75.0,190.0,105.0]};
         cylinder(&mut tris,x,y,top+0.006,top+0.018,0.045,12);
         let lens=rounded(x,y,0.055,0.055,0.035,top+0.021);
         disk_mesh(&mut tris,&lens,tilted(x,y,top+0.021),color,Material::Solid);
         let legend=match i {0=>"A",1=>"M",_=>"B"};
-        add_key_label(&mut tris,x+0.20,y,0.24,0.40,top+0.024,legend,[178.0,184.0,191.0]);
+        let _=legend;
     }
     // Keycaps, all faces enter the same z-buffer. The labels are tiny polygons lying on each top.
     for (i,key) in keys.iter().enumerate() {
@@ -285,8 +293,7 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
         } else {
             quad(&mut tris,[t[0],t[1],t[2],t[3]],emission,Material::KeyTop);
         }
-        let (lx,ly)=top_center;
-        add_key_label(&mut tris,lx,ly,kw,if key.label=="Enter"{kh*0.48}else{kh},zt,label_for(&key.label),if light_key {[43.0,47.0,54.0]}else{[210.0,214.0,220.0]});
+        let _=(top_center,light_key);
         if power>0.012 {emitters.push((tilted(cx,cy,zb+0.08),rgb_led,power,kw.max(kh)*0.95));}
     }
     (tris,emitters)
@@ -429,6 +436,35 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bo
     let image=egui::ColorImage::from_rgba_unmultiplied([w,h],&pixels);
     let texture=ui.ctx().load_texture("k673-software-3d-frame",image,TextureOptions::LINEAR);
     ui.painter().image(texture.id(),rect,Rect::from_min_max(Pos2::ZERO,Pos2::new(1.0,1.0)),Color32::WHITE);
+    // Las leyendas se dibujan con la fuente vectorial de egui para evitar el bitmap 5x7.
+    let scene_scale=if table {(w as f32*0.82/24.0).min(h as f32*0.74/9.5)}else{(w as f32*0.80/17.0).min(h as f32*0.72/7.5)};
+    let focal=scene_scale*CAMERA_DISTANCE*orbit.zoom;
+    let bw=15.5_f32;let bh=bw/2.615;
+    for key in keys {
+        let (kx,ky,kwp,khp)=iso_key_bounds(key);
+        let cx=(kx+kwp*0.5)/100.0*bw-bw*0.5;
+        let cy=(ky+khp*0.5)/100.0*bh-bh*0.5;
+        if let Some((sx,sy,_))=project(camera(tilted(cx,cy,0.42),orbit),w,h,focal) {
+            let px=rect.left()+sx/w as f32*rect.width();
+            let py=rect.top()+sy/h as f32*rect.height();
+            let label=label_for(&key.label);
+            if !label.is_empty() {
+                let projected_w=(kwp/100.0*bw*focal/CAMERA_DISTANCE).abs()*rect.width()/w as f32;
+                let font=(projected_w/(label.chars().count().max(1) as f32*0.68)).clamp(6.0,12.0);
+                ui.painter().text(Pos2::new(px,py),egui::Align2::CENTER_CENTER,label,
+                    egui::FontId::proportional(font),Color32::from_rgb(208,212,218));
+            }
+        }
+    }
+    for (i,label) in ["A","M","B"].iter().enumerate() {
+        let x=bw*0.5-0.34;let y=-0.34+i as f32*0.38;
+        if let Some((sx,sy,_))=project(camera(tilted(x,y,0.05),orbit),w,h,focal) {
+            let px=rect.left()+sx/w as f32*rect.width();
+            let py=rect.top()+sy/h as f32*rect.height()-4.0;
+            ui.painter().text(Pos2::new(px,py),egui::Align2::CENTER_BOTTOM,*label,
+                egui::FontId::proportional(7.0),Color32::from_rgb(178,184,191));
+        }
+    }
     ui.painter().text(Pos2::new(rect.left()+12.0,rect.bottom()-10.0),egui::Align2::LEFT_BOTTOM,
         "ARRASTRAR · ORBITAR     RUEDA · ZOOM     DOBLE CLIC · RESTABLECER",
         egui::FontId::proportional(9.0),Color32::from_rgba_unmultiplied(205,211,216,165));
