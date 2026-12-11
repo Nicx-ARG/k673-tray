@@ -1542,8 +1542,10 @@ impl App {
                     278.0,
                     palette,
                 );
-                if self.s.use_color {
-                    ui.add_space(8.0);
+                let color_reveal=ui.ctx().animate_bool(ui.id().with("color-mode-reveal"),self.s.use_color);
+                if color_reveal>0.01 {
+                    ui.set_opacity(color_reveal);
+                    ui.add_space(8.0*color_reveal);
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("Selector").color(palette.muted));
                         egui::ComboBox::from_id_salt("color_picker_shape")
