@@ -2,7 +2,8 @@
 //! A per-pixel depth buffer replaces painter-order face sorting. All visible surfaces
 //! share one camera and one depth test, including legends, knob, chassis and desk.
 
-use eframe::egui::{self, Color32, Pos2, Rect, Sense, TextureOptions, Vec2};
+use eframe::egui::{self, Color32, Pos2, Rect, Sense, TextureOptions};
+use std::sync::OnceLock;
 use crate::engine::KeyInfo;
 
 const CAMERA_DISTANCE: f32 = 25.0;
@@ -317,12 +318,17 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
 fn edge(a:(f32,f32,f32),b:(f32,f32,f32),c:(f32,f32))->f32 {
     (c.0-a.0)*(b.1-a.1)-(c.1-a.1)*(b.0-a.0)
 }
+static BLOOM_KERNEL: OnceLock<Vec<f32>> = OnceLock::new();
+fn bloom_kernel() -> &'static [f32] {
+    BLOOM_KERNEL.get_or_init(|| (0..4096).map(|i| {
+        let d2=i as f32*(9.0/4095.0);
+        (-d2*1.65).exp()
+    }).collect())
+}
 fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,h:usize,table:bool)->Vec<u8> {
     let mut color=vec![0u8;w*h*4];
-    let mut depth=vec![f32::INFINITY;w*h];
-    for y in 0..h { for x in 0..w {
-        let i=(y*w+x)*4;color[i]=11;color[i+1]=15;color[i+2]=17;color[i+3]=255;
-    }}
+    let depth=vec![f32::INFINITY;w*h];
+    for px in color.chunks_exact_mut(4) { px.copy_from_slice(&[11,15,17,255]); }
     let scale=if table {(w as f32*0.82/24.0).min(h as f32*0.74/9.5)}else{(w as f32*0.80/17.0).min(h as f32*0.72/7.5)};
     let focal=scale*CAMERA_DISTANCE*orbit.zoom;
     let light=V3{x:-0.42,y:0.62,z:0.66}.normalized();
@@ -410,16 +416,20 @@ fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,
         }}
     }
     // Screen-space gaussian emission is additive and smoothly decays, unlike polygon halos.
+    let kernel=bloom_kernel();
     for (world,rgb,power,radius) in emitters {
-        let Some((cx,cy,_))=project(camera(*world,orbit),w,h,focal) else {continue;};
+        let cam=camera(*world,orbit);
+        let Some((cx,cy,_))=project(cam,w,h,focal) else {continue;};
         // El radio parte del tamaño proyectado de la tecla, pero el halo
         // debe ser un acento compacto, no una nube de varias teclas de ancho.
-        let r=(radius*focal/(CAMERA_DISTANCE-camera(*world,orbit).z+CAMERA_DISTANCE)).clamp(3.0,30.0);
+        let r=(radius*focal/(2.0*CAMERA_DISTANCE-cam.z)).clamp(3.0,30.0);
         let reach=(r*3.1).ceil() as i32;
         for py in (cy as i32-reach).max(0)..=(cy as i32+reach).min(h as i32-1) {
             for px in (cx as i32-reach).max(0)..=(cx as i32+reach).min(w as i32-1) {
-                let d2=((px as f32+0.5-cx).powi(2)+(py as f32+0.5-cy).powi(2))/(r*r);
-                let fall=(-d2*1.65).exp();
+                let dx=px as f32+0.5-cx;
+                let dy=py as f32+0.5-cy;
+                let d2=((dx*dx+dy*dy)/(r*r)).min(9.0);
+                let fall=kernel[(d2*(4095.0/9.0)) as usize];
                 let amount=power*fall*0.28;
                 let o=(py as usize*w+px as usize)*4;
                 for ch in 0..3 {color[o+ch]=(color[o+ch] as f32+rgb[ch]*amount).clamp(0.0,255.0) as u8;}
@@ -450,7 +460,20 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bo
     let (tris,emitters)=build_scene(keys,colors,table);
     let pixels=render(&tris,&emitters,orbit,w,h,table);
     let image=egui::ColorImage::from_rgba_unmultiplied([w,h],&pixels);
-    let texture=ui.ctx().load_texture("k673-software-3d-frame",image,TextureOptions::LINEAR);
+    // Reutiliza la misma textura entre cuadros, actualizando solo su contenido.
+    // Evita crear y descartar un recurso GPU en cada repintado.
+    let texture_id=ui.id().with("k673-software-3d-frame-texture");
+    let ctx=ui.ctx().clone();
+    let texture=ctx.data_mut(|data| {
+        if let Some(handle)=data.get_temp_mut::<egui::TextureHandle>(texture_id) {
+            handle.set(image,TextureOptions::LINEAR);
+            handle.clone()
+        } else {
+            let handle=ctx.load_texture("k673-software-3d-frame",image,TextureOptions::LINEAR);
+            data.insert_temp(texture_id,handle.clone());
+            handle
+        }
+    });
     ui.painter().image(texture.id(),rect,Rect::from_min_max(Pos2::ZERO,Pos2::new(1.0,1.0)),Color32::WHITE);
     // Las leyendas se dibujan con la fuente vectorial de egui para evitar el bitmap 5x7.
     let scene_scale=if table {(w as f32*0.82/24.0).min(h as f32*0.74/9.5)}else{(w as f32*0.80/17.0).min(h as f32*0.72/7.5)};
@@ -461,7 +484,9 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bo
         let cx=(kx+kwp*0.5)/100.0*bw-bw*0.5;
         let mut cy=(ky+khp*0.5)/100.0*bh-bh*0.5;
         if key.label=="Enter" { cy+=khp/100.0*bh*0.25; }
-        if let Some((sx,sy,_))=project(camera(tilted(cx,cy,0.42),orbit),w,h,focal) {
+        let row=(key.y/20.0).floor().clamp(0.0,4.0) as usize;
+        let key_top=-0.115+0.035+[0.34,0.37,0.40,0.43,0.45][row]+0.012;
+        if let Some((sx,sy,_))=project(camera(tilted(cx,cy,key_top),orbit),w,h,focal) {
             let px=rect.left()+sx/w as f32*rect.width();
             let py=rect.top()+sy/h as f32*rect.height();
             let label=label_for(&key.label);
