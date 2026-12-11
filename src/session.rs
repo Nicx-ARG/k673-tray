@@ -62,6 +62,8 @@ pub struct Settings {
     pub ui_scale: u32,
     pub per_preset: bool,
     pub preset_options: BTreeMap<String, PresetOptions>,
+    // Legacy settings retained so older settings.json files deserialize compatibly.
+    // The current Estudio layout does not read these sidebar fields.
     pub sidebar_open: bool,
     pub sidebar_width: u32,
     pub ignored_keys: Vec<String>,
