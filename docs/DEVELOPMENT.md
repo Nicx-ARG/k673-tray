@@ -214,3 +214,15 @@ No agregar comandos de escritura `SetMatrix (0x03)` a la interfaz. Para habilita
 ### Editor semántico de acciones confirmadas
 
 El inspector ofrece controles semánticos para HID estándar, Consumer, Mouse, Macro y Fn. Cada variante se vuelve a codificar únicamente con la disposición de bytes reportada para su rama de `EncodeKey`; los registros desconocidos, incluida la familia `0x09`, siguen en modo raw. La edición hexadecimal avanzada permanece disponible para diagnóstico. `KeyAction::encode_known` tiene pruebas de ida y vuelta byte por byte y casos Consumer de 16 bits. Esto no habilita escritura al dispositivo: el encoder cubre formatos de registro conocidos, no la secuencia completa de transporte ni la confirmación del firmware.
+
+
+### Persistencia segura del borrador y validación de identidad
+
+Los JSON de keymap se guardan mediante la misma primitiva de reemplazo atómico que usa la configuración de la aplicación: archivo temporal exclusivo, escritura completa, `sync_all` y renombrado al destino. Así, un cierre inesperado durante el guardado no debería dejar un JSON parcialmente escrito.
+
+Antes de leer las capas, el diagnóstico valida la firma completa del firmware `03 00 00 00 00 BA`. No alcanza con coincidir en VID/PID. Una identidad distinta o truncada detiene la consulta antes de enviar comandos `GetMatrix`.
+
+Las pruebas nuevas verifican:
+- Ida y vuelta exacta de cada variante semántica conocida sobre combinaciones de campos.
+- Conservación raw de registros malformados o de opcode todavía no confirmado.
+- Aceptación exclusiva de la firma BA esperada para el perfil K673SP.
