@@ -209,3 +209,8 @@ Los archivos `keymap-layer-N-draft.json` se guardan en el directorio de datos de
 ### Bloqueos de seguridad
 
 No agregar comandos de escritura `SetMatrix (0x03)` a la interfaz. Para habilitarlos se necesita reconstruir el encoder completo, mapear los índices físicos, confirmar tamaño de matriz por capa en hardware y diseñar escritura con verificación de lectura posterior y restauración. El botón actual nunca escribe al teclado.
+
+
+### Editor semántico de acciones confirmadas
+
+El inspector ofrece controles semánticos para HID estándar, Consumer, Mouse, Macro y Fn. Cada variante se vuelve a codificar únicamente con la disposición de bytes reportada para su rama de `EncodeKey`; los registros desconocidos, incluida la familia `0x09`, siguen en modo raw. La edición hexadecimal avanzada permanece disponible para diagnóstico. `KeyAction::encode_known` tiene pruebas de ida y vuelta byte por byte y casos Consumer de 16 bits. Esto no habilita escritura al dispositivo: el encoder cubre formatos de registro conocidos, no la secuencia completa de transporte ni la confirmación del firmware.
