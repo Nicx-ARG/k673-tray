@@ -1046,7 +1046,7 @@ fn draw_keyboard_canvas(
     let interactive = ignored_keys.is_some();
     for (index, key) in keys.iter().enumerate() {
         let (kx,ky,kw,kh)=match key.label.as_str() {
-            "Enter" => (key.x,35.398,key.w,29.0),
+            "Enter" => (key.x,35.398,key.w,33.186),
             "\\" => (7.846,68.584,4.174,key.h),
             "LShift" => (key.x,key.y,7.346,key.h),
             _ => (key.x,key.y,key.w,key.h),
@@ -1167,6 +1167,9 @@ fn draw_keyboard_canvas(
             "Down" => "↓",
             "PgUp" => "PU",
             "PgDn" => "PD",
+            "[" => "^¨",
+            "]" => "+*",
+            "'" => "´¨",
             "\\" => "< >",
             "Space" => "Space",
             other => other,
