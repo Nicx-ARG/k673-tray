@@ -485,6 +485,8 @@ pub fn has_pending_base(dir: &Path) -> bool {
 }
 /// Devuelve la configuracion previa al teclado (solo si hace falta) y la verifica.
 fn restore(dev: &mut dyn Hid, base: &[u8], dir: &Path) -> Result<(), String> {
+    let identity = proto::query(dev, &proto::IDENTITY_Q)?;
+    proto::validate_identity(&identity)?;
     let cur = proto::query(dev, &proto::CONFIG_Q)?;
     if cur != base {
         proto::write_config_verified(dev, base)?;
