@@ -913,13 +913,14 @@ fn draw_key_action_editor(ui: &mut egui::Ui, entry: &mut crate::keymap::RawEntry
         KeyAction::Macro { .. } => 3,
         KeyAction::Fn => 4,
         KeyAction::Raw(_) => 5,
+        KeyAction::Empty => 6,
     };
     ui.horizontal(|ui| {
         ui.label(RichText::new("Tipo de acción").size(10.0).color(palette.muted));
         egui::ComboBox::from_id_salt("keymap_action_kind")
-            .selected_text(["HID / tecla", "Consumer", "Mouse", "Macro", "Fn", "Sin decodificar"][kind])
+            .selected_text(["HID / tecla", "Consumer", "Mouse", "Macro", "Fn", "Sin decodificar", "Vacío"][kind])
             .show_ui(ui, |ui| {
-                for (index, label) in ["HID / tecla", "Consumer", "Mouse", "Macro", "Fn", "Sin decodificar"].iter().enumerate() {
+                for (index, label) in ["HID / tecla", "Consumer", "Mouse", "Macro", "Fn", "Sin decodificar", "Vacío"].iter().enumerate() {
                     ui.selectable_value(&mut kind, index, *label);
                 }
             });
@@ -931,6 +932,7 @@ fn draw_key_action_editor(ui: &mut egui::Ui, entry: &mut crate::keymap::RawEntry
         (3, KeyAction::Macro { loop_mode, repeat, index }) => KeyAction::Macro { loop_mode, repeat, index },
         (4, KeyAction::Fn) => KeyAction::Fn,
         (5, KeyAction::Raw(bytes)) => KeyAction::Raw(bytes),
+        (6, KeyAction::Empty) => KeyAction::Empty,
         (0, _) => KeyAction::HidKey { modifier: 0, vk2: 0, vk1: 0 },
         (1, _) => KeyAction::Consumer { usage: 0 },
         (2, _) => KeyAction::Mouse { button: 0, mode: 0, parameter: 0 },
@@ -939,6 +941,9 @@ fn draw_key_action_editor(ui: &mut egui::Ui, entry: &mut crate::keymap::RawEntry
         _ => KeyAction::Raw(entry.0),
     };
     match &mut action {
+        KeyAction::Empty => {
+            ui.label(RichText::new("Entrada sin asignación.").size(10.0).color(palette.muted));
+        }
         KeyAction::HidKey { modifier, vk2, vk1 } => {
             ui.horizontal_wrapped(|ui| {
                 for (label, value) in [("Mod", modifier), ("VK2", vk2), ("VK1", vk1)] {
