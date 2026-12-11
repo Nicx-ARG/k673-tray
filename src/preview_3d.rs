@@ -2,7 +2,7 @@
 //! Proyección perspectiva con clipping near-plane, descarte de caras por normal
 //! y depth-sort separado para carcasa, underglow y keycaps.
 
-use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, Vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke};
 use crate::engine::KeyInfo;
 
 const NEAR_Z: f32 = 0.20;
@@ -25,8 +25,6 @@ impl V3 {
     fn normalized(self)->Self { let l=self.length().max(1.0e-6); self.mul(1.0/l) }
     fn finite(self)->bool { self.x.is_finite()&&self.y.is_finite()&&self.z.is_finite() }
 }
-#[derive(Clone,Copy)]
-struct CameraVertex { p: V3 }
 #[derive(Clone)]
 struct Face { depth:f32, points:Vec<Pos2>, fill:Color32, stroke:Color32 }
 
@@ -82,7 +80,7 @@ fn face_visible(camera_vertices:&[V3])->bool {
     if camera_vertices.len()<3{return false;}
     let normal=camera_vertices[1].sub(camera_vertices[0]).cross(camera_vertices[2].sub(camera_vertices[0]));
     let center=camera_vertices.iter().fold(V3{x:0.0,y:0.0,z:0.0},|a,v|a.add(*v)).mul(1.0/camera_vertices.len() as f32);
-    let camera=V3{x:0.0,y:0.0,z:CAMERA_DISTANCE};
+    let camera=V3{x:0.0,y:0.0,z:0.0};
     normal.finite() && normal.length()>1.0e-6 && normal.dot(camera.sub(center))>1.0e-5
 }
 fn add_face(out:&mut Vec<Face>,vertices:&[V3],fill:Color32,edge:Color32,orbit:Orbit,center:Pos2,focal:f32) {
@@ -230,8 +228,9 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
         let label_data=if !label.is_empty() {
             let center_top=V3{x:cx,y:cy,z:z_top+0.004};
             let view_center=camera_space(center_top,orbit);
-            let normal_view=rotate(V3{x:0.0,y:0.0,z:1.0},orbit).normalized();
-            let view_dir=V3{x:-view_center.x,y:-view_center.y,z:CAMERA_DISTANCE-view_center.z}.normalized();
+            let rotated_normal=rotate(V3{x:0.0,y:0.0,z:1.0},orbit);
+            let normal_view=V3{x:rotated_normal.x,y:rotated_normal.y,z:-rotated_normal.z}.normalized();
+            let view_dir=V3{x:-view_center.x,y:-view_center.y,z:-view_center.z}.normalized();
             let facing=normal_view.dot(view_dir);
             project_camera(view_center,center,focal).and_then(|(pos,depth)| {
                 if facing<0.32{return None;}
