@@ -1063,7 +1063,13 @@ impl Worker {
         if self.live.is_some() {
             return self.say("Primero detene el modo en vivo");
         }
-        let Some(base) = read_base(&self.dir) else { return self.say("No hay configuracion anterior guardada") };
+        let Some(base) = read_base(&self.dir) else {
+            return if base_path(&self.dir).exists() {
+                self.say("Existe livebase.json, pero no se puede leer o validar. No se sobrescribió; conservá el archivo para recuperación manual.")
+            } else {
+                self.say("No hay configuración anterior guardada")
+            };
+        };
         let r = recover_backup_with_retries(&mut self.opener, &base, &self.dir);
         self.say(r.unwrap_or_else(|e| format!("No se pudo restaurar: {e}")));
     }
