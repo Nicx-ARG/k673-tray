@@ -7,12 +7,12 @@ use crate::engine::KeyInfo;
 const NEAR_Z: f32 = 0.25;
 const CAMERA_DISTANCE: f32 = 25.0;
 const TILT: f32 = 0.1051; // ~6 grados, parte trasera elevada respecto del frente.
-const ROUND_SEGMENTS: usize = 3;
+const ROUND_SEGMENTS: usize = 8;
 
 #[derive(Clone, Copy)]
-struct Orbit { yaw: f32, pitch: f32 }
+struct Orbit { yaw: f32, pitch: f32, zoom: f32 }
 impl Default for Orbit {
-    fn default() -> Self { Self { yaw: -0.22, pitch: 0.82 } }
+    fn default() -> Self { Self { yaw: -0.22, pitch: 0.82, zoom: 1.0 } }
 }
 #[derive(Clone, Copy, Debug)]
 struct V3 { x: f32, y: f32, z: f32 }
@@ -138,11 +138,18 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
     if response.double_clicked(){orbit=Orbit::default();}
     else if response.dragged_by(egui::PointerButton::Primary) {
         let delta=response.drag_delta();
-        orbit.yaw=(orbit.yaw+delta.x*0.0055).clamp(-1.30,1.30);
-        orbit.pitch=(orbit.pitch+delta.y*0.0045).clamp(0.38,1.22);
+        orbit.yaw=(orbit.yaw+delta.x*0.0055).rem_euclid(std::f32::consts::TAU);
+        orbit.pitch=(orbit.pitch+delta.y*0.0045).clamp(-0.10,3.24);
     }
     ui.ctx().data_mut(|d|d.insert_temp(id,orbit));
-    if response.hovered(){ui.ctx().set_cursor_icon(if response.dragged(){egui::CursorIcon::Grabbing}else{egui::CursorIcon::Grab});}
+    if response.hovered(){
+        ui.ctx().set_cursor_icon(if response.dragged(){egui::CursorIcon::Grabbing}else{egui::CursorIcon::Grab});
+        let scroll=ui.input(|input|input.smooth_scroll_delta.y);
+        if scroll.abs()>0.01 {
+            orbit.zoom=(orbit.zoom*(scroll*0.0015).exp()).clamp(0.84,1.22);
+            ui.ctx().data_mut(|d|d.insert_temp(id,orbit));
+        }
+    }
 
     let painter=ui.painter().with_clip_rect(rect);
     painter.rect_filled(rect,8.0,Color32::from_rgb(9,13,14));
@@ -156,7 +163,7 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
     // La matriz OEM llega hasta 97.345% de alto y mantiene proporción cercana a 2.615.
     let board_h=board_w/2.615;
     let scale=(rect.width()*0.78/(board_w+1.15)).min(rect.height()*0.72/(board_h+1.55));
-    let focal=scale*CAMERA_DISTANCE;
+    let focal=scale*CAMERA_DISTANCE*orbit.zoom;
     let center=Pos2::new(rect.center().x,rect.center().y+scale*0.10);
     let margin=rect.expand(rect.width().max(rect.height()));
     let x0=-board_w*0.5-0.48;let x1=board_w*0.5+0.48;
@@ -215,19 +222,25 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
     add_face(&mut body,&cap,Color32::from_rgb(31,35,42),Color32::from_rgb(132,139,148),orbit,center,focal,margin);
     draw_faces(&painter,&mut body);
 
-    // Tres indicadores de estado entre el bloque principal y la columna Insert/Delete.
-    for (i, color) in [Color32::from_rgb(214,184,102),Color32::from_rgb(113,177,166),Color32::from_rgb(100,153,220)].iter().enumerate(){
+    // Indicadores físicos A, M y batería: Caps normalmente apagado, los otros verdes.
+    let indicators=[
+        ("A",Color32::from_rgb(76,24,22)),
+        ("M",Color32::from_rgb(66,190,112)),
+        ("▯",Color32::from_rgb(66,190,112)),
+    ];
+    for (i,(legend,color)) in indicators.iter().enumerate(){
         let p=tilted(board_w*0.5-1.10,-0.15+i as f32*0.30,z_top+0.025);
         if let Some((screen,_))=project_camera(camera_space(p,orbit),center,focal,margin){
-            painter.circle_filled(screen,2.1,Color32::from_rgb(color.r(),color.g(),color.b()));
-            painter.circle_stroke(screen,2.5,Stroke::new(0.55,Color32::from_rgb(92,97,105)));
-            if i<2 { painter.text(screen+Vec2::new(0.0,-7.0),Align2::CENTER_CENTER,if i==0{"A"}else{"M"},FontId::proportional(5.5),Color32::from_rgb(174,180,188)); }
+            painter.circle_filled(screen,2.0,*color);
+            painter.circle_stroke(screen,2.45,Stroke::new(0.55,Color32::from_rgb(92,97,105)));
+            painter.text(screen+Vec2::new(0.0,-6.2),Align2::CENTER_CENTER,*legend,FontId::proportional(5.7),Color32::from_rgb(190,194,199));
         }
     }
 
     // Under-glow RGB se pinta encima del plate, antes de cualquier keycap.
     let mut glows:Vec<Face>=Vec::with_capacity(keys.len()*2);
-    let mut key_models:Vec<(f32,Vec<Face>,Option<(Pos2,String,f32,Color32)>)>=Vec::with_capacity(keys.len());
+    let mut key_faces:Vec<Face>=Vec::with_capacity(keys.len()*5);
+    let mut key_labels:Vec<(f32,Pos2,String,f32,Color32)>=Vec::with_capacity(keys.len());
     for (index,key) in keys.iter().enumerate() {
         let rgb=colors.get(index).copied().unwrap_or([0,0,0]);
         let brightness=rgb[0].max(rgb[1]).max(rgb[2]) as f32/255.0;
@@ -261,10 +274,10 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
         let top_face=orient_outward(top.to_vec(),tilted(cx,cy,z_top-0.02));
         let light_key=is_light_key(&key.label);
         let material=if light_key {[158,164,173]}else{[36,40,47]};
-        let top_rgb=if brightness>0.008 {mix(material,rgb,0.19)}else{material};
+        let top_rgb=if brightness>0.008 {mix(material,rgb,0.36)}else{material};
         let top_color=Color32::from_rgb(top_rgb[0],top_rgb[1],top_rgb[2]);
-        let mut key_faces=sides;
-        add_face(&mut key_faces,&top_face,top_color,Color32::from_rgb(112,117,126),orbit,center,focal,margin);
+        let mut faces=sides;
+        add_face(&mut faces,&top_face,top_color,Color32::from_rgb(112,117,126),orbit,center,focal,margin);
 
         let label=key_label(&key.label);
         let label_data=if !label.is_empty() {
@@ -284,31 +297,29 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
         }else{None};
         // El centro de la base en espacio de cámara define el depth sort de la tecla completa.
         let base_center=camera_space(center_of(&bottom),orbit);
-        key_models.push((base_center.z,key_faces,label_data));
+        key_faces.append(&mut faces);
+        if let Some((pos,text,size,color))=label_data { key_labels.push((base_center.z,pos,text,size,color)); }
 
         if brightness>0.012 {
             for (spread,base_alpha) in [(0.56_f32,48.0_f32),(0.92_f32,15.0_f32)] {
-                let halo=[
-                    tilted(cx-kw*spread,cy-kh*spread,z_plate+0.012),tilted(cx+kw*spread,cy-kh*spread,z_plate+0.012),
-                    tilted(cx+kw*spread,cy+kh*spread,z_plate+0.012),tilted(cx-kw*spread,cy+kh*0.0,z_plate+0.012),
-                ];
-                let halo=[halo[0],halo[1],halo[2],tilted(cx-kw*spread,cy+kh*spread,z_plate+0.012)];
-                let alpha=(base_alpha+brightness*base_alpha*0.75).round().clamp(0.0,92.0) as u8;
+                let halo:Vec<V3>=(0..20).map(|segment|{
+                    let angle=segment as f32*std::f32::consts::TAU/20.0;
+                    tilted(cx+kw*spread*angle.cos(),cy+kh*spread*angle.sin(),z_plate+0.012)
+                }).collect();
+                let alpha=(base_alpha*0.48+brightness*base_alpha*0.22).round().clamp(0.0,34.0) as u8;
                 add_face(&mut glows,&halo,Color32::from_rgba_unmultiplied(rgb[0],rgb[1],rgb[2],alpha),Color32::TRANSPARENT,orbit,center,focal,margin);
             }
         }
     }
     draw_faces(&painter,&mut glows);
-    key_models.sort_by(|a,b|b.0.total_cmp(&a.0));
-    for (_,mut faces,label) in key_models {
-        // El vector conserva el orden: laterales visibles primero, tapa al final.
-        draw_faces_in_order(&painter,&mut faces);
-        if let Some((pos,text,size,color))=label {
-            painter.text(pos,Align2::CENTER_CENTER,text,FontId::proportional(size),color);
-        }
+    draw_faces(&painter,&mut key_faces);
+    key_labels.sort_by(|a,b|b.0.total_cmp(&a.0));
+    for (_,pos,text,size,color) in key_labels {
+        painter.text(pos+Vec2::new(0.0,0.45),Align2::CENTER_CENTER,&text,FontId::proportional(size),Color32::from_black_alpha(105));
+        painter.text(pos,Align2::CENTER_CENTER,text,FontId::proportional(size),color);
     }
     painter.text(Pos2::new(rect.left()+12.0,rect.bottom()-10.0),Align2::LEFT_BOTTOM,
-        "ARRASTRAR · ROTAR     DOBLE CLIC · RESTABLECER",FontId::proportional(9.0),
+        "ARRASTRAR · ORBITAR     RUEDA · ZOOM     DOBLE CLIC · RESTABLECER",FontId::proportional(9.0),
         Color32::from_rgba_unmultiplied(180,188,198,145));
 }
 
