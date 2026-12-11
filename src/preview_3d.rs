@@ -55,7 +55,7 @@ fn point_in_polygon(point:Pos2,polygon:&[Pos2])->bool {
     for i in 0..polygon.len(){
         let a=polygon[i];let b=polygon[j];
         if (a.y>point.y)!=(b.y>point.y)
-            && point.x<(b.x-a.x)*(point.y-a.y)/(b.y-a.y).abs().max(1.0e-6)*((b.y-a.y).signum())+a.x {
+            && point.x<(b.x-a.x)*(point.y-a.y)/(b.y-a.y)+a.x {
             inside=!inside;
         }
         j=i;
