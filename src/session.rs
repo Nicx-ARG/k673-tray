@@ -1199,6 +1199,21 @@ mod tests {
     }
 
     #[test]
+    fn restore_refuses_wrong_firmware_and_keeps_the_original_backup() {
+        let dir = tmp("restore-wrong-firmware");
+        let base = vec![0x24u8; 128];
+        save_base(&dir, &base).unwrap();
+        let commands = Arc::new(Mutex::new(Vec::new()));
+        let mut dev = WrongIdentityHid { last: Vec::new(), sent_commands: commands.clone() };
+
+        let error = restore(&mut dev, &base, &dir).unwrap_err();
+
+        assert!(error.contains("identidad de firmware no compatible"));
+        assert_eq!(*commands.lock().unwrap(), vec![proto::IDENTITY_Q.cmd]);
+        assert!(has_pending_base(&dir), "la copia original debe conservarse si el dispositivo no coincide");
+    }
+
+    #[test]
     fn restore_reopens_the_keyboard_when_the_original_handle_is_disconnected() {
         let dir = tmp("restore-reconnect");
         let mut kb = FakeKb::new();
