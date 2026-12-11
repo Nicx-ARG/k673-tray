@@ -130,7 +130,7 @@ fn cylinder(out:&mut Vec<Triangle>,cx:f32,cy:f32,z0:f32,z1:f32,r:f32,segments:us
     disk_mesh(out,&inner,tilted(cx,cy,z1+0.004),[29.0,32.0,38.0],Material::Metal);
 }
 fn label_for(s:&str)->&str {
-    match s {"Backspace"=>"BS","CapsLock"=>"CAP","Insert"=>"INS","Delete"=>"DEL",
+    match s {"`"=>"ºª","Backspace"=>"BS","CapsLock"=>"CAP","Insert"=>"INS","Delete"=>"DEL",
         "LShift"|"RShift"=>"SH","LCtrl"|"RCtrl"=>"CT","LWin"=>"WIN","LAlt"|"RAlt"=>"AL",
         "Left"=>"<","Right"=>">","Up"=>"^","Down"=>"v","PgUp"=>"PU","PgDn"=>"PD",
         "["=>"^¨","]"=>"+*","'"=>"´¨","\\"=>"< >","Space"=>"Space",_=>s}
