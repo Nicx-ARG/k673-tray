@@ -1120,13 +1120,20 @@ fn draw_keyboard_canvas(
             let left=key_rect.left()+0.35;let right=key_rect.right()-0.35;
             let top=key_rect.top()+0.35;let bottom=key_rect.bottom()-0.35;
             let mid_x=left+key_rect.width()*0.5;let mid_y=top+key_rect.height()*0.5;
-            let points=vec![
-                Pos2::new(left,top),Pos2::new(right,top),Pos2::new(right,bottom),
-                Pos2::new(mid_x,bottom),Pos2::new(mid_x,mid_y),Pos2::new(left,mid_y)
+            // Dos rectángulos forman la L ISO sin rellenar la muesca interior.
+            painter.rect_filled(Rect::from_min_max(Pos2::new(left,top),Pos2::new(right,mid_y)),2.0,fill);
+            painter.rect_filled(Rect::from_min_max(Pos2::new(mid_x,mid_y),Pos2::new(right,bottom)),2.0,fill);
+            let outline=Stroke::new(if is_ignored && !interactive {1.1}else{0.8},edge);
+            let corners=[
+                (Pos2::new(left,top),Pos2::new(right,top)),
+                (Pos2::new(right,top),Pos2::new(right,bottom)),
+                (Pos2::new(right,bottom),Pos2::new(mid_x,bottom)),
+                (Pos2::new(mid_x,bottom),Pos2::new(mid_x,mid_y)),
+                (Pos2::new(mid_x,mid_y),Pos2::new(left,mid_y)),
+                (Pos2::new(left,mid_y),Pos2::new(left,top))
             ];
-            painter.add(egui::Shape::convex_polygon(points.clone(),fill,
-                Stroke::new(if is_ignored && !interactive {1.1}else{0.8},edge)));
-            painter.line_segment([points[0]+Vec2::new(2.0,1.0),points[1]+Vec2::new(-2.0,1.0)],
+            for (a,b) in corners { painter.line_segment([a,b],outline); }
+            painter.line_segment([Pos2::new(left+2.0,top+1.0),Pos2::new(right-2.0,top+1.0)],
                 Stroke::new(0.6,Color32::from_rgba_unmultiplied(255,255,255,20)));
         } else {
             painter.rect_filled(key_rect,3.0,fill);
