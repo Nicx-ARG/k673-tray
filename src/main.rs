@@ -2464,7 +2464,6 @@ impl eframe::App for App {
             });
 
         self.s.ui_scale = self.s.ui_scale.clamp(75, 150);
-        self.s.sidebar_width = self.s.sidebar_width.clamp(160, 420);
         self.s.preview_height = self.s.preview_height.clamp(130, 520);
         let target_zoom = self.s.ui_scale as f32 / 100.0;
         if !self.scale_dragging && (ctx.zoom_factor() - target_zoom).abs() > 0.005 {
