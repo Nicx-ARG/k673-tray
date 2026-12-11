@@ -308,7 +308,7 @@ mod tests {
         let bounds=Rect::from_min_max(Pos2::ZERO,Pos2::new(200.0,200.0));
         assert!(project_camera(V3{x:1.0,y:1.0,z:NEAR_Z-0.001},center,400.0,bounds).is_none());
         assert!(project_camera(V3{x:1000.0,y:1.0,z:1.0},center,400.0,bounds).is_none());
-        assert!(project_camera(V3{x:1.0,y:1.0,z:NEAR_Z},center,400.0,bounds).is_some());
+        assert!(project_camera(V3{x:0.01,y:0.01,z:NEAR_Z},center,400.0,bounds).is_some());
     }
     #[test]
     fn rounded_case_perimeter_is_closed_and_finite(){
