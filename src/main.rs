@@ -1779,7 +1779,7 @@ impl App {
                                                 let path = self.dir.join(format!("keymap-layer-{}-draft.json", self.selected_keymap_layer));
                                                 match serde_json::to_vec_pretty(&payload)
                                                     .map_err(|error| error.to_string())
-                                                    .and_then(|data| std::fs::write(&path, data).map_err(|error| error.to_string()))
+                                                    .and_then(|data| crate::session::atomic_write(&path, &data))
                                                 {
                                                     Ok(()) => {
                                                         self.keymap_saved.clone_from(&self.keymap_draft);
