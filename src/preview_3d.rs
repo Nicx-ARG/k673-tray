@@ -243,7 +243,7 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
         let zb=plate+0.035;let zt=zb+height;
         let inset=(0.075_f32).min(kw*0.13).min(kh*0.13);
         let led=colors.get(i).copied().unwrap_or([0,0,0]);
-        let (b,t,top_center)=if key.label=="Enter" {
+        let (t,top_center)=if key.label=="Enter" {
             // ISO Enter: barra superior completa y pata inferior a la derecha.
             let x0=cx-kw*0.5; let x1=cx+kw*0.5;
             let y0=cy-kh*0.5; let y1=cy+kh*0.5;
@@ -258,8 +258,7 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
                 quad(&mut tris,[base[side],base[next],top[next],top[side]],
                     shade([43.0,48.0,57.0],[0.56,0.40,0.32,0.49,0.40,0.56][side]),Material::Solid);
             }
-            for n in 1..5 { push_tri(&mut tris,top[0],top[n],top[n+1],[158.0,164.0,172.0],Material::KeyTop); }
-            (base,top,(cx,cy-kh*0.25))
+            (top,(cx,cy-kh*0.25))
         } else {
             let b=[tilted(cx-kw*0.5,cy-kh*0.5,zb),tilted(cx+kw*0.5,cy-kh*0.5,zb),
                 tilted(cx+kw*0.5,cy+kh*0.5,zb),tilted(cx-kw*0.5,cy+kh*0.5,zb)];
@@ -270,7 +269,7 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
                 let factor=[0.56,0.40,0.32,0.49][side];
                 quad(&mut tris,[b[side],b[n],t[n],t[side]],shade([43.0,48.0,57.0],factor),Material::Solid);
             }
-            (b.to_vec(),t.to_vec(),(cx,cy))
+            (t.to_vec(),(cx,cy))
         };
         let power=led[0].max(led[1]).max(led[2]) as f32/255.0;
         let light_key=key.label.chars().count()==1&&key.label.chars().next().unwrap_or(' ').is_ascii_alphanumeric()
@@ -278,7 +277,11 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
         let base=if light_key {[158.0,164.0,172.0]}else{[37.0,41.0,48.0]};
         let rgb_led=[led[0] as f32,led[1] as f32,led[2] as f32];
         let emission=if power>0.008 {mix(base,rgb_led,(0.14+power.sqrt()*0.36).min(0.52))}else{base};
-        if key.label!="Enter" { quad(&mut tris,[t[0],t[1],t[2],t[3]],emission,Material::KeyTop); }
+        if key.label=="Enter" {
+            for n in 1..5 { push_tri(&mut tris,t[0],t[n],t[n+1],emission,Material::KeyTop); }
+        } else {
+            quad(&mut tris,[t[0],t[1],t[2],t[3]],emission,Material::KeyTop);
+        }
         let (lx,ly)=top_center;
         add_key_label(&mut tris,lx,ly,kw,if key.label=="Enter"{kh*0.48}else{kh},zt,label_for(&key.label),if light_key {[43.0,47.0,54.0]}else{[210.0,214.0,220.0]});
         if power>0.012 {emitters.push((tilted(cx,cy,zb+0.08),rgb_led,power,kw.max(kh)*0.95));}
