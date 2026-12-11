@@ -255,15 +255,11 @@ fn recover_backup_with_retries(
                 continue;
             }
         };
-        let identity = match proto::query(&mut *dev, &proto::IDENTITY_Q)
-            .and_then(|bytes| proto::validate_identity(&bytes).map(|_| bytes)) {
-            Ok(identity) => identity,
-            Err(error) => {
-                errors.push(format!("identidad {}: {error}", attempt + 1));
-                continue;
-            }
-        };
-        let _ = identity;
+        if let Err(error) = proto::query(&mut *dev, &proto::IDENTITY_Q)
+            .and_then(|identity| proto::validate_identity(&identity)) {
+            errors.push(format!("identidad {}: {error}", attempt + 1));
+            continue;
+        }
         let current = match proto::query(&mut *dev, &proto::CONFIG_Q) {
             Ok(config) => config,
             Err(error) => {
