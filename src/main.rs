@@ -1153,6 +1153,7 @@ fn draw_keyboard_canvas(
         }
 
         let display_label = match key.label.as_str() {
+            "`" => "ºª",
             "Backspace" => "Back",
             "CapsLock" => "Caps",
             "Insert" => "Ins",
