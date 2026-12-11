@@ -278,7 +278,9 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
         let rgb_led=[led[0] as f32,led[1] as f32,led[2] as f32];
         let emission=if power>0.008 {mix(base,rgb_led,(0.14+power.sqrt()*0.36).min(0.52))}else{base};
         if key.label=="Enter" {
-            for n in 1..5 { push_tri(&mut tris,t[0],t[n],t[n+1],emission,Material::KeyTop); }
+            let mid_right=tilted(cx+kw*0.5-inset,cy,zt);
+            quad(&mut tris,[t[0],t[1],mid_right,t[5]],emission,Material::KeyTop);
+            quad(&mut tris,[t[4],mid_right,t[2],t[3]],emission,Material::KeyTop);
         } else {
             quad(&mut tris,[t[0],t[1],t[2],t[3]],emission,Material::KeyTop);
         }
