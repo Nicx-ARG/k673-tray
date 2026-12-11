@@ -899,6 +899,98 @@ fn draw_keymap_keyboard_canvas(
     }
 }
 
+
+/// Editor semántico limitado a ramas EncodeKey cuya disposición de bytes
+/// está confirmada. Las acciones desconocidas siguen editándose como bytes.
+fn draw_key_action_editor(ui: &mut egui::Ui, entry: &mut crate::keymap::RawEntry, palette: ThemePalette) -> bool {
+    use crate::keymap::KeyAction;
+    let mut changed = false;
+    let current = entry.decode_known();
+    let mut kind = match current {
+        KeyAction::HidKey { .. } => 0,
+        KeyAction::Consumer { .. } => 1,
+        KeyAction::Mouse { .. } => 2,
+        KeyAction::Macro { .. } => 3,
+        KeyAction::Fn => 4,
+        KeyAction::Raw(_) => 5,
+    };
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Tipo de acción").size(10.0).color(palette.muted));
+        egui::ComboBox::from_id_salt("keymap_action_kind")
+            .selected_text(["HID / tecla", "Consumer", "Mouse", "Macro", "Fn", "Sin decodificar"][kind])
+            .show_ui(ui, |ui| {
+                for (index, label) in ["HID / tecla", "Consumer", "Mouse", "Macro", "Fn", "Sin decodificar"].iter().enumerate() {
+                    ui.selectable_value(&mut kind, index, *label);
+                }
+            });
+    });
+    let mut action = match (kind, current) {
+        (0, KeyAction::HidKey { modifier, vk2, vk1 }) => KeyAction::HidKey { modifier, vk2, vk1 },
+        (1, KeyAction::Consumer { usage }) => KeyAction::Consumer { usage },
+        (2, KeyAction::Mouse { button, mode, parameter }) => KeyAction::Mouse { button, mode, parameter },
+        (3, KeyAction::Macro { loop_mode, repeat, index }) => KeyAction::Macro { loop_mode, repeat, index },
+        (4, KeyAction::Fn) => KeyAction::Fn,
+        (5, KeyAction::Raw(bytes)) => KeyAction::Raw(bytes),
+        (0, _) => KeyAction::HidKey { modifier: 0, vk2: 0, vk1: 0 },
+        (1, _) => KeyAction::Consumer { usage: 0 },
+        (2, _) => KeyAction::Mouse { button: 0, mode: 0, parameter: 0 },
+        (3, _) => KeyAction::Macro { loop_mode: 0, repeat: 0, index: 0 },
+        (4, _) => KeyAction::Fn,
+        _ => KeyAction::Raw(entry.0),
+    };
+    match &mut action {
+        KeyAction::HidKey { modifier, vk2, vk1 } => {
+            ui.horizontal_wrapped(|ui| {
+                for (label, value) in [("Mod", modifier), ("VK2", vk2), ("VK1", vk1)] {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(label).size(9.0).color(palette.muted));
+                        changed |= ui.add(egui::DragValue::new(value).range(0..=255).hexadecimal(2, false, true)).changed();
+                    });
+                }
+            });
+        }
+        KeyAction::Consumer { usage } => {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Usage ID").size(10.0).color(palette.muted));
+                changed |= ui.add(egui::DragValue::new(usage).range(0..=u16::MAX).hexadecimal(4, false, true)).changed();
+            });
+        }
+        KeyAction::Mouse { button, mode, parameter } => {
+            ui.horizontal_wrapped(|ui| {
+                for (label, value) in [("Botón", button), ("Modo", mode), ("Parámetro", parameter)] {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(label).size(9.0).color(palette.muted));
+                        changed |= ui.add(egui::DragValue::new(value).range(0..=255).hexadecimal(2, false, true)).changed();
+                    });
+                }
+            });
+        }
+        KeyAction::Macro { loop_mode, repeat, index } => {
+            ui.horizontal_wrapped(|ui| {
+                for (label, value) in [("Loop", loop_mode), ("Repetir", repeat), ("Índice", index)] {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(label).size(9.0).color(palette.muted));
+                        changed |= ui.add(egui::DragValue::new(value).range(0..=255).hexadecimal(2, false, true)).changed();
+                    });
+                }
+            });
+        }
+        KeyAction::Fn => {
+            ui.label(RichText::new("Función Fn, registro fijo 08 00 00 00.").size(10.0).color(palette.muted));
+        }
+        KeyAction::Raw(_) => {
+            ui.label(RichText::new("Registro no interpretado. Editá los cuatro bytes en el panel hexadecimal.").size(10.0).color(palette.muted));
+        }
+    }
+    if let Some(encoded) = action.encode_known() {
+        if encoded != *entry {
+            *entry = encoded;
+            changed = true;
+        }
+    }
+    changed
+}
+
 fn draw_keyboard_canvas(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -1637,14 +1729,17 @@ impl App {
                                         let before_edit = self.keymap_draft.clone();
                                         let mut entry_changed = false;
                                         if let Some(entry) = self.keymap_draft.get_mut(self.selected_keymap_entry) {
-                                            ui.horizontal_wrapped(|ui| {
-                                                for byte_index in 0..4 {
-                                                    ui.vertical(|ui| {
-                                                        ui.label(RichText::new(format!("Byte {}", byte_index)).size(9.5).color(palette.muted));
-                                                        let response = ui.add(egui::DragValue::new(&mut entry.0[byte_index]).range(0..=255).hexadecimal(2, false, true));
-                                                        entry_changed |= response.changed();
-                                                    });
-                                                }
+                                            entry_changed |= draw_key_action_editor(ui, entry, palette);
+                                            ui.collapsing("Edición hexadecimal avanzada", |ui| {
+                                                ui.horizontal_wrapped(|ui| {
+                                                    for byte_index in 0..4 {
+                                                        ui.vertical(|ui| {
+                                                            ui.label(RichText::new(format!("Byte {}", byte_index)).size(9.5).color(palette.muted));
+                                                            let response = ui.add(egui::DragValue::new(&mut entry.0[byte_index]).range(0..=255).hexadecimal(2, false, true));
+                                                            entry_changed |= response.changed();
+                                                        });
+                                                    }
+                                                });
                                             });
                                             ui.label(RichText::new(entry.decode_known().description()).size(10.0).color(palette.muted));
                                             if let Some(original) = self.keymap_original.get(self.selected_keymap_entry) {
