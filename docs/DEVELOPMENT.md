@@ -64,7 +64,7 @@ Los presets siguen en JavaScript para compartir motor con otras interfaces. Engi
 - Medios y agudos se resumen con RMS. Graves combinan RMS y pico para evitar diluir notas estrechas entre los bins de la banda, y usan una referencia adaptativa independiente.
 - La detección de golpes usa una envolvente de ataque rápido, baseline lento, subida entre cuadros e intervalo mínimo entre eventos. Los umbrales deben validarse con audio real, ya que los tests sintéticos no predicen la mezcla ni el volumen de cada canción.
 - bass_sens va del 50% al 300%, con 140% por defecto. Se aplica solo a graves, no a la sensibilidad general.
-- Los visualizadores de audio nuevos separan la respuesta por bandas. Pulso de graves depende de `a.bassS`, Voces de `a.mid`, Agudos de `a.treble` y Cascada espectral de `a.bars`. Las pruebas sintéticas cubren esas cuatro entradas; la calibración final todavía requiere música real.
+- Los seis visualizadores actuales son Medidor de nivel, Impacto, Pulso radial, Ecualizador, Matriz de frecuencias y Resonancia. Medidor de nivel usa `a.level`; Impacto combina golpes y graves; Pulso radial usa nivel, bandas y golpes; Ecualizador distribuye las 18 barras; Matriz agrupa las barras en seis zonas; Resonancia combina nivel, graves y fase. Las pruebas sintéticas cubren respuesta espectral y sensibilidad, pero la calibración perceptual todavía requiere música real.
 - Pulso radial es el preset favorito actual. RADIAL_INTENSITY = 0.5 es ganancia de respuesta del audio, no un límite de brillo. No cambiarla sin comparar visualmente.
 - Pulso radial debe producir un cuadro completamente negro durante el silencio sostenido. Su estado no debe conservar un radio mínimo que ilumine las teclas centrales.
 
@@ -123,7 +123,7 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
    - abrir y cambiar presets sin iniciar modo en vivo;
    - iniciar/detener y confirmar restauración;
    - probar Pulso radial con la velocidad preferida;
-   - probar Pulso de graves, Voces, Agudos y Cascada espectral con música que tenga contenido claro en cada banda;
+   - probar Medidor de nivel, Impacto, Pulso radial, Ecualizador, Matriz de frecuencias y Resonancia con silencio, graves, medios y agudos;
    - cerrar con X y confirmar icono junto al reloj;
    - reabrir desde el icono;
    - usar Detener y restaurar teclado;
@@ -134,7 +134,7 @@ La validación manual debe incluir un tema con bombo/subgrave, otro con bajo sos
 7. Comparar RAM y CPU en reposo, con vista previa y en modo en vivo. La referencia anterior del usuario era aproximadamente 38 MB.
 8. Probar el Estudio en ventanas anchas y estrechas: la biblioteca lateral debe conservar un ancho legible y el escenario debe adaptarse al espacio restante sin recortar la vista previa ni los controles. Probar la búsqueda con nombres parciales. Arrastrar la escala de interfaz y comprobar que el control no salta ni vuelve a 75%.
 9. Probar la navegación entre Estudio y Preferencias: el cambio debe reemplazar la pantalla, no superponer un panel translúcido. Confirmar que el fondo de Preferencias es opaco, que todos sus controles son legibles y que volver al Estudio conserva el preset seleccionado y sus ajustes.
-10. Probar los 21 presets actuales, confirmar que Retro Snake recorre correctamente las teclas, que los efectos RGB no requieren captura de audio y que los seis visualizadores de audio reaccionan de forma diferenciada a sus bandas objetivo. Marcar y desmarcar teclas en Teclas ignoradas y confirmar que permanecen negras en preview y modo en vivo. Confirmar que Pulso radial queda completamente apagado durante el silencio sostenido.
+10. Probar los 21 presets actuales, confirmar que Retro Snake recorre correctamente las teclas, que los efectos RGB no requieren captura de audio y que los seis visualizadores de audio reaccionan de forma diferenciada a nivel, transitorios y contenido espectral. Marcar y desmarcar teclas en Teclas ignoradas y confirmar que permanecen negras en preview y modo en vivo. Confirmar que Pulso radial queda completamente apagado durante el silencio sostenido.
 11. Probar el actualizador en dos escenarios distintos: sin releases (debe mostrar el estado informativo de que todavía no hay versión publicada, sin PowerShell visible) y con una release nueva que incluya `k673-live.exe` (comprobar descarga, aplicación, reemplazo y reinicio). La CI solo verifica compilación y tests, no el flujo real de actualización en una PC Windows.
 
 ## Reglas para cambios futuros
