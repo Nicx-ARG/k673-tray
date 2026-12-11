@@ -248,9 +248,10 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
             let x0=cx-kw*0.5; let x1=cx+kw*0.5;
             let y0=cy-kh*0.5; let y1=cy+kh*0.5;
             let xm=x0+kw*0.5; let ym=cy;
-            let base_pts=[(x0,y0),(x1,y0),(x1,y1),(xm,y1),(xm,ym),(x0,ym)];
-            let top_pts=[(x0+inset,y0+inset),(x1-inset,y0+inset),(x1-inset,y1-inset),
-                (xm+inset,y1-inset),(xm+inset,ym-inset),(x0+inset,ym-inset)];
+            let xm=x0+kw*0.38;
+            let base_pts=[(xm,y0),(x1,y0),(x1,y1),(x0,y1),(x0,ym),(xm,ym)];
+            let top_pts=[(xm+inset,y0+inset),(x1-inset,y0+inset),(x1-inset,y1-inset),
+                (x0+inset,y1-inset),(x0+inset,ym-inset),(xm+inset,ym-inset)];
             let base:Vec<V3>=base_pts.iter().map(|(x,y)|tilted(*x,*y,zb)).collect();
             let top:Vec<V3>=top_pts.iter().map(|(x,y)|tilted(*x,*y,zt)).collect();
             for side in 0..6 {
@@ -280,7 +281,7 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
         if key.label=="Enter" {
             let mid_right=tilted(cx+kw*0.5-inset,cy,zt);
             quad(&mut tris,[t[0],t[1],mid_right,t[5]],emission,Material::KeyTop);
-            quad(&mut tris,[t[4],mid_right,t[2],t[3]],emission,Material::KeyTop);
+            quad(&mut tris,[t[5],mid_right,t[2],t[3]],emission,Material::KeyTop);
         } else {
             quad(&mut tris,[t[0],t[1],t[2],t[3]],emission,Material::KeyTop);
         }
@@ -365,14 +366,10 @@ fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,
                 // La veta corre a lo largo del tablero (eje X): las bandas varían
                 // principalmente sobre Y, con una deformación suave para evitar
                 // el aspecto de franjas rectas y repetidas.
-                let warp=(wx*0.37).sin()*0.42+(wx*1.13).sin()*0.11;
-                let broad=(wy*3.8+warp).sin()*0.038;
-                let fine=(wy*11.0+warp*2.4).sin()*0.012;
-                let pores=(wy*26.0+(wx*0.9).sin()*0.6).sin()*0.004;
-                let knot_a=((((wx+5.4)/0.95).powi(2)+((wy-1.7)/0.30).powi(2))*-2.0).exp();
-                let knot_b=((((wx-3.1)/0.72).powi(2)+((wy+2.2)/0.24).powi(2))*-2.0).exp();
-                let knots=(knot_a+knot_b)*-0.055;
-                cval=shade(base,1.0+broad+fine+pores+knots);
+                let warp=(wx*0.31).sin()*0.48+(wx*0.83).sin()*0.12;
+                let broad=(wy*3.2+warp).sin()*0.052;
+                let fine=(wy*8.5+warp*1.8).sin()*0.012;
+                cval=shade(base,1.0+broad+fine);
                 k=0.72+0.28*normal.dot(light).max(0.0);
             }
             let highlight=if spec>0.0 {spec*(0.35+0.65*view_normal)}else{0.0};
@@ -394,14 +391,13 @@ fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,
         let Some((cx,cy,_))=project(camera(*world,orbit),w,h,focal) else {continue;};
         // El radio parte del tamaño proyectado de la tecla, pero el halo
         // debe ser un acento compacto, no una nube de varias teclas de ancho.
-        let projected=radius*focal/(CAMERA_DISTANCE-camera(*world,orbit).z+CAMERA_DISTANCE);
-        let r=(projected*0.20).clamp(1.6,7.5);
-        let reach=(r*2.6).ceil() as i32;
+        let r=(radius*focal/(CAMERA_DISTANCE-camera(*world,orbit).z+CAMERA_DISTANCE)).clamp(3.0,30.0);
+        let reach=(r*3.1).ceil() as i32;
         for py in (cy as i32-reach).max(0)..=(cy as i32+reach).min(h as i32-1) {
             for px in (cx as i32-reach).max(0)..=(cx as i32+reach).min(w as i32-1) {
                 let d2=((px as f32+0.5-cx).powi(2)+(py as f32+0.5-cy).powi(2))/(r*r);
-                let fall=(-d2*2.6).exp();
-                let amount=power*fall*0.34;
+                let fall=(-d2*1.65).exp();
+                let amount=power*fall*0.28;
                 let o=(py as usize*w+px as usize)*4;
                 for ch in 0..3 {color[o+ch]=(color[o+ch] as f32+rgb[ch]*amount).clamp(0.0,255.0) as u8;}
             }
