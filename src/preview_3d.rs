@@ -27,7 +27,7 @@ impl V3 {
     fn finite(self)->bool { self.x.is_finite()&&self.y.is_finite()&&self.z.is_finite() }
 }
 #[derive(Clone)]
-struct Face { depth:f32, points:Vec<Pos2>, fill:Color32, stroke:Color32 }
+struct Face { depth:f32, points:Vec<Pos2>, fill:Color32, stroke:Color32, stroke_width:f32 }
 
 fn rotate(v:V3,o:Orbit)->V3 {
     let (sy,cy)=o.yaw.sin_cos();
@@ -66,12 +66,14 @@ fn add_face(out:&mut Vec<Face>,vertices:&[V3],fill:Color32,edge:Color32,orbit:Or
     let projected:Option<Vec<(Pos2,f32)>>=camera_poly.iter().map(|v|project_camera(*v,center,focal,margin)).collect();
     let Some(projected)=projected else{return;};
     let points:Vec<Pos2>=projected.iter().map(|p|p.0).collect();
-    let area=signed_area(&points);
-    // Winding antihorario en pantalla (Y crece hacia abajo). El signo opuesto es backface.
-    if !area.is_finite()||area<=0.35{return;}
+    let signed=signed_area(&points);
+    let area=signed.abs();
+    let perimeter=(0..points.len()).map(|i|points[i].distance(points[(i+1)%points.len()])).sum::<f32>();
+    if !signed.is_finite()||signed<=0.0||!area.is_finite()||area<1.5||!perimeter.is_finite()||perimeter/area.max(0.001)>18.0{return;}
+    let stroke_width=if area/perimeter.max(0.001)<1.15 {0.0}else{0.55};
     let depth=projected.iter().map(|p|p.1).sum::<f32>()/projected.len() as f32;
     if !depth.is_finite(){return;}
-    out.push(Face{depth,points,fill,stroke:edge});
+    out.push(Face{depth,points,fill,stroke:edge,stroke_width});
 }
 fn draw_faces(painter:&egui::Painter,faces:&mut Vec<Face>){
     faces.sort_by(|a,b|b.depth.total_cmp(&a.depth));
@@ -79,7 +81,8 @@ fn draw_faces(painter:&egui::Painter,faces:&mut Vec<Face>){
 }
 fn draw_faces_in_order(painter:&egui::Painter,faces:&mut Vec<Face>){
     for face in faces.drain(..){
-        painter.add(Shape::convex_polygon(face.points,face.fill,Stroke::new(0.65_f32,face.stroke)));
+        let stroke=if face.stroke_width>0.0 {Stroke::new(face.stroke_width,face.stroke)} else {Stroke::NONE};
+        painter.add(Shape::convex_polygon(face.points,face.fill,stroke));
     }
 }
 fn orient_outward(mut vertices:Vec<V3>,inside:V3)->Vec<V3>{
@@ -99,6 +102,11 @@ fn mix(a:[u8;3],b:[u8;3],t:f32)->[u8;3]{
     [0,1,2].map(|i|(a[i] as f32*(1.0-t)+b[i] as f32*t).clamp(0.0,255.0) as u8)
 }
 fn tilted(x:f32,y:f32,z:f32)->V3 { V3{x,y,z:z-y*TILT} }
+fn is_light_key(label:&str)->bool {
+    matches!(label,"Esc"|"Space"|"Left"|"Right"|"Up"|"Down")
+        || matches!(label,"F1"|"F2"|"F3"|"F4"|"F9"|"F10"|"F11"|"F12")
+        || label.chars().count()==1 && label.chars().next().unwrap_or(' ').is_ascii_alphanumeric()
+}
 fn key_label(label:&str)->&str {
     match label {
         "Backspace"=>"Back","CapsLock"=>"Caps","Insert"=>"Ins","Delete"=>"Del",
@@ -137,7 +145,13 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
     if response.hovered(){ui.ctx().set_cursor_icon(if response.dragged(){egui::CursorIcon::Grabbing}else{egui::CursorIcon::Grab});}
 
     let painter=ui.painter().with_clip_rect(rect);
-    painter.rect_filled(rect,8.0,Color32::from_rgb(13,15,18));
+    painter.rect_filled(rect,8.0,Color32::from_rgb(9,13,14));
+    let glow_center=Pos2::new(rect.center().x,rect.center().y+rect.height()*0.025);
+    let max_radius=rect.width().max(rect.height())*0.72;
+    for i in (0..12).rev(){
+        let t=i as f32/11.0;
+        painter.circle_filled(glow_center,max_radius*(0.20+t*0.80),Color32::from_rgba_unmultiplied(34,57,49,(2.0+(1.0-t)*5.0) as u8));
+    }
     let board_w=15.5_f32;
     // La matriz OEM llega hasta 97.345% de alto y mantiene proporción cercana a 2.615.
     let board_h=board_w/2.615;
@@ -148,6 +162,12 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
     let x0=-board_w*0.5-0.48;let x1=board_w*0.5+0.48;
     let y0=-board_h*0.5-0.43;let y1=board_h*0.5+0.43;
     let z_bottom=-0.48;let z_top=0.015;let z_plate=-0.115;
+    let shadow_world=tilted(0.0,0.20,z_bottom-0.08);
+    if let Some((shadow,_))=project_camera(camera_space(shadow_world,orbit),center,focal,margin){
+        for (radius,alpha) in [(scale*5.9,12),(scale*5.0,16),(scale*4.0,18)] {
+            painter.circle_filled(shadow+Vec2::new(scale*0.12,scale*0.30),radius,Color32::from_rgba_unmultiplied(0,0,0,alpha));
+        }
+    }
     let mut body:Vec<Face>=Vec::with_capacity(100);
 
     // Chasis high-profile con perímetro redondeado, base gruesa y laterales envolventes.
@@ -188,11 +208,11 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
     for i in 0..24 {
         let j=(i+1)%24;
         let face=orient_outward(vec![ring_bottom[i],ring_bottom[j],ring_top[j],ring_top[i]],tilted(knob_x,knob_y,(knob_base+knob_top)*0.5));
-        let metal=if i%3==0{[83,87,94]}else{[39,43,49]};
+        let metal=if i%6==0{[116,123,132]}else if i%3==0{[76,82,91]}else{[35,39,46]};
         add_face(&mut body,&face,Color32::from_rgb(metal[0],metal[1],metal[2]),Color32::from_rgb(16,18,22),orbit,center,focal,margin);
     }
     let cap=orient_outward(ring_top.clone(),tilted(knob_x,knob_y,knob_top-0.02));
-    add_face(&mut body,&cap,Color32::from_rgb(25,28,33),Color32::from_rgb(101,106,114),orbit,center,focal,margin);
+    add_face(&mut body,&cap,Color32::from_rgb(31,35,42),Color32::from_rgb(132,139,148),orbit,center,focal,margin);
     draw_faces(&painter,&mut body);
 
     // Tres indicadores de estado entre el bloque principal y la columna Insert/Delete.
@@ -206,7 +226,7 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
     }
 
     // Under-glow RGB se pinta encima del plate, antes de cualquier keycap.
-    let mut glows:Vec<Face>=Vec::with_capacity(keys.len());
+    let mut glows:Vec<Face>=Vec::with_capacity(keys.len()*2);
     let mut key_models:Vec<(f32,Vec<Face>,Option<(Pos2,String,f32,Color32)>)>=Vec::with_capacity(keys.len());
     for (index,key) in keys.iter().enumerate() {
         let rgb=colors.get(index).copied().unwrap_or([0,0,0]);
@@ -235,14 +255,13 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
             let next=(side_idx+1)%4;
             let side=orient_outward(vec![bottom[side_idx],bottom[next],top[next],top[side_idx]],inside);
             let directional=[0.58,0.38,0.30,0.48][side_idx];
-            let graphite=[67,72,80];
-            let base_color=if brightness>0.008 {
-                shade(mix(graphite,rgb,0.78),directional*(0.48+brightness*0.52))
-            } else {shade(graphite,directional)};
+            let base_color=shade([48,53,61],directional);
             add_face(&mut sides,&side,base_color,Color32::from_rgb(20,22,26),orbit,center,focal,margin);
         }
         let top_face=orient_outward(top.to_vec(),tilted(cx,cy,z_top-0.02));
-        let top_rgb=if brightness>0.008 {mix([63,68,76],rgb,0.82)}else{[63,68,76]};
+        let light_key=is_light_key(&key.label);
+        let material=if light_key {[158,164,173]}else{[36,40,47]};
+        let top_rgb=if brightness>0.008 {mix(material,rgb,0.19)}else{material};
         let top_color=Color32::from_rgb(top_rgb[0],top_rgb[1],top_rgb[2]);
         let mut key_faces=sides;
         add_face(&mut key_faces,&top_face,top_color,Color32::from_rgb(112,117,126),orbit,center,focal,margin);
@@ -259,7 +278,7 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
             project_camera(view_center,center,focal,margin).and_then(|(pos,depth)|{
                 if facing<0.20{return None;}
                 let size=(scale*0.105*CAMERA_DISTANCE/depth).clamp(5.5,11.5);
-                let text_rgb=if brightness>0.008{mix([232,234,238],rgb,0.64)}else{[224,226,230]};
+                let text_rgb=if brightness>0.008{mix([255,255,248],rgb,0.76)}else if light_key{[45,49,56]}else{[202,207,215]};
                 Some((pos,label.to_owned(),size,Color32::from_rgb(text_rgb[0],text_rgb[1],text_rgb[2])))
             })
         }else{None};
@@ -268,13 +287,15 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
         key_models.push((base_center.z,key_faces,label_data));
 
         if brightness>0.012 {
-            let halo=[
-                tilted(cx-kw*0.56,cy-kh*0.56,z_plate+0.012),tilted(cx+kw*0.56,cy-kh*0.56,z_plate+0.012),
-                tilted(cx+kw*0.56,cy+kh*0.56,z_plate+0.012),tilted(cx-kw*0.56,cy+kh*0.56,z_plate+0.012),
-            ];
-            // Capa RGB intensa pero acotada al entorno inmediato de cada tecla.
-            let alpha=(42.0+brightness*62.0).round().clamp(0.0,104.0) as u8;
-            add_face(&mut glows,&halo,Color32::from_rgba_unmultiplied(rgb[0],rgb[1],rgb[2],alpha),Color32::TRANSPARENT,orbit,center,focal,margin);
+            for (spread,base_alpha) in [(0.56_f32,48.0_f32),(0.92_f32,15.0_f32)] {
+                let halo=[
+                    tilted(cx-kw*spread,cy-kh*spread,z_plate+0.012),tilted(cx+kw*spread,cy-kh*spread,z_plate+0.012),
+                    tilted(cx+kw*spread,cy+kh*spread,z_plate+0.012),tilted(cx-kw*spread,cy+kh*0.0,z_plate+0.012),
+                ];
+                let halo=[halo[0],halo[1],halo[2],tilted(cx-kw*spread,cy+kh*spread,z_plate+0.012)];
+                let alpha=(base_alpha+brightness*base_alpha*0.75).round().clamp(0.0,92.0) as u8;
+                add_face(&mut glows,&halo,Color32::from_rgba_unmultiplied(rgb[0],rgb[1],rgb[2],alpha),Color32::TRANSPARENT,orbit,center,focal,margin);
+            }
         }
     }
     draw_faces(&painter,&mut glows);
