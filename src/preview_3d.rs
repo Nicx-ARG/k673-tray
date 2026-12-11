@@ -79,7 +79,7 @@ fn draw_faces(painter:&egui::Painter,faces:&mut Vec<Face>){
 }
 fn draw_faces_in_order(painter:&egui::Painter,faces:&mut Vec<Face>){
     for face in faces.drain(..){
-        painter.add(Shape::convex_polygon(face.points,face.fill,Stroke::new(0.65,face.stroke)));
+        painter.add(Shape::convex_polygon(face.points,face.fill,Stroke::new(0.65_f32,face.stroke)));
     }
 }
 fn orient_outward(mut vertices:Vec<V3>,inside:V3)->Vec<V3>{
@@ -200,7 +200,8 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
         let p=tilted(board_w*0.5-1.10,-0.15+i as f32*0.30,z_top+0.025);
         if let Some((screen,_))=project_camera(camera_space(p,orbit),center,focal,margin){
             painter.circle_filled(screen,2.1,Color32::from_rgb(color.r(),color.g(),color.b()));
-            painter.circle_stroke(screen,2.5,Stroke::new(0.55,Color32::from_rgb(92,97,105)));\n            if i<2 { painter.text(screen+Vec2::new(0.0,-7.0),Align2::CENTER_CENTER,if i==0{"A"}else{"M"},FontId::proportional(5.5),Color32::from_rgb(174,180,188)); }
+            painter.circle_stroke(screen,2.5,Stroke::new(0.55,Color32::from_rgb(92,97,105)));
+            if i<2 { painter.text(screen+Vec2::new(0.0,-7.0),Align2::CENTER_CENTER,if i==0{"A"}else{"M"},FontId::proportional(5.5),Color32::from_rgb(174,180,188)); }
         }
     }
 
