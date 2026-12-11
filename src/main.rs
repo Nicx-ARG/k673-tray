@@ -1194,7 +1194,7 @@ fn draw_keyboard_canvas(
                 .clamp(7.0, 10.0);
             let label_size = natural_size.min(width_fit);
             let (label_pos,align)=if iso_enter {
-                (Pos2::new(key_rect.center().x,key_rect.top()+key_rect.height()*0.25),egui::Align2::CENTER_CENTER)
+                (Pos2::new(key_rect.left()+key_rect.width()*0.69,key_rect.top()+key_rect.height()*0.72),egui::Align2::CENTER_CENTER)
             } else {
                 (key_rect.left_top()+Vec2::new(3.0,2.0),egui::Align2::LEFT_TOP)
             };
