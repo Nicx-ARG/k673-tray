@@ -289,7 +289,7 @@ pub fn app_dir() -> PathBuf {
 pub fn load_settings(dir: &Path) -> Settings {
     fs::read_to_string(dir.join("settings.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
-fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
+pub(crate) fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
     let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     fs::create_dir_all(parent).map_err(|e| format!("no se pudo crear {}: {e}", parent.display()))?;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("k673-data");
