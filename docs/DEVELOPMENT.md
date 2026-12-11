@@ -34,6 +34,17 @@ Los presets siguen en JavaScript para compartir motor con otras interfaces. Engi
 - No modificar tamaños de reportes, offsets ni transacciones HID sin revisar la documentación del protocolo y los tests existentes.
 - `plan_keymap_write` solo construye tramas SetMatrix (0x03) en memoria para inspección y tests. Reutiliza provisionalmente la fragmentación observada en GetMatrix (0x83), pero no demuestra que el firmware acepte esos paquetes. No conectar este planificador a `Hid::send`, ni habilitar una acción de escritura, hasta verificar el formato con el driver oficial o una captura controlada y definir lectura posterior, comparación exacta y rollback.
 
+### Inspector y borradores de keymap
+
+- La interfaz lee cuatro capas: Base, Fn1, Fn2 y Tap. La consulta exige la identidad exacta de firmware `03 00 00 00 00 BA`; no alcanza con coincidir VID/PID.
+- Matriz máxima modelada: 144 registros de 4 bytes (576 bytes), leídos como fragmentos de 512 + 64. Si el firmware rechaza ese tamaño, se conserva el fallback observado de 504 bytes (126 registros).
+- El mapa físico de 82 teclas procede de `KB.ini`. Los índices de matriz no son offsets RGB ni posiciones de pantalla; Mute ocupa el índice 90.
+- Los formatos que el análisis de `EncodeKey` permite confirmar son HID, Consumer, Mouse, Macro y Fn. Los registros desconocidos o malformados permanecen como cuatro bytes raw. La rama especial `0x09` no se debe convertir desde los triples de `KB.ini` porque no está demostrada la equivalencia de formatos.
+- Los borradores JSON guardan capa, registros, hexadecimal y huella exacta de la matriz de origen. Se rechazan si cambia la capa, la versión, la longitud, los bytes serializados o la lectura de origen. Guardar un borrador no modifica el firmware.
+- `plan_keymap_write` construye tramas candidatas `0x03` en memoria y tiene pruebas para 504 y 576 bytes, pero reutiliza provisionalmente el encabezado observado en lectura `0x83`. No existe todavía una operación HID de escritura de keymap.
+- Antes de habilitar escritura se requiere confirmar el paquete de escritura real, definir si la operación es por capa o por matriz completa y probar en un dispositivo controlado: snapshot original, escritura fragmentada, lectura posterior byte a byte, rollback automático ante error y verificación del rollback. El firmware no ofrece un ACK de escritura confirmado, por lo que un `SetFeature` exitoso no es prueba suficiente.
+- Las pruebas de identidad cubren rechazo antes de iniciar el modo en vivo y rechazo de restauración sin borrar el backup. Las pruebas del planificador no envían tramas al dispositivo.
+
 ## Audio y detección de graves
 
 ### Captura y FFT
