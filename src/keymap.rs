@@ -275,6 +275,10 @@ mod tests {
         assert_eq!(physical_key_short_label(79), Some("Back"));
         assert_eq!(physical_key_label(96), None);
         assert!(indices.iter().all(|index| *index < 96));
+        for (label, index) in PHYSICAL_KEY_MAP {
+            assert_eq!(physical_key_index(label), Some(index), "índice de {label}");
+            assert_eq!(physical_key_label(index), Some(label), "etiqueta de índice {index}");
+        }
     }
 
     #[test]
