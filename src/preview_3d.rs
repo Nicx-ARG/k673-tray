@@ -131,7 +131,7 @@ fn center_of(v:&[V3])->V3{
     v.iter().fold(V3{x:0.0,y:0.0,z:0.0},|a,p|a.add(*p)).mul(1.0/v.len().max(1) as f32)
 }
 
-pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
+pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bool) {
     let id=ui.id().with("k673-preview-3d-orbit");
     let response=ui.interact(rect,id,Sense::click_and_drag());
     let mut orbit=ui.ctx().data(|d|d.get_temp::<Orbit>(id)).unwrap_or_default();
@@ -169,6 +169,24 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
     let x0=-board_w*0.5-0.48;let x1=board_w*0.5+0.48;
     let y0=-board_h*0.5-0.43;let y1=board_h*0.5+0.43;
     let z_bottom=-0.48;let z_top=0.015;let z_plate=-0.115;
+    if table {
+        let table_z=z_bottom-0.105;
+        let table_w=board_w*0.78;
+        let table_h=board_h*1.75;
+        let table_inside=V3{x:0.0,y:0.0,z:table_z-0.02};
+        let mut table_faces=Vec::with_capacity(5);
+        let top=orient_outward(vec![
+            tilted(-table_w,-table_h,table_z),tilted(table_w,-table_h,table_z),
+            tilted(table_w,table_h,table_z),tilted(-table_w,table_h,table_z)
+        ],table_inside);
+        add_face(&mut table_faces,&top,Color32::from_rgb(53,43,35),Color32::from_rgb(83,69,56),orbit,center,focal,margin);
+        let front=orient_outward(vec![
+            tilted(-table_w,table_h,table_z),tilted(table_w,table_h,table_z),
+            tilted(table_w,table_h,table_z-0.16),tilted(-table_w,table_h,table_z-0.16)
+        ],table_inside);
+        add_face(&mut table_faces,&front,Color32::from_rgb(34,29,25),Color32::from_rgb(61,50,41),orbit,center,focal,margin);
+        draw_faces(&painter,&mut table_faces);
+    }
     let shadow_world=tilted(0.0,0.20,z_bottom-0.08);
     if let Some((shadow,_))=project_camera(camera_space(shadow_world,orbit),center,focal,margin){
         for (radius,alpha) in [(scale*5.9,12),(scale*5.0,16),(scale*4.0,18)] {
