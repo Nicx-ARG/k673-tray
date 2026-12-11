@@ -1147,6 +1147,23 @@ mod tests {
         dir
     }
 
+    struct WrongIdentityHid {
+        last: Vec<u8>,
+        sent_commands: Arc<Mutex<Vec<u8>>>,
+    }
+    impl Hid for WrongIdentityHid {
+        fn send(&mut self, frame: &[u8]) -> Result<(), String> {
+            self.sent_commands.lock().unwrap().push(frame[1]);
+            self.last = frame.to_vec();
+            Ok(())
+        }
+        fn recv(&mut self) -> Result<Vec<u8>, String> {
+            let mut response = self.last[..8].to_vec();
+            response.extend_from_slice(&[3, 0, 0, 0, 0, 0xbb]);
+            Ok(response)
+        }
+    }
+
     struct DisconnectedHid;
     impl Hid for DisconnectedHid {
         fn send(&mut self, _frame: &[u8]) -> Result<(), String> {
@@ -1155,6 +1172,30 @@ mod tests {
         fn recv(&mut self) -> Result<Vec<u8>, String> {
             Err("dispositivo no conectado".into())
         }
+    }
+
+    #[test]
+    fn live_start_refuses_a_device_with_a_different_firmware_identity() {
+        let dir = tmp("wrong-firmware-identity");
+        let commands = Arc::new(Mutex::new(Vec::new()));
+        let sent = commands.clone();
+        let opener: Opener = Box::new(move || Ok(Box::new(WrongIdentityHid {
+            last: Vec::new(),
+            sent_commands: sent.clone(),
+        }) as Box<dyn Hid>));
+        let (tx, rx) = mpsc::channel();
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let (d, sh) = (dir.clone(), shared.clone());
+        let h = std::thread::spawn(move || run(rx, opener, d, sh, Box::new(|| {})));
+
+        tx.send(Cmd::Start).unwrap();
+        sleep(Duration::from_millis(250));
+        tx.send(Cmd::Quit).unwrap();
+        h.join().unwrap();
+
+        assert_eq!(*commands.lock().unwrap(), vec![proto::IDENTITY_Q.cmd],
+            "un firmware no compatible debe rechazarse antes de consultar o escribir la configuración");
+        assert!(!base_path(&dir).exists(), "no debe crearse un backup para un dispositivo rechazado");
     }
 
     #[test]
