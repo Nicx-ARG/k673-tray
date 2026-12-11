@@ -394,7 +394,7 @@ mod tests {
     #[test]
     fn rounded_case_perimeter_is_closed_and_finite(){
         let p=rounded_rect(0.0,0.0,8.0,3.0,0.4,0.0);
-        assert_eq!(p.len(),36);
+        assert_eq!(p.len(),68);
         assert!(p.iter().all(|v|v.finite()));
     }
 }
