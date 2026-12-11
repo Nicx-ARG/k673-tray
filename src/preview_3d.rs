@@ -300,9 +300,10 @@ fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,
             if z>=depth[idx] {continue;}
             depth[idx]=z;
             let denom=invz.max(1.0e-8);
-            let wx=(wa*ca.x*a.2+wb*cb.x*b.2+wc*cc.x*c.2)/denom;
-            let wy=(wa*ca.y*a.2+wb*cb.y*b.2+wc*cc.y*c.2)/denom;
-            let wz=(wa*ca.z*a.2+wb*cb.z*b.2+wc*cc.z*c.2)/denom;
+            // Interpolate in world space so procedural materials stay anchored
+            // to the geometry while the camera orbits around the scene.
+            let wx=(wa*tri.a.p.x*a.2+wb*tri.b.p.x*b.2+wc*tri.c.p.x*c.2)/denom;
+            let wy=(wa*tri.a.p.y*a.2+wb*tri.b.p.y*b.2+wc*tri.c.p.y*c.2)/denom;
             let mut k=diffuse;
             let mut cval=base;
             if matches!(tri.material,Material::Wood) {
@@ -316,7 +317,6 @@ fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,
                 (cval[1]*k+255.0*highlight).clamp(0.0,255.0) as u8,
                 (cval[2]*k+255.0*highlight).clamp(0.0,255.0) as u8];
             let o=idx*4;color[o]=out[0];color[o+1]=out[1];color[o+2]=out[2];
-            let _=(wz);
         }}
     }
     // Screen-space gaussian emission is additive and smoothly decays, unlike polygon halos.
