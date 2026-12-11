@@ -226,3 +226,6 @@ Las pruebas nuevas verifican:
 - Ida y vuelta exacta de cada variante semántica conocida sobre combinaciones de campos.
 - Conservación raw de registros malformados o de opcode todavía no confirmado.
 - Aceptación exclusiva de la firma BA esperada para el perfil K673SP.
+
+
+La misma firma de firmware se comprueba también antes de entrar al modo en vivo, antes de consultar la configuración para la recuperación manual y en cada intento de restauración, incluidas las reconexiones. Esto evita que un dispositivo distinto que comparta `258A:010C` reciba el parche de modo en vivo o una restauración automática.
