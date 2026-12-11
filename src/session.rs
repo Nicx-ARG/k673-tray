@@ -255,6 +255,15 @@ fn recover_backup_with_retries(
                 continue;
             }
         };
+        let identity = match proto::query(&mut *dev, &proto::IDENTITY_Q)
+            .and_then(|bytes| proto::validate_identity(&bytes).map(|_| bytes)) {
+            Ok(identity) => identity,
+            Err(error) => {
+                errors.push(format!("identidad {}: {error}", attempt + 1));
+                continue;
+            }
+        };
+        let _ = identity;
         let current = match proto::query(&mut *dev, &proto::CONFIG_Q) {
             Ok(config) => config,
             Err(error) => {
@@ -638,6 +647,8 @@ impl Worker {
     fn try_start(&mut self) -> Result<Live, String> {
         let mut dev = (self.opener)()?;
         let device_info = dev.diagnostic_info();
+        let identity = proto::query(&mut *dev, &proto::IDENTITY_Q)?;
+        proto::validate_identity(&identity)?;
         let base = proto::query(&mut *dev, &proto::CONFIG_Q)?;
         save_base(&self.dir, &base)?;
         let entered = proto::live_config(&base).and_then(|c| proto::write_config_verified(&mut *dev, &c));
