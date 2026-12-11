@@ -238,7 +238,7 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
     let kx=bw*0.5-0.55;let ky=-bh*0.5+0.34;
     cylinder(&mut tris,kx,ky,top+0.025,top+0.24,0.38,32);
     // Status window and three inset lenses on the upper-right deck.
-    let ix=bw*0.5-0.34;let iy=-0.34;
+    let ix=bw*0.5-1.12;let iy=-0.34;
     for i in 0..3 {
         let x=ix;let y=iy+i as f32*0.38;
         let color=match i {0=>[92.0,28.0,25.0],1=>[65.0,205.0,116.0],_=>[75.0,190.0,105.0]};
@@ -459,7 +459,8 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bo
     for key in keys {
         let (kx,ky,kwp,khp)=iso_key_bounds(key);
         let cx=(kx+kwp*0.5)/100.0*bw-bw*0.5;
-        let cy=(ky+khp*0.5)/100.0*bh-bh*0.5;
+        let mut cy=(ky+khp*0.5)/100.0*bh-bh*0.5;
+        if key.label=="Enter" { cy+=khp/100.0*bh*0.25; }
         if let Some((sx,sy,_))=project(camera(tilted(cx,cy,0.42),orbit),w,h,focal) {
             let px=rect.left()+sx/w as f32*rect.width();
             let py=rect.top()+sy/h as f32*rect.height();
@@ -473,7 +474,7 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bo
         }
     }
     for (i,label) in ["A","M","B"].iter().enumerate() {
-        let x=bw*0.5-0.34;let y=-0.34+i as f32*0.38;
+        let x=bw*0.5-1.12;let y=-0.34+i as f32*0.38;
         if let Some((sx,sy,_))=project(camera(tilted(x,y,0.05),orbit),w,h,focal) {
             let px=rect.left()+sx/w as f32*rect.width();
             let py=rect.top()+sy/h as f32*rect.height()-4.0;
@@ -496,6 +497,15 @@ mod tests {
         let top=project(V3{x:0.0,y:-1.0,z:25.0},300,200,250.0).unwrap();
         let bottom=project(V3{x:0.0,y:1.0,z:25.0},300,200,250.0).unwrap();
         assert!(top.1<100.0 && bottom.1>100.0, "la fila superior debe quedar arriba de la inferior");
+    }
+    #[test]
+    fn spanish_iso_enter_and_extra_key_have_distinct_positions() {
+        let enter=KeyInfo{label:"Enter".into(),off:0,x:79.299,y:52.212,w:11.853,h:16.372};
+        let extra=KeyInfo{label:"\\".into(),off:0,x:83.806,y:35.398,w:7.346,h:16.372};
+        let eb=iso_key_bounds(&enter);
+        let xb=iso_key_bounds(&extra);
+        assert_eq!(eb,(79.299,35.398,11.853,33.186));
+        assert_eq!(xb,(7.846,68.584,4.174,16.372));
     }
     #[test]
     fn rounded_chassis_has_smooth_perimeter() {
