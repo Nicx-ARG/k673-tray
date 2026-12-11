@@ -57,6 +57,7 @@ impl RawEntry {
     /// de CDevG5KB::EncodeKey. Los campos se conservan sin reinterpretarlos
     /// como nombres de tecla hasta validar la tabla completa.
     pub fn decode_known(self) -> KeyAction {
+        if self.is_empty() { return KeyAction::Empty; }
         let [kind, a, b, c] = self.0;
         match kind {
             0x00 => KeyAction::HidKey { modifier: a, vk2: b, vk1: c },
@@ -71,6 +72,7 @@ impl RawEntry {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyAction {
+    Empty,
     HidKey { modifier: u8, vk2: u8, vk1: u8 },
     Consumer { usage: u16 },
     Mouse { button: u8, mode: u8, parameter: u8 },
@@ -85,6 +87,7 @@ impl KeyAction {
     /// codificar desde una acción semántica porque no tiene interpretación.
     pub fn encode_known(self) -> Option<RawEntry> {
         let bytes = match self {
+            Self::Empty => [0x00, 0x00, 0x00, 0x00],
             Self::HidKey { modifier, vk2, vk1 } => [0x00, modifier, vk2, vk1],
             Self::Consumer { usage } => {
                 let [hi, lo] = usage.to_be_bytes();
@@ -100,6 +103,7 @@ impl KeyAction {
 
     pub fn description(self) -> String {
         match self {
+            Self::Empty => "Vacío".into(),
             Self::HidKey { modifier, vk2, vk1 } =>
                 format!("HID · mod {modifier:02X} · vk2 {vk2:02X} · vk1 {vk1:02X}"),
             Self::Consumer { usage } => format!("Consumer · usage {usage:04X}"),
@@ -275,6 +279,7 @@ mod tests {
 
     #[test]
     fn decodes_only_confirmed_encode_key_branches() {
+        assert_eq!(RawEntry([0; 4]).decode_known(), KeyAction::Empty);
         assert_eq!(RawEntry([0, 2, 0x1d, 0x04]).decode_known(),
             KeyAction::HidKey { modifier: 2, vk2: 0x1d, vk1: 0x04 });
         assert_eq!(RawEntry([2, 0, 0x00, 0xe9]).decode_known(),
@@ -301,6 +306,7 @@ mod tests {
             assert_eq!(raw.decode_known(), action);
             assert_eq!(action.encode_known(), Some(raw));
         }
+        assert_eq!(KeyAction::Empty.encode_known(), Some(RawEntry([0; 4])));
         assert_eq!(KeyAction::Raw([0x09, 0, 0, 1]).encode_known(), None);
     }
 
