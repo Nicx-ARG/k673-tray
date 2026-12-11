@@ -243,3 +243,10 @@ Las pruebas nuevas verifican:
 La misma firma de firmware se comprueba también antes de entrar al modo en vivo, antes de consultar la configuración para la recuperación manual y en cada intento de restauración, incluidas las reconexiones. Esto evita que un dispositivo distinto que comparta `258A:010C` reciba el parche de modo en vivo o una restauración automática.
 
 Antes de iniciar una nueva sesión, `ensure_no_pending_base` bloquea el inicio si queda un backup de una sesión anterior. También bloquea y conserva archivos `livebase.json` corruptos o ilegibles para impedir que se sobrescriba silenciosamente la única copia disponible. El botón Recuperar distingue ese caso y no borra el archivo.
+
+
+### Vista previa 3D nativa
+
+La vista previa principal usa `src/preview_3d.rs` y se dibuja dentro del rectángulo original de `draw_keyboard_canvas()` con `egui::Painter`. El backend de `eframe` sigue siendo `glow`, pero esta implementación evita introducir callbacks GL propios y recursos GPU externos: el teclado tiene 81 teclas y la proyección por caras ordenadas mantiene el coste acotado, sin tocar el motor QuickJS ni la salida HID. Las posiciones y dimensiones se toman de `Engine::keys()`, que se alimenta directamente de `K673.KEYS`; los RGB llegan desde `Shared::colors` por el flujo de vista previa existente.
+
+La carcasa incluye placa, laterales extruidos, tapas con bisel, perfil escalonado por fila y sombreado RGB. Arrastrar dentro del teclado rota la cámara con límites de inclinación; el doble clic restablece la orientación. El editor de mapa físico conserva su vista 2D interactiva.
