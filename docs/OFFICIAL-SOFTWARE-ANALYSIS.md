@@ -290,3 +290,10 @@ La decodificación parcial actual tiene dos garantías:
 - Para toda acción clasificada, `encode_known(decode_known(raw))` debe reconstruir exactamente el registro original. Los opcodes con campos incompatibles quedan como raw.
 
 Se agregaron pruebas de propiedad sobre combinaciones de opcodes y campos, además de casos malformados para evitar que un registro incompleto se interprete como una acción válida. Esto valida la consistencia interna del decodificador, no sustituye la confirmación física del firmware.
+
+
+## Validación de identidad antes del diagnóstico de keymap
+
+La consulta de matrices ahora exige que la respuesta de identidad sea exactamente `03 00 00 00 00 BA` antes de solicitar cualquiera de las cuatro capas. El VID/PID `258A:010C` por sí solo no identifica de forma inequívoca al K673SP. Si la firma difiere o la respuesta tiene otra longitud, el diagnóstico se detiene y no muestra matrices de un dispositivo no confirmado.
+
+La validación tiene pruebas para la firma esperada, una firma vecina distinta y una respuesta truncada. Esta barrera aplica al inspector de keymap; no habilita escrituras.
