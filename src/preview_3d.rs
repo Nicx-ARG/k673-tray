@@ -28,7 +28,7 @@ impl V3 {
     fn finite(self)->bool { self.x.is_finite()&&self.y.is_finite()&&self.z.is_finite() }
 }
 #[derive(Clone, Copy)]
-enum Material { Solid, Wood, Rubber, Metal, KeyTop, Glyph }
+enum Material { Solid, Wood, Rubber, Metal, KeyTop, Glyph, Shadow }
 #[derive(Clone, Copy)]
 struct Vertex { p:V3, c:[f32;3] }
 #[derive(Clone, Copy)]
@@ -207,8 +207,14 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
     let bottom=-0.48_f32;let top=0.015_f32;let plate=-0.115_f32;
     if table {
         let tz=bottom-0.005;
-        // Tablero completo, con canto visible y veta procedural aplicada en rasterización.
+        // Tablero completo, con veta precalculada en una textura pequeña.
         box_mesh_top_sides(&mut tris,-11.2,11.2,-7.1,7.1,tz-0.18,tz,[111.0,75.0,49.0],Material::Wood);
+        // Sombra de contacto suave bajo el teclado, independiente de la mesa.
+        let shadow_z=tz+0.001;
+        quad(&mut tris,[
+            tilted(-8.95,-4.10,shadow_z),tilted(8.95,-4.10,shadow_z),
+            tilted(8.95,4.10,shadow_z),tilted(-8.95,4.10,shadow_z)
+        ],[18.0,13.0,10.0],Material::Shadow);
         // Cuatro patas, unidas al tablero y extendidas hacia el suelo.
         for (x,y) in [(-9.8,-5.8),(9.8,-5.8),(-9.8,5.8),(9.8,5.8)] {
             box_mesh(&mut tris,x-0.34,x+0.34,y-0.34,y+0.34,tz-2.65,tz-0.16,[83.0,55.0,38.0],Material::Wood);
@@ -406,6 +412,20 @@ fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,
             // to the geometry while the camera orbits around the scene.
             let wx=(wa*tri.a.p.x*a.2+wb*tri.b.p.x*b.2+wc*tri.c.p.x*c.2)/denom;
             let wy=(wa*tri.a.p.y*a.2+wb*tri.b.p.y*b.2+wc*tri.c.p.y*c.2)/denom;
+            if matches!(tri.material,Material::Shadow) {
+                // Atenuación de contacto con caída exponencial alrededor del perímetro.
+                // El tablero se desplaza -2.8 en X al reservar espacio para el mouse.
+                let sx=wx+2.8;
+                let dx=(sx.abs()-8.05).max(0.0);
+                let dy=(wy.abs()-3.05).max(0.0);
+                let distance=(dx*dx+dy*dy).sqrt();
+                let alpha=0.25*(-distance*1.8).exp();
+                let o=idx*4;
+                for ch in 0..3 {
+                    color[o+ch]=(color[o+ch] as f32*(1.0-alpha)).round() as u8;
+                }
+                continue;
+            }
             let mut k=diffuse;
             let mut cval=base;
             if matches!(tri.material,Material::Wood) {
