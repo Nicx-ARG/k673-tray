@@ -32,6 +32,7 @@ Los presets siguen en JavaScript para compartir motor con otras interfaces. Engi
 - Al detener o salir se restaura y verifica esa configuración.
 - Abrir la app o cambiar la vista previa no debe escribir al teclado.
 - No modificar tamaños de reportes, offsets ni transacciones HID sin revisar la documentación del protocolo y los tests existentes.
+- `plan_keymap_write` solo construye tramas SetMatrix (0x03) en memoria para inspección y tests. Reutiliza provisionalmente la fragmentación observada en GetMatrix (0x83), pero no demuestra que el firmware acepte esos paquetes. No conectar este planificador a `Hid::send`, ni habilitar una acción de escritura, hasta verificar el formato con el driver oficial o una captura controlada y definir lectura posterior, comparación exacta y rollback.
 
 ## Audio y detección de graves
 
