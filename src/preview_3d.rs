@@ -327,7 +327,8 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bo
             project_camera(view_center,center,focal,margin).and_then(|(pos,depth)|{
                 if facing<0.20{return None;}
                 let size=(scale*0.105*CAMERA_DISTANCE/depth).clamp(5.5,11.5);
-                let text_rgb=if brightness>0.008{mix([255,255,248],rgb,0.76)}else if light_key{[45,49,56]}else{[202,207,215]};
+                let legend_base=if light_key{[48,52,59]}else{[190,195,203]};
+                let text_rgb=if brightness>0.008{mix(legend_base,rgb,0.10)}else{legend_base};
                 Some((pos,label.to_owned(),size,Color32::from_rgb(text_rgb[0],text_rgb[1],text_rgb[2])))
             })
         }else{None};
