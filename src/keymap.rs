@@ -320,6 +320,38 @@ mod tests {
     }
 
     #[test]
+    fn decoder_encoder_pair_is_lossless_for_every_confirmed_pattern() {
+        let samples = [0x00, 0x01, 0x02, 0x03, 0x08, 0x09, 0x7f, 0xff];
+        for kind in 0u8..=u8::MAX {
+            for a in samples {
+                for b in samples {
+                    for c in samples {
+                        let raw = RawEntry([kind, a, b, c]);
+                        match raw.decode_known() {
+                            KeyAction::Raw(bytes) => assert_eq!(bytes, raw.0),
+                            action => assert_eq!(action.encode_known(), Some(raw),
+                                "el registro confirmado debe reconstruirse: {:02X?}", raw.0),
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn malformed_known_opcodes_remain_raw_instead_of_being_guessed() {
+        for raw in [
+            RawEntry([0x02, 0x01, 0x00, 0xe9]),
+            RawEntry([0x08, 0x01, 0x00, 0x00]),
+            RawEntry([0x08, 0x00, 0x01, 0x00]),
+            RawEntry([0x09, 0x01, 0x07, 0x04]),
+        ] {
+            assert_eq!(raw.decode_known(), KeyAction::Raw(raw.0));
+            assert_eq!(raw.decode_known().encode_known(), None);
+        }
+    }
+
+    #[test]
     fn draft_file_validates_version_layer_length_and_hex_integrity() {
         let entries = vec![RawEntry([0, 0, 0, 4]), RawEntry([0x77, 1, 2, 3])];
         let draft = KeymapDraftFile::new(2, &entries, &entries);
