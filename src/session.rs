@@ -978,6 +978,7 @@ impl Worker {
             // de 504 bytes si el firmware solo devuelve el bloque observado.
             // Todas las consultas son de solo lectura; no se escribe keymap.
             let identity = proto::query(&mut *dev, &proto::IDENTITY_Q)?;
+            proto::validate_identity(&identity)?;
             let layers = (0..proto::KEYMAP_LAYER_COUNT)
                 .map(|layer| (layer, proto::query_keymap_reply(&mut *dev, layer)))
                 .collect::<Vec<_>>();
