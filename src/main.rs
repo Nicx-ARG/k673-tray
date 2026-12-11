@@ -5,6 +5,7 @@ mod engine;
 mod hidio;
 mod keymap;
 mod proto;
+mod preview_3d;
 #[cfg(target_os = "windows")]
 mod raw_input;
 mod session;
@@ -1005,6 +1006,12 @@ fn draw_keyboard_canvas(
     ignored_keys: Option<&mut Vec<String>>,
     palette: ThemePalette,
 ) {
+    if ignored_keys.is_none() {
+        if let Some(colors) = led_colors {
+            preview_3d::draw(ui, rect, keys, colors);
+            return;
+        }
+    }
     let mut ignored_keys = ignored_keys;
     let board_width_limit = (rect.width() - 28.0).max(120.0);
     let board_height_limit = (rect.height() - 28.0).max(60.0);
