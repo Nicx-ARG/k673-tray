@@ -7,7 +7,7 @@ use crate::engine::KeyInfo;
 const NEAR_Z: f32 = 0.25;
 const CAMERA_DISTANCE: f32 = 25.0;
 const TILT: f32 = 0.1051; // ~6 grados, parte trasera elevada respecto del frente.
-const ROUND_SEGMENTS: usize = 8;
+const ROUND_SEGMENTS: usize = 12;
 
 #[derive(Clone, Copy)]
 struct Orbit { yaw: f32, pitch: f32, zoom: f32 }
@@ -47,6 +47,20 @@ fn project_camera(v:V3,center:Pos2,focal:f32,margin:Rect)->Option<(Pos2,f32)> {
     if !x.is_finite()||!y.is_finite(){return None;}
     let p=Pos2::new(x,y);
     margin.contains(p).then_some((p,v.z))
+}
+fn point_in_polygon(point:Pos2,polygon:&[Pos2])->bool {
+    if polygon.len()<3{return false;}
+    let mut inside=false;
+    let mut j=polygon.len()-1;
+    for i in 0..polygon.len(){
+        let a=polygon[i];let b=polygon[j];
+        if (a.y>point.y)!=(b.y>point.y)
+            && point.x<(b.x-a.x)*(point.y-a.y)/(b.y-a.y).abs().max(1.0e-6)*((b.y-a.y).signum())+a.x {
+            inside=!inside;
+        }
+        j=i;
+    }
+    inside
 }
 fn signed_area(points:&[Pos2])->f32 {
     if points.len()<3{return 0.0;}
@@ -139,7 +153,7 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bo
     else if response.dragged_by(egui::PointerButton::Primary) {
         let delta=response.drag_delta();
         orbit.yaw=(orbit.yaw+delta.x*0.0055).rem_euclid(std::f32::consts::TAU);
-        orbit.pitch=(orbit.pitch+delta.y*0.0045).clamp(-0.10,3.24);
+        orbit.pitch=(orbit.pitch+delta.y*0.0045).clamp(0.22,1.48);
     }
     ui.ctx().data_mut(|d|d.insert_temp(id,orbit));
     if response.hovered(){
@@ -259,6 +273,7 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bo
     let mut glows:Vec<Face>=Vec::with_capacity(keys.len()*2);
     let mut key_faces:Vec<Face>=Vec::with_capacity(keys.len()*5);
     let mut key_labels:Vec<(f32,Pos2,String,f32,Color32)>=Vec::with_capacity(keys.len());
+    let mut key_occluders:Vec<(f32,Vec<Pos2>)>=Vec::with_capacity(keys.len());
     for (index,key) in keys.iter().enumerate() {
         let rgb=colors.get(index).copied().unwrap_or([0,0,0]);
         let brightness=rgb[0].max(rgb[1]).max(rgb[2]) as f32/255.0;
@@ -290,6 +305,9 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bo
             add_face(&mut sides,&side,base_color,Color32::from_rgb(20,22,26),orbit,center,focal,margin);
         }
         let top_face=orient_outward(top.to_vec(),tilted(cx,cy,z_top-0.02));
+        let projected_top:Option<Vec<Pos2>>=top.iter().map(|v|project_camera(camera_space(*v,orbit),center,focal,margin).map(|p|p.0)).collect();
+        let key_depth=camera_space(center_of(&bottom),orbit).z;
+        if let Some(poly)=projected_top { key_occluders.push((key_depth,poly)); }
         let light_key=is_light_key(&key.label);
         let material=if light_key {[158,164,173]}else{[36,40,47]};
         let top_rgb=if brightness>0.008 {mix(material,rgb,0.36)}else{material};
@@ -332,9 +350,15 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bo
     draw_faces(&painter,&mut glows);
     draw_faces(&painter,&mut key_faces);
     key_labels.sort_by(|a,b|b.0.total_cmp(&a.0));
-    for (_,pos,text,size,color) in key_labels {
-        painter.text(pos+Vec2::new(0.0,0.45),Align2::CENTER_CENTER,&text,FontId::proportional(size),Color32::from_black_alpha(105));
-        painter.text(pos,Align2::CENTER_CENTER,text,FontId::proportional(size),color);
+    for (depth,pos,text,size,color) in key_labels {
+        // Una leyenda no puede flotar por encima de una tecla más cercana.
+        let occluded=key_occluders.iter().any(|(other_depth,poly)|{
+            *other_depth+0.015<depth && point_in_polygon(pos,poly)
+        });
+        if !occluded {
+            painter.text(pos+Vec2::new(0.0,0.45),Align2::CENTER_CENTER,&text,FontId::proportional(size),Color32::from_black_alpha(105));
+            painter.text(pos,Align2::CENTER_CENTER,text,FontId::proportional(size),color);
+        }
     }
     painter.text(Pos2::new(rect.left()+12.0,rect.bottom()-10.0),Align2::LEFT_BOTTOM,
         "ARRASTRAR · ORBITAR     RUEDA · ZOOM     DOBLE CLIC · RESTABLECER",FontId::proportional(9.0),
