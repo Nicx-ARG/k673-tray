@@ -51,7 +51,7 @@ fn camera(v:V3,o:Orbit)->V3 {
 fn project(v:V3,w:usize,h:usize,focal:f32)->Option<(f32,f32,f32)> {
     if !v.finite()||v.z<NEAR_Z { return None; }
     let x=w as f32*0.5+v.x*focal/v.z;
-    let y=h as f32*0.5-v.y*focal/v.z;
+    let y=h as f32*0.5+v.y*focal/v.z;
     (x.is_finite()&&y.is_finite()).then_some((x,y,1.0/v.z))
 }
 fn push_tri(out:&mut Vec<Triangle>,a:V3,b:V3,c:V3,color:[f32;3],material:Material) {
@@ -123,7 +123,15 @@ fn label_for(s:&str)->&str {
     match s {"Backspace"=>"BS","CapsLock"=>"CAP","Insert"=>"INS","Delete"=>"DEL",
         "LShift"|"RShift"=>"SH","LCtrl"|"RCtrl"=>"CT","LWin"=>"WIN","LAlt"|"RAlt"=>"AL",
         "Left"=>"<","Right"=>">","Up"=>"^","Down"=>"v","PgUp"=>"PU","PgDn"=>"PD",
-        "Space"=>"",_=>s}
+        "\\"=>"< >", "Space"=>"",_=>s}
+}
+fn iso_key_bounds(key:&KeyInfo)->(f32,f32,f32,f32) {
+    match key.label.as_str() {
+        "Enter" => (key.x,35.398,key.w,29.0),
+        "\\" => (7.846,68.584,4.174,key.h),
+        "LShift" => (key.x,key.y,7.346,key.h),
+        _ => (key.x,key.y,key.w,key.h),
+    }
 }
 fn glyph(c:char)->[u8;7] {
     match c.to_ascii_uppercase() {
@@ -225,32 +233,54 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
     }
     // Keycaps, all faces enter the same z-buffer. The labels are tiny polygons lying on each top.
     for (i,key) in keys.iter().enumerate() {
-        let cx=(key.x+key.w*0.5)/100.0*bw-bw*0.5;
-        let cy=(key.y+key.h*0.5)/100.0*bh-bh*0.5;
-        let kw=key.w/100.0*bw;let kh=key.h/100.0*bh;
+        let (kx,ky,kwp,khp)=iso_key_bounds(key);
+        let cx=(kx+kwp*0.5)/100.0*bw-bw*0.5;
+        let cy=(ky+khp*0.5)/100.0*bh-bh*0.5;
+        let kw=kwp/100.0*bw;let kh=khp/100.0*bh;
         if !cx.is_finite()||!cy.is_finite()||kw<=0.0||kh<=0.0||kw>5.0||kh>3.0 {continue;}
         let row=(key.y/20.0).floor().clamp(0.0,4.0) as usize;
         let height=[0.34,0.37,0.40,0.43,0.45][row];
         let zb=plate+0.035;let zt=zb+height;
         let inset=(0.075_f32).min(kw*0.13).min(kh*0.13);
-        let b=[tilted(cx-kw*0.5,cy-kh*0.5,zb),tilted(cx+kw*0.5,cy-kh*0.5,zb),
-            tilted(cx+kw*0.5,cy+kh*0.5,zb),tilted(cx-kw*0.5,cy+kh*0.5,zb)];
-        let t=[tilted(cx-kw*0.5+inset,cy-kh*0.5+inset,zt),tilted(cx+kw*0.5-inset,cy-kh*0.5+inset,zt),
-            tilted(cx+kw*0.5-inset,cy+kh*0.5-inset,zt),tilted(cx-kw*0.5+inset,cy+kh*0.5-inset,zt)];
-        for s in 0..4 {
-            let n=(s+1)%4;
-            let factor=[0.56,0.40,0.32,0.49][s];
-            quad(&mut tris,[b[s],b[n],t[n],t[s]],shade([43.0,48.0,57.0],factor),Material::Solid);
-        }
         let led=colors.get(i).copied().unwrap_or([0,0,0]);
+        let (b,t,top_center)=if key.label=="Enter" {
+            // ISO Enter: barra superior completa y pata inferior a la derecha.
+            let x0=cx-kw*0.5; let x1=cx+kw*0.5;
+            let y0=cy-kh*0.5; let y1=cy+kh*0.5;
+            let xm=x0+kw*0.5; let ym=cy;
+            let base_pts=[(x0,y0),(x1,y0),(x1,y1),(xm,y1),(xm,ym),(x0,ym)];
+            let top_pts=[(x0+inset,y0+inset),(x1-inset,y0+inset),(x1-inset,y1-inset),
+                (xm+inset,y1-inset),(xm+inset,ym-inset),(x0+inset,ym-inset)];
+            let base:Vec<V3>=base_pts.iter().map(|(x,y)|tilted(*x,*y,zb)).collect();
+            let top:Vec<V3>=top_pts.iter().map(|(x,y)|tilted(*x,*y,zt)).collect();
+            for side in 0..6 {
+                let next=(side+1)%6;
+                quad(&mut tris,[base[side],base[next],top[next],top[side]],
+                    shade([43.0,48.0,57.0],[0.56,0.40,0.32,0.49,0.40,0.56][side]),Material::Solid);
+            }
+            for n in 1..5 { push_tri(&mut tris,top[0],top[n],top[n+1],[158.0,164.0,172.0],Material::KeyTop); }
+            (base,top,(cx,cy-kh*0.25))
+        } else {
+            let b=[tilted(cx-kw*0.5,cy-kh*0.5,zb),tilted(cx+kw*0.5,cy-kh*0.5,zb),
+                tilted(cx+kw*0.5,cy+kh*0.5,zb),tilted(cx-kw*0.5,cy+kh*0.5,zb)];
+            let t=[tilted(cx-kw*0.5+inset,cy-kh*0.5+inset,zt),tilted(cx+kw*0.5-inset,cy-kh*0.5+inset,zt),
+                tilted(cx+kw*0.5-inset,cy+kh*0.5-inset,zt),tilted(cx-kw*0.5+inset,cy+kh*0.5-inset,zt)];
+            for side in 0..4 {
+                let n=(side+1)%4;
+                let factor=[0.56,0.40,0.32,0.49][side];
+                quad(&mut tris,[b[side],b[n],t[n],t[side]],shade([43.0,48.0,57.0],factor),Material::Solid);
+            }
+            (b.to_vec(),t.to_vec(),(cx,cy))
+        };
         let power=led[0].max(led[1]).max(led[2]) as f32/255.0;
         let light_key=key.label.chars().count()==1&&key.label.chars().next().unwrap_or(' ').is_ascii_alphanumeric()
             || matches!(key.label.as_str(),"Esc"|"Space"|"Left"|"Right"|"Up"|"Down"|"F1"|"F2"|"F3"|"F4"|"F9"|"F10"|"F11"|"F12");
         let base=if light_key {[158.0,164.0,172.0]}else{[37.0,41.0,48.0]};
         let rgb_led=[led[0] as f32,led[1] as f32,led[2] as f32];
         let emission=if power>0.008 {mix(base,rgb_led,(0.14+power.sqrt()*0.36).min(0.52))}else{base};
-        quad(&mut tris,t,emission,Material::KeyTop);
-        add_key_label(&mut tris,cx,cy,kw,kh,zt,label_for(&key.label),if light_key {[43.0,47.0,54.0]}else{[210.0,214.0,220.0]});
+        if key.label!="Enter" { quad(&mut tris,[t[0],t[1],t[2],t[3]],emission,Material::KeyTop); }
+        let (lx,ly)=top_center;
+        add_key_label(&mut tris,lx,ly,kw,if key.label=="Enter"{kh*0.48}else{kh},zt,label_for(&key.label),if light_key {[43.0,47.0,54.0]}else{[210.0,214.0,220.0]});
         if power>0.012 {emitters.push((tilted(cx,cy,zb+0.08),rgb_led,power,kw.max(kh)*0.95));}
     }
     (tris,emitters)
@@ -322,13 +352,16 @@ fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,
     // Screen-space gaussian emission is additive and smoothly decays, unlike polygon halos.
     for (world,rgb,power,radius) in emitters {
         let Some((cx,cy,_))=project(camera(*world,orbit),w,h,focal) else {continue;};
-        let r=(radius*focal/(CAMERA_DISTANCE-camera(*world,orbit).z+CAMERA_DISTANCE)).clamp(3.0,30.0);
-        let reach=(r*3.1).ceil() as i32;
+        // El radio parte del tamaño proyectado de la tecla, pero el halo
+        // debe ser un acento compacto, no una nube de varias teclas de ancho.
+        let projected=radius*focal/(CAMERA_DISTANCE-camera(*world,orbit).z+CAMERA_DISTANCE);
+        let r=(projected*0.20).clamp(1.6,7.5);
+        let reach=(r*2.6).ceil() as i32;
         for py in (cy as i32-reach).max(0)..=(cy as i32+reach).min(h as i32-1) {
             for px in (cx as i32-reach).max(0)..=(cx as i32+reach).min(w as i32-1) {
                 let d2=((px as f32+0.5-cx).powi(2)+(py as f32+0.5-cy).powi(2))/(r*r);
-                let fall=(-d2*1.65).exp();
-                let amount=power*fall*0.28;
+                let fall=(-d2*2.6).exp();
+                let amount=power*fall*0.34;
                 let o=(py as usize*w+px as usize)*4;
                 for ch in 0..3 {color[o+ch]=(color[o+ch] as f32+rgb[ch]*amount).clamp(0.0,255.0) as u8;}
             }
@@ -372,6 +405,9 @@ mod tests {
     fn camera_projection_is_finite_and_rejects_near_plane() {
         assert!(project(V3{x:0.0,y:0.0,z:0.1},300,200,250.0).is_none());
         assert!(project(V3{x:1.0,y:-1.0,z:25.0},300,200,250.0).is_some());
+        let top=project(V3{x:0.0,y:-1.0,z:25.0},300,200,250.0).unwrap();
+        let bottom=project(V3{x:0.0,y:1.0,z:25.0},300,200,250.0).unwrap();
+        assert!(top.1<100.0 && bottom.1>100.0, "la fila superior debe quedar arriba de la inferior");
     }
     #[test]
     fn rounded_chassis_has_smooth_perimeter() {
