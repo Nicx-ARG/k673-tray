@@ -7,7 +7,7 @@ use crate::engine::KeyInfo;
 const NEAR_Z: f32 = 0.25;
 const CAMERA_DISTANCE: f32 = 25.0;
 const TILT: f32 = 0.1051; // ~6 grados, parte trasera elevada respecto del frente.
-const ROUND_SEGMENTS: usize = 12;
+const ROUND_SEGMENTS: usize = 16;
 
 #[derive(Clone, Copy)]
 struct Orbit { yaw: f32, pitch: f32, zoom: f32 }
@@ -169,8 +169,8 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bo
     painter.rect_filled(rect,8.0,Color32::from_rgb(9,13,14));
     let glow_center=Pos2::new(rect.center().x,rect.center().y+rect.height()*0.025);
     let max_radius=rect.width().max(rect.height())*0.72;
-    for i in (0..12).rev(){
-        let t=i as f32/11.0;
+    for i in (0..24).rev(){
+        let t=i as f32/23.0;
         painter.circle_filled(glow_center,max_radius*(0.20+t*0.80),Color32::from_rgba_unmultiplied(34,57,49,(2.0+(1.0-t)*5.0) as u8));
     }
     let board_w=15.5_f32;
@@ -239,13 +239,13 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bo
     let knob_base=z_top+0.035;
     let knob_top=knob_base+0.19;
     let mut ring_bottom=Vec::new();let mut ring_top=Vec::new();
-    for i in 0..24 {
-        let a=i as f32*std::f32::consts::TAU/24.0;
+    for i in 0..16 {
+        let a=i as f32*std::f32::consts::TAU/16.0;
         ring_bottom.push(tilted(knob_x+knob_r*a.cos(),knob_y+knob_r*a.sin(),knob_base));
         ring_top.push(tilted(knob_x+(knob_r-0.035)*a.cos(),knob_y+(knob_r-0.035)*a.sin(),knob_top));
     }
-    for i in 0..24 {
-        let j=(i+1)%24;
+    for i in 0..16 {
+        let j=(i+1)%16;
         let face=orient_outward(vec![ring_bottom[i],ring_bottom[j],ring_top[j],ring_top[i]],tilted(knob_x,knob_y,(knob_base+knob_top)*0.5));
         let metal=if i%6==0{[116,123,132]}else if i%3==0{[76,82,91]}else{[35,39,46]};
         add_face(&mut body,&face,Color32::from_rgb(metal[0],metal[1],metal[2]),Color32::from_rgb(16,18,22),orbit,center,focal,margin);
@@ -310,7 +310,7 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bo
         if let Some(poly)=projected_top { key_occluders.push((key_depth,poly)); }
         let light_key=is_light_key(&key.label);
         let material=if light_key {[158,164,173]}else{[36,40,47]};
-        let top_rgb=if brightness>0.008 {mix(material,rgb,0.36)}else{material};
+        let top_rgb=if brightness>0.008 {mix(material,rgb,0.28+brightness*0.50)}else{material};
         let top_color=Color32::from_rgb(top_rgb[0],top_rgb[1],top_rgb[2]);
         let mut faces=sides;
         add_face(&mut faces,&top_face,top_color,Color32::from_rgb(112,117,126),orbit,center,focal,margin);
@@ -383,6 +383,12 @@ mod tests {
         assert!(project_camera(V3{x:1.0,y:1.0,z:NEAR_Z-0.001},center,400.0,bounds).is_none());
         assert!(project_camera(V3{x:1000.0,y:1.0,z:1.0},center,400.0,bounds).is_none());
         assert!(project_camera(V3{x:0.01,y:0.01,z:NEAR_Z},center,400.0,bounds).is_some());
+    }
+    #[test]
+    fn point_in_polygon_detects_keycap_occlusion(){
+        let polygon=[Pos2::new(0.0,0.0),Pos2::new(10.0,0.0),Pos2::new(10.0,10.0),Pos2::new(0.0,10.0)];
+        assert!(point_in_polygon(Pos2::new(5.0,5.0),&polygon));
+        assert!(!point_in_polygon(Pos2::new(15.0,5.0),&polygon));
     }
     #[test]
     fn rounded_case_perimeter_is_closed_and_finite(){
