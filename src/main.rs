@@ -412,6 +412,7 @@ struct App {
     update_downloaded: Option<PathBuf>,
     window_hidden: bool,
     settings_open: bool,
+    keymap_open: bool,
     selected_keymap_layer: usize,
     selected_keymap_entry: usize,
     keymap_draft_layer: Option<usize>,
@@ -1316,7 +1317,7 @@ impl App {
         let applied_theme = format!("{}:{}", s.theme, s.glass_mode);
         Ok(App {
             sent:s.clone(), s, shared, tx, handle:Some(handle), presets, keys, dir,
-            pending, last_status:String::new(), window_hidden:false, settings_open:false, selected_keymap_layer:0, selected_keymap_entry:0, keymap_draft_layer:None, keymap_draft:Vec::new(), keymap_undo:Vec::new(), keymap_redo:Vec::new(), keymap_original:Vec::new(), keymap_saved:Vec::new(), keymap_draft_status:String::new(), scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None, preview_height_drag:None, applied_theme, last_preview_ping:Instant::now(),
+            pending, last_status:String::new(), window_hidden:false, settings_open:false, keymap_open:false, selected_keymap_layer:0, selected_keymap_entry:0, keymap_draft_layer:None, keymap_draft:Vec::new(), keymap_undo:Vec::new(), keymap_redo:Vec::new(), keymap_original:Vec::new(), keymap_saved:Vec::new(), keymap_draft_status:String::new(), scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None, preview_height_drag:None, applied_theme, last_preview_ping:Instant::now(),
             ui_perf_since:Instant::now(), ui_perf_frames:0, ui_perf_total_ns:0, ui_perf_max_ns:0,
             update_tx, update_rx, update_busy:false, update_status:String::new(),
             update_available:None, update_downloaded:None,
@@ -1559,124 +1560,12 @@ impl App {
         });
     }
 
-    fn app_settings_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, running: bool, keymap_layers: &[Option<Vec<u8>>]) {
-        let content_width = ui.available_width().min(1060.0);
-        let side_space = ((ui.available_width() - content_width) * 0.5).max(0.0);
+    fn keymap_panel(&mut self, ui: &mut egui::Ui, running: bool, keymap_layers: &[Option<Vec<u8>>]) {
         let keyboard_keys = self.keys.clone();
         let palette = self.palette();
-        let content_height = ui.available_height();
-
-        ui.horizontal(|row| {
-            row.add_space(side_space);
-            row.allocate_ui_with_layout(
-                Vec2::new(content_width, content_height),
-                Layout::top_down(Align::Min),
-                |content| {
-                    content.spacing_mut().item_spacing.x = 16.0;
-                    content.columns(2, |columns| {
-                        let (left_column, right_column) = columns.split_at_mut(1);
-                        let appearance = &mut left_column[0];
-                        let system = &mut right_column[0];
-
-                        card(appearance, |ui| {
-                            ui.label(RichText::new("Escala de interfaz").size(15.0).strong().color(palette.text));
-                            ui.horizontal(|ui| {
-                                let value_width = 54.0;
-                                let reset_width = 78.0;
-                                let slider_width = (ui.available_width() - value_width - reset_width - 18.0).max(80.0);
-                                let scale_response = ui.add_sized(
-                                    [slider_width, 22.0],
-                                    Slider::new(&mut self.s.ui_scale, 75..=150)
-                                        .show_value(false)
-                                        .trailing_fill(true),
-                                );
-                                self.scale_dragging = scale_response.dragged();
-                                ui.add_sized(
-                                    [value_width, 22.0],
-                                    egui::Label::new(
-                                        RichText::new(format!("{} %", self.s.ui_scale))
-                                            .size(11.5)
-                                            .monospace()
-                                            .color(palette.text),
-                                    ),
-                                );
-                                if ui.add_sized([reset_width, 26.0], Button::new("Restablecer"))
-                                    .on_hover_text("Volver al 100 %")
-                                    .clicked()
-                                {
-                                    self.s.ui_scale = 100;
-                                }
-                            });
-                            ui.label(
-                                RichText::new("También podés mantener Ctrl y mover la rueda del mouse.")
-                                    .size(11.0)
-                                    .color(palette.muted),
-                            );
-                        });
-                        appearance.add_space(10.0);
-
-                        card(appearance, |ui| {
-                            ui.label(RichText::new("Rendimiento y movimiento").size(15.0).strong().color(palette.text));
-                            slider_row!(ui, "Frecuencia de la vista previa", &mut self.s.preview_fps, 8..=30, "FPS", palette);
-                            ui.checkbox(&mut self.s.reduce_animations, "Reducir animaciones de la interfaz");
-                            ui.label(
-                                RichText::new("Reduce transiciones de la interfaz, sin alterar la frecuencia del modo en vivo.")
-                                    .size(11.0)
-                                    .color(palette.muted),
-                            );
-                        });
-                        appearance.add_space(10.0);
-
-                        card(appearance, |ui| {
-                            ui.label(RichText::new("Vista previa del teclado").size(15.0).strong().color(palette.text));
-                            ui.checkbox(&mut self.s.preview_3d, "Usar vista 3D");
-                            ui.add_enabled_ui(self.s.preview_3d, |ui| {
-                                ui.checkbox(&mut self.s.preview_table, "Mostrar una mesa debajo del teclado");
-                            });
-                            ui.label(RichText::new("La vista 2D clásica sigue disponible y no modifica los efectos RGB.").size(11.0).color(palette.muted));
-                        });
-                        appearance.add_space(10.0);
-
-                        card(appearance, |ui| {
-                            ui.label(RichText::new("Tema visual").size(15.0).strong().color(palette.text));
-                            egui::ComboBox::from_id_salt("app_theme")
-                                .width(240.0)
-                                .height(250.0)
-                                .selected_text(theme_label(&self.s.theme))
-                                .show_ui(ui, |ui| {
-                                    egui::ScrollArea::vertical().max_height(250.0).auto_shrink([false, false]).show(ui, |ui| {
-                                        ui.label(RichText::new("OSCUROS").size(9.0).strong().color(palette.muted));
-                                        ui.selectable_value(&mut self.s.theme, "carbon".into(), "Carbón");
-                                        ui.selectable_value(&mut self.s.theme, "noche".into(), "Noche");
-                                        ui.selectable_value(&mut self.s.theme, "obsidiana".into(), "Obsidiana");
-                                        ui.selectable_value(&mut self.s.theme, "petroleo".into(), "Petróleo");
-                                        ui.selectable_value(&mut self.s.theme, "bosque".into(), "Bosque");
-                                        ui.selectable_value(&mut self.s.theme, "borgona".into(), "Borgoña");
-                                        ui.selectable_value(&mut self.s.theme, "cobre".into(), "Cobre");
-                                        ui.selectable_value(&mut self.s.theme, "pizarra".into(), "Pizarra");
-                                        ui.selectable_value(&mut self.s.theme, "grafito".into(), "Grafito");
-                                        ui.separator();
-                                        ui.label(RichText::new("CLAROS").size(9.0).strong().color(palette.muted));
-                                        ui.selectable_value(&mut self.s.theme, "papel".into(), "Papel");
-                                        ui.selectable_value(&mut self.s.theme, "arena".into(), "Arena");
-                                        ui.selectable_value(&mut self.s.theme, "salvia".into(), "Salvia");
-                                        ui.selectable_value(&mut self.s.theme, "lavanda".into(), "Lavanda");
-                                        ui.selectable_value(&mut self.s.theme, "rosa".into(), "Rosa antiguo");
-                                        ui.selectable_value(&mut self.s.theme, "celadon".into(), "Celadón");
-                                        ui.selectable_value(&mut self.s.theme, "hielo".into(), "Hielo");
-                                        ui.selectable_value(&mut self.s.theme, "marfil".into(), "Marfil");
-                                    });
-                                });
-                            ui.label(
-                                RichText::new("La apariencia no altera los colores de los efectos.")
-                                    .size(11.0)
-                                    .color(palette.muted),
-                            );
-                        });
-                        appearance.add_space(10.0);
-
-                        card(system, |ui| {
-                            ui.label(RichText::new("Configuración del teclado").size(15.0).strong().color(palette.text));
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            card(ui, |ui| {
+                            ui.label(RichText::new("Editor de remapeo").size(18.0).strong().color(palette.text));
                             ui.label(RichText::new("Comprobar remapeo de teclas").size(13.0).strong().color(palette.text));
                             ui.label(RichText::new("Consulta las cuatro capas del firmware por USB (Base, Fn1, Fn2 y Tap). Es una prueba de lectura: no cambia ninguna tecla ni guarda nada en el teclado.").size(11.0).color(palette.muted));
                             let has_unsaved = self.keymap_draft.iter().zip(&self.keymap_saved)
@@ -1872,6 +1761,125 @@ impl App {
                             }
                             ui.label(RichText::new("Editor de borradores en memoria. Los bytes se pueden inspeccionar y guardar como JSON local, pero nunca se escriben en el teclado.").size(10.5).color(palette.muted));
                         });
+        });
+    }
+
+    fn app_settings_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, running: bool, keymap_layers: &[Option<Vec<u8>>]) {
+        let content_width = ui.available_width().min(1060.0);
+        let side_space = ((ui.available_width() - content_width) * 0.5).max(0.0);
+        let keyboard_keys = self.keys.clone();
+        let palette = self.palette();
+        let content_height = ui.available_height();
+
+        ui.horizontal(|row| {
+            row.add_space(side_space);
+            row.allocate_ui_with_layout(
+                Vec2::new(content_width, content_height),
+                Layout::top_down(Align::Min),
+                |content| {
+                    content.spacing_mut().item_spacing.x = 16.0;
+                    content.columns(2, |columns| {
+                        let (left_column, right_column) = columns.split_at_mut(1);
+                        let appearance = &mut left_column[0];
+                        let system = &mut right_column[0];
+
+                        card(appearance, |ui| {
+                            ui.label(RichText::new("Escala de interfaz").size(15.0).strong().color(palette.text));
+                            ui.horizontal(|ui| {
+                                let value_width = 54.0;
+                                let reset_width = 78.0;
+                                let slider_width = (ui.available_width() - value_width - reset_width - 18.0).max(80.0);
+                                let scale_response = ui.add_sized(
+                                    [slider_width, 22.0],
+                                    Slider::new(&mut self.s.ui_scale, 75..=150)
+                                        .show_value(false)
+                                        .trailing_fill(true),
+                                );
+                                self.scale_dragging = scale_response.dragged();
+                                ui.add_sized(
+                                    [value_width, 22.0],
+                                    egui::Label::new(
+                                        RichText::new(format!("{} %", self.s.ui_scale))
+                                            .size(11.5)
+                                            .monospace()
+                                            .color(palette.text),
+                                    ),
+                                );
+                                if ui.add_sized([reset_width, 26.0], Button::new("Restablecer"))
+                                    .on_hover_text("Volver al 100 %")
+                                    .clicked()
+                                {
+                                    self.s.ui_scale = 100;
+                                }
+                            });
+                            ui.label(
+                                RichText::new("También podés mantener Ctrl y mover la rueda del mouse.")
+                                    .size(11.0)
+                                    .color(palette.muted),
+                            );
+                        });
+                        appearance.add_space(10.0);
+
+                        card(appearance, |ui| {
+                            ui.label(RichText::new("Rendimiento y movimiento").size(15.0).strong().color(palette.text));
+                            slider_row!(ui, "Frecuencia de la vista previa", &mut self.s.preview_fps, 8..=30, "FPS", palette);
+                            ui.checkbox(&mut self.s.reduce_animations, "Reducir animaciones de la interfaz");
+                            ui.label(
+                                RichText::new("Reduce transiciones de la interfaz, sin alterar la frecuencia del modo en vivo.")
+                                    .size(11.0)
+                                    .color(palette.muted),
+                            );
+                        });
+                        appearance.add_space(10.0);
+
+                        card(appearance, |ui| {
+                            ui.label(RichText::new("Vista previa del teclado").size(15.0).strong().color(palette.text));
+                            ui.checkbox(&mut self.s.preview_3d, "Usar vista 3D");
+                            ui.add_enabled_ui(self.s.preview_3d, |ui| {
+                                ui.checkbox(&mut self.s.preview_table, "Mostrar una mesa debajo del teclado");
+                            });
+                            ui.label(RichText::new("La vista 2D clásica sigue disponible y no modifica los efectos RGB.").size(11.0).color(palette.muted));
+                        });
+                        appearance.add_space(10.0);
+
+                        card(appearance, |ui| {
+                            ui.label(RichText::new("Tema visual").size(15.0).strong().color(palette.text));
+                            egui::ComboBox::from_id_salt("app_theme")
+                                .width(240.0)
+                                .height(250.0)
+                                .selected_text(theme_label(&self.s.theme))
+                                .show_ui(ui, |ui| {
+                                    egui::ScrollArea::vertical().max_height(250.0).auto_shrink([false, false]).show(ui, |ui| {
+                                        ui.label(RichText::new("OSCUROS").size(9.0).strong().color(palette.muted));
+                                        ui.selectable_value(&mut self.s.theme, "carbon".into(), "Carbón");
+                                        ui.selectable_value(&mut self.s.theme, "noche".into(), "Noche");
+                                        ui.selectable_value(&mut self.s.theme, "obsidiana".into(), "Obsidiana");
+                                        ui.selectable_value(&mut self.s.theme, "petroleo".into(), "Petróleo");
+                                        ui.selectable_value(&mut self.s.theme, "bosque".into(), "Bosque");
+                                        ui.selectable_value(&mut self.s.theme, "borgona".into(), "Borgoña");
+                                        ui.selectable_value(&mut self.s.theme, "cobre".into(), "Cobre");
+                                        ui.selectable_value(&mut self.s.theme, "pizarra".into(), "Pizarra");
+                                        ui.selectable_value(&mut self.s.theme, "grafito".into(), "Grafito");
+                                        ui.separator();
+                                        ui.label(RichText::new("CLAROS").size(9.0).strong().color(palette.muted));
+                                        ui.selectable_value(&mut self.s.theme, "papel".into(), "Papel");
+                                        ui.selectable_value(&mut self.s.theme, "arena".into(), "Arena");
+                                        ui.selectable_value(&mut self.s.theme, "salvia".into(), "Salvia");
+                                        ui.selectable_value(&mut self.s.theme, "lavanda".into(), "Lavanda");
+                                        ui.selectable_value(&mut self.s.theme, "rosa".into(), "Rosa antiguo");
+                                        ui.selectable_value(&mut self.s.theme, "celadon".into(), "Celadón");
+                                        ui.selectable_value(&mut self.s.theme, "hielo".into(), "Hielo");
+                                        ui.selectable_value(&mut self.s.theme, "marfil".into(), "Marfil");
+                                    });
+                                });
+                            ui.label(
+                                RichText::new("La apariencia no altera los colores de los efectos.")
+                                    .size(11.0)
+                                    .color(palette.muted),
+                            );
+                        });
+                        appearance.add_space(10.0);
+
                         system.add_space(10.0);
 
                         card(system, |ui| {
@@ -2276,6 +2284,11 @@ impl eframe::App for App {
                         202.0,
                         palette,
                     );
+                    if ui.button("Remapeo de teclas").clicked() {
+                        self.keymap_open = !self.keymap_open;
+                        self.settings_open = false;
+                    }
+                    if self.settings_open { self.keymap_open = false; }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let label = if running { "Detener y restaurar" } else { "Iniciar en el teclado" };
                         let fill = if running { palette.selected } else { palette.accent };
@@ -2317,7 +2330,12 @@ impl eframe::App for App {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(self.palette().background).inner_margin(egui::Margin::symmetric(22, 16)))
             .show(ctx, |ui| {
-                if self.settings_open {
+                if self.keymap_open {
+                    ui.heading(RichText::new("Remapeo de teclas").size(27.0).strong().color(self.palette().text));
+                    ui.label(RichText::new("Editor de capas del firmware, separado de las preferencias generales.").size(12.0).color(self.palette().muted));
+                    ui.add_space(12.0);
+                    self.keymap_panel(ui, running, &keymap_layers);
+                } else if self.settings_open {
                     ui.heading(RichText::new("Preferencias").size(27.0).strong().color(self.palette().text));
                     ui.label(RichText::new("Comportamiento, apariencia y mantenimiento de la aplicación.").size(12.0).color(self.palette().muted));
                     ui.add_space(16.0);
