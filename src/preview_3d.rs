@@ -375,7 +375,7 @@ fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,
             Material::Metal=>{spec=0.25;}
             Material::KeyTop=>{spec=0.11;}
             Material::Rubber=>{base=shade(base,0.72);}
-            Material::Solid|Material::Glyph=>{}
+            Material::Solid|Material::Glyph|Material::Shadow=>{}
         }
         for py in miny..=maxy { for px in minx..=maxx {
             let (wa,wb,wc,coverage)=if matches!(tri.material,Material::Glyph) {
