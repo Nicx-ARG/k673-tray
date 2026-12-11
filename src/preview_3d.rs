@@ -1,7 +1,7 @@
 //! Vista 3D nativa del Redragon K673 Ucal Pro mediante egui::Painter.
 //! Culling por winding en pantalla, perspectiva validada y geometría del chasis 75%.
 
-use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, Vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke};
 use crate::engine::KeyInfo;
 
 const NEAR_Z: f32 = 0.25;
@@ -154,7 +154,7 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
     let outer_top=rounded_rect(0.0,0.0,(x1-x0)*0.5,(y1-y0)*0.5,0.40,z_top);
     let outer_bottom=rounded_rect(0.0,0.0,(x1-x0)*0.5,(y1-y0)*0.5,0.40,z_bottom);
     let inside=V3{x:0.0,y:0.0,z:(z_bottom+z_top)*0.5};
-    let bottom_face=orient_outward(outer_bottom.iter().rev().copied().collect(),V3{x:0.0,y:0.0,z:z_bottom-0.02});
+    let bottom_face=orient_outward(outer_bottom.iter().rev().copied().collect(),V3{x:0.0,y:0.0,z:z_bottom+0.02});
     add_face(&mut body,&bottom_face,Color32::from_rgb(19,21,25),Color32::from_rgb(39,42,48),orbit,center,focal,margin);
     for i in 0..outer_top.len(){
         let j=(i+1)%outer_top.len();
@@ -200,7 +200,7 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]]) {
         let p=tilted(board_w*0.5-1.10,-0.15+i as f32*0.30,z_top+0.025);
         if let Some((screen,_))=project_camera(camera_space(p,orbit),center,focal,margin){
             painter.circle_filled(screen,2.1,Color32::from_rgb(color.r(),color.g(),color.b()));
-            painter.circle_stroke(screen,2.5,Stroke::new(0.55,Color32::from_rgb(92,97,105)));
+            painter.circle_stroke(screen,2.5,Stroke::new(0.55,Color32::from_rgb(92,97,105)));\n            if i<2 { painter.text(screen+Vec2::new(0.0,-7.0),Align2::CENTER_CENTER,if i==0{"A"}else{"M"},FontId::proportional(5.5),Color32::from_rgb(174,180,188)); }
         }
     }
 
