@@ -262,7 +262,8 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
         let cy=(ky+khp*0.5)/100.0*bh-bh*0.5;
         let kw=kwp/100.0*bw;let kh=khp/100.0*bh;
         if !cx.is_finite()||!cy.is_finite()||kw<=0.0||kh<=0.0||kw>5.0||kh>3.0 {continue;}
-        let row=(key.y/20.0).floor().clamp(0.0,4.0) as usize;
+        let layout_y=if key.label=="Enter" {key.y}else{ky};
+        let row=(layout_y/20.0).floor().clamp(0.0,4.0) as usize;
         let height=[0.34,0.37,0.40,0.43,0.45][row];
         let zb=plate+0.035;let zt=zb+height;
         let inset=(0.075_f32).min(kw*0.13).min(kh*0.13);
@@ -519,7 +520,8 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bo
         let cx=(kx+kwp*0.5)/100.0*bw-bw*0.5;
         let mut cy=(ky+khp*0.5)/100.0*bh-bh*0.5;
         if key.label=="Enter" { cy+=khp/100.0*bh*0.25; }
-        let row=(key.y/20.0).floor().clamp(0.0,4.0) as usize;
+        let layout_y=if key.label=="Enter" {key.y}else{ky};
+        let row=(layout_y/20.0).floor().clamp(0.0,4.0) as usize;
         let key_top=-0.115+0.035+[0.34,0.37,0.40,0.43,0.45][row]+0.012;
         if let Some((sx,sy,_))=project(camera(tilted(cx,cy,key_top),orbit),w,h,focal) {
             let px=rect.left()+sx/w as f32*rect.width();
