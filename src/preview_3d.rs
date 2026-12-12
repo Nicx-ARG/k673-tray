@@ -351,7 +351,7 @@ fn bloom_kernel() -> &'static [f32] {
 }
 fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,h:usize,table:bool)->Vec<u8> {
     let mut color=vec![0u8;w*h*4];
-    let depth=vec![f32::INFINITY;w*h];
+    let mut depth=vec![f32::INFINITY;w*h];
     for px in color.chunks_exact_mut(4) { px.copy_from_slice(&[11,15,17,255]); }
     let scale=if table {(w as f32*0.82/24.0).min(h as f32*0.74/9.5)}else{(w as f32*0.80/17.0).min(h as f32*0.72/7.5)};
     let focal=scale*CAMERA_DISTANCE*orbit.zoom;
