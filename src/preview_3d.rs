@@ -501,9 +501,10 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bo
     let texture_id=ui.id().with("k673-software-3d-frame-texture");
     let ctx=ui.ctx().clone();
     let texture=ctx.data_mut(|data| {
-        if let Some(handle)=data.get_temp_mut::<egui::TextureHandle>(texture_id) {
+        if let Some(mut handle)=data.get_temp::<egui::TextureHandle>(texture_id) {
             handle.set(image,TextureOptions::LINEAR);
-            handle.clone()
+            data.insert_temp(texture_id,handle.clone());
+            handle
         } else {
             let handle=ctx.load_texture("k673-software-3d-frame",image,TextureOptions::LINEAR);
             data.insert_temp(texture_id,handle.clone());
