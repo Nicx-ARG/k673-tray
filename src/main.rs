@@ -1353,7 +1353,7 @@ impl App {
                 let Ok(mut stream) = incoming else { continue; };
                 let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
                 let mut request = [0u8; 5];
-                if stream.read_exact(&mut request).is_ok() && &request == b"OPEN\\n" {
+                if stream.read_exact(&mut request).is_ok() && &request == b"OPEN\n" {
                     let _ = ipc_open_tx.send(());
                     ipc_ctx.request_repaint();
                 }
@@ -2646,7 +2646,7 @@ fn main()->eframe::Result{
                 &"127.0.0.1:47673".parse().unwrap(),
                 Duration::from_millis(400),
             ) {
-                let _ = stream.write_all(b"OPEN\\n");
+                let _ = stream.write_all(b"OPEN\n");
             }
             return Ok(());
         }
