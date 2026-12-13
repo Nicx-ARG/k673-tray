@@ -14,7 +14,7 @@ mod update;
 use eframe::egui::{self, Align, Button, Color32, Layout, Pos2, Rect, RichText, Sense, Slider, Stroke, StrokeKind, TextEdit, Vec2};
 use engine::{Engine, KeyInfo, PresetInfo};
 use session::{Cmd, Settings, Shared};
-use std::{net::TcpListener, path::PathBuf, sync::{mpsc, Arc, Mutex}, thread::JoinHandle, time::{Duration, Instant}};
+use std::{io::{Read, Write}, net::{TcpListener, TcpStream}, path::PathBuf, sync::{mpsc, Arc, Mutex}, thread::JoinHandle, time::{Duration, Instant}};
 
 #[cfg(target_os = "windows")]
 use tray_icon::{menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem}, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -428,6 +428,7 @@ struct App {
     preview_height_drag: Option<u32>,
     applied_theme: String,
     last_preview_ping: Instant,
+    ipc_open_rx: mpsc::Receiver<()>,
     ui_perf_since: Instant,
     ui_perf_frames: u64,
     ui_perf_total_ns: u128,
@@ -490,6 +491,8 @@ extern "system" {
     fn EnumWindows(callback: Option<unsafe extern "system" fn(*mut std::ffi::c_void, isize) -> i32>, data: isize) -> i32;
     fn GetWindowThreadProcessId(hwnd: *mut std::ffi::c_void, pid: *mut u32) -> u32;
     fn IsWindowVisible(hwnd: *mut std::ffi::c_void) -> i32;
+    fn ShowWindow(hwnd: *mut std::ffi::c_void, command: i32) -> i32;
+    fn SetForegroundWindow(hwnd: *mut std::ffi::c_void) -> i32;
 }
 
 #[cfg(target_os = "windows")]
@@ -522,6 +525,27 @@ unsafe extern "system" fn find_app_window(hwnd: *mut std::ffi::c_void, data: isi
     } else {
         1
     }
+}
+
+#[cfg(target_os = "windows")]
+unsafe extern "system" fn find_app_window_any(hwnd: *mut std::ffi::c_void, data: isize) -> i32 {
+    let search = &mut *(data as *mut WindowSearch);
+    let mut pid = 0;
+    GetWindowThreadProcessId(hwnd, &mut pid);
+    if pid == search.pid { search.hwnd = hwnd; 0 } else { 1 }
+}
+
+#[cfg(target_os = "windows")]
+fn restore_native_window() -> bool {
+    let mut search = WindowSearch { pid: unsafe { GetCurrentProcessId() }, hwnd: std::ptr::null_mut() };
+    unsafe { EnumWindows(Some(find_app_window_any), &mut search as *mut _ as isize); }
+    if search.hwnd.is_null() { return false; }
+    unsafe {
+        ShowWindow(search.hwnd, 9); // SW_RESTORE
+        ShowWindow(search.hwnd, 5); // SW_SHOW
+        SetForegroundWindow(search.hwnd);
+    }
+    true
 }
 
 #[cfg(target_os = "windows")]
@@ -1290,7 +1314,10 @@ fn build_tray(ctx: &egui::Context, action_tx: mpsc::Sender<TrayAction>) -> Resul
     let data = icon();
     let tray_image = tray_icon::Icon::from_rgba(data.rgba, data.width, data.height)
         .map_err(|e| format!("icono de bandeja no válido: {e}"))?;
-    let tray = TrayIconBuilder::new().with_menu(Box::new(menu)).with_menu_on_left_click(false)
+    let tray = TrayIconBuilder::new()
+        .with_menu(Box::new(menu))
+        .with_menu_on_left_click(true)
+        .with_menu_on_right_click(true)
         .with_tooltip("K673 en vivo").with_icon(tray_image).build()
         .map_err(|e| format!("no se pudo crear el icono de la bandeja: {e}"))?;
 
@@ -1308,11 +1335,7 @@ fn build_tray(ctx: &egui::Context, action_tx: mpsc::Sender<TrayAction>) -> Resul
 
     let icon_ctx = ctx.clone();
     TrayIconEvent::set_event_handler(Some(move |event| {
-        let open = match event {
-            TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => true,
-            TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => true,
-            _ => false,
-        };
+        let open = matches!(event, TrayIconEvent::DoubleClick { button: MouseButton::Left, .. });
         if open { let _ = action_tx.send(TrayAction::Open); }
         icon_ctx.request_repaint();
     }));
@@ -1320,7 +1343,7 @@ fn build_tray(ctx: &egui::Context, action_tx: mpsc::Sender<TrayAction>) -> Resul
 }
 
 impl App {
-    fn new(cc: &eframe::CreationContext<'_>, dir: PathBuf) -> Result<App, String> {
+    fn new(cc: &eframe::CreationContext<'_>, dir: PathBuf, single_listener: TcpListener) -> Result<App, String> {
         configure_system_font(&cc.egui_ctx);
         let eng = Engine::new()?;
         let (presets, keys) = (eng.list().to_vec(), eng.keys().to_vec());
@@ -1345,6 +1368,19 @@ impl App {
         let (update_tx, update_rx) = mpsc::channel();
         let shared = Arc::new(Mutex::new(Shared::default()));
         let (tx, rx) = mpsc::channel();
+        let (ipc_open_tx, ipc_open_rx) = mpsc::channel();
+        let ipc_ctx = cc.egui_ctx.clone();
+        std::thread::spawn(move || {
+            for incoming in single_listener.incoming() {
+                let Ok(mut stream) = incoming else { continue; };
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+                let mut request = [0u8; 5];
+                if stream.read_exact(&mut request).is_ok() && &request == b"OPEN\n" {
+                    let _ = ipc_open_tx.send(());
+                    ipc_ctx.request_repaint();
+                }
+            }
+        });
         let ctx = cc.egui_ctx.clone();
         let (d, sh) = (dir.clone(), shared.clone());
         let handle = std::thread::spawn(move || {
@@ -1360,7 +1396,7 @@ impl App {
         let applied_theme = format!("{}:{}", s.theme, s.glass_mode);
         Ok(App {
             sent:s.clone(), s, shared, tx, handle:Some(handle), presets, keys, dir,
-            pending, last_status:String::new(), window_hidden:false, settings_open:false, keymap_open:false, selected_keymap_layer:0, selected_keymap_entry:0, keymap_draft_layer:None, keymap_draft:Vec::new(), keymap_undo:Vec::new(), keymap_redo:Vec::new(), keymap_original:Vec::new(), keymap_saved:Vec::new(), keymap_draft_status:String::new(), scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None, preview_height_drag:None, applied_theme, last_preview_ping:Instant::now(),
+            pending, last_status:String::new(), window_hidden:false, settings_open:false, keymap_open:false, selected_keymap_layer:0, selected_keymap_entry:0, keymap_draft_layer:None, keymap_draft:Vec::new(), keymap_undo:Vec::new(), keymap_redo:Vec::new(), keymap_original:Vec::new(), keymap_saved:Vec::new(), keymap_draft_status:String::new(), scale_dragging:false, preset_filter:String::new(), preview_drag_origin:None, preview_height_drag:None, applied_theme, last_preview_ping:Instant::now(), ipc_open_rx,
             ui_perf_since:Instant::now(), ui_perf_frames:0, ui_perf_total_ns:0, ui_perf_max_ns:0,
             update_tx, update_rx, update_busy:false, update_status:String::new(),
             update_available:None, update_downloaded:None,
@@ -2105,6 +2141,18 @@ impl App {
 
     #[cfg(target_os = "windows")]
     fn process_tray(&mut self, ctx: &egui::Context) {
+        let mut open_requested = false;
+        while self.ipc_open_rx.try_recv().is_ok() {
+            open_requested = true;
+        }
+        if open_requested {
+            self.window_hidden = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            #[cfg(target_os = "windows")]
+            let _ = restore_native_window();
+        }
         // Crear el icono en el primer update, cuando el bucle nativo ya esta corriendo.
         if !self.tray_attempted {
             self.tray_attempted=true;
@@ -2124,7 +2172,10 @@ impl App {
                 TrayAction::Open=>{
                     self.window_hidden=false;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            #[cfg(target_os = "windows")]
+            let _ = restore_native_window();
                 }
                 TrayAction::ToggleWindow=>{
                     self.window_hidden=!self.window_hidden;
@@ -2167,18 +2218,30 @@ impl App {
 
 impl eframe::App for App {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        [0.0, 0.0, 0.0, 0.0]
+        if self.s.glass_enabled && self.s.glass_mode != "none" {
+            [0.0, 0.0, 0.0, 0.0]
+        } else {
+            let bg = self.palette().background;
+            [bg.r() as f32 / 255.0, bg.g() as f32 / 255.0, bg.b() as f32 / 255.0, 1.0]
+        }
     }
 
     // eframe 0.34 ejecuta logic() aunque la ventana esté oculta. La bandeja se procesa aquí
     // para que los clics sigan llegando cuando no existe un pase visual.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        static FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+        let first = FIRST.swap(false, std::sync::atomic::Ordering::Relaxed);
+        if first { session::log(&self.dir, "trace: primer logic()"); }
         #[cfg(target_os = "windows")]
         self.process_tray(ctx);
+        #[cfg(target_os = "windows")]
+        if first { session::log(&self.dir, &format!("trace: bandeja creada = {}", self.tray_icon.is_some())); }
     }
 
     fn ui(&mut self, root_ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ui_started = Instant::now();
+        static UI_START: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+        if UI_START.swap(false, std::sync::atomic::Ordering::Relaxed) { session::log(&self.dir, "trace: primer ui() empieza"); }
         let ctx = root_ui.ctx();
         while let Ok(message) = self.update_rx.try_recv() {
             self.update_busy = false;
@@ -2230,9 +2293,10 @@ impl eframe::App for App {
             let target_glass = (mode_code << 8) | opacity as u32 | ((is_light as u32) << 16);
             let settings_changed = self.glass_applied != target_glass;
             if (startup_retry || settings_changed) && now >= self.glass_next_attempt {
-                if apply_window_backdrop(glass_mode, opacity, is_light) {
-                    self.glass_applied = target_glass;
-                }
+                let applied = apply_window_backdrop(glass_mode, opacity, is_light);
+                static BACKDROP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+                if BACKDROP.swap(false, std::sync::atomic::Ordering::Relaxed) { session::log(&self.dir, &format!("trace: primer intento de fondo translúcido ({glass_mode}) = {applied}")); }
+                if applied { self.glass_applied = target_glass; }
                 // Windows puede aceptar la política antes de que la ventana termine
                 // de inicializar DWM. Reaplicarla brevemente evita arrancar sin blur.
                 self.glass_next_attempt = now + Duration::from_millis(120);
@@ -2561,6 +2625,8 @@ impl eframe::App for App {
             self.sent=self.s.clone();
         }
 
+        static UI_END: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+        if UI_END.swap(false, std::sync::atomic::Ordering::Relaxed) { session::log(&self.dir, "trace: primer ui() terminó"); }
         let ui_ns = ui_started.elapsed().as_nanos();
         self.ui_perf_frames += 1;
         self.ui_perf_total_ns += ui_ns;
@@ -2609,16 +2675,36 @@ fn icon()->egui::IconData{
 }
 
 fn main()->eframe::Result{
-    let Ok(_single)=TcpListener::bind("127.0.0.1:47673")else{return Ok(());};
+    let single = match TcpListener::bind("127.0.0.1:47673") {
+        Ok(listener) => listener,
+        Err(_) => {
+            session::log(&session::app_dir(), "trace: puerto 47673 ocupado, pido abrir la instancia viva y salgo");
+            if let Ok(mut stream) = TcpStream::connect_timeout(
+                &"127.0.0.1:47673".parse().unwrap(),
+                Duration::from_millis(400),
+            ) {
+                let _ = stream.write_all(b"OPEN\n");
+            }
+            return Ok(());
+        }
+    };
     let dir=session::app_dir();let hook_dir=dir.clone();
     std::panic::set_hook(Box::new(move|i|session::log(&hook_dir,&format!("panic: {i}"))));
+    let initial_settings = session::load_settings(&dir);
+    let transparent = initial_settings.glass_enabled && initial_settings.glass_mode != "none";
+    session::log(&dir, &format!("trace: main, transparent={transparent}, glass_mode={}", initial_settings.glass_mode));
     let options=eframe::NativeOptions{
-        viewport:egui::ViewportBuilder::default().with_inner_size([1160.0,760.0]).with_min_inner_size([900.0,620.0]).with_title("K673 en vivo").with_icon(icon()).with_transparent(true),
+        viewport:egui::ViewportBuilder::default().with_inner_size([1160.0,760.0]).with_min_inner_size([900.0,620.0]).with_title("K673 en vivo").with_icon(icon()).with_visible(true).with_transparent(transparent),
         ..Default::default()
     };
     let log_dir=dir.clone();
+    let mut single_opt = Some(single);
     let r=eframe::run_native("K673 en vivo",options,Box::new(move|cc|{
-        App::new(cc,dir.clone()).map(|a|Box::new(a)as Box<dyn eframe::App>).map_err(|e|{
+        session::log(&dir,"trace: eframe llama al creador de App");
+        let listener = single_opt.take().expect("eframe app creator called once");
+        let result = App::new(cc,dir.clone(),listener);
+        session::log(&dir, if result.is_ok() {"trace: App::new ok"} else {"trace: App::new fallo"});
+        result.map(|a|Box::new(a)as Box<dyn eframe::App>).map_err(|e|{
             session::log(&dir,&format!("no arrancó: {e}"));e.into()
         })
     }));
