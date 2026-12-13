@@ -989,12 +989,27 @@ impl eframe::App for App {
     // eframe 0.34 ejecuta logic() aunque la ventana esté oculta. La bandeja se procesa aquí
     // para que los clics sigan llegando cuando no existe un pase visual.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        static FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+        let first = FIRST.swap(false, std::sync::atomic::Ordering::Relaxed);
+        if first {
+            session::log(&self.dir, "trace: primer logic()");
+        }
         #[cfg(target_os = "windows")]
         self.process_tray(ctx);
+        #[cfg(target_os = "windows")]
+        {
+            if first {
+                session::log(&self.dir, &format!("trace: tras process_tray, bandeja creada = {}", self.tray_icon.is_some()));
+            }
+        }
     }
 
     fn ui(&mut self, root_ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = root_ui.ctx();
+        static UI_START: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+        if UI_START.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            session::log(&self.dir, "trace: primer ui() empieza");
+        }
         while let Ok(message) = self.update_rx.try_recv() {
             self.update_busy = false;
             match message {
@@ -1332,6 +1347,10 @@ impl eframe::App for App {
             let _=self.tx.send(Cmd::Settings(self.s.clone()));
             self.sent=self.s.clone();
         }
+        static UI_END: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+        if UI_END.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            session::log(&self.dir, "trace: primer ui() terminó");
+        }
     }
 
     fn on_exit(&mut self,_gl:Option<&eframe::glow::Context>){
@@ -1361,20 +1380,39 @@ fn icon()->egui::IconData{
     egui::IconData{rgba:px,width:n as u32,height:n as u32}
 }
 
-fn main()->eframe::Result{
-    let Ok(_single)=TcpListener::bind("127.0.0.1:47673")else{return Ok(());};
-    let dir=session::app_dir();let hook_dir=dir.clone();
-    std::panic::set_hook(Box::new(move|i|session::log(&hook_dir,&format!("panic: {i}"))));
-    let options=eframe::NativeOptions{
-        viewport:egui::ViewportBuilder::default().with_inner_size([1160.0,760.0]).with_min_inner_size([900.0,620.0]).with_title("K673 en vivo").with_icon(icon()).with_transparent(true),
+fn main() -> eframe::Result {
+    let dir = session::app_dir();
+    let Ok(_single) = TcpListener::bind("127.0.0.1:47673") else {
+        session::log(&dir, "trace: puerto 47673 ocupado, salgo sin ventana");
+        return Ok(());
+    };
+    session::log(&dir, "trace: main arranca eframe");
+    let hook_dir = dir.clone();
+    std::panic::set_hook(Box::new(move |i| session::log(&hook_dir, &format!("panic: {i}"))));
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1160.0, 760.0])
+            .with_min_inner_size([900.0, 620.0])
+            .with_title("K673 en vivo")
+            .with_icon(icon())
+            .with_transparent(true),
         ..Default::default()
     };
-    let log_dir=dir.clone();
-    let r=eframe::run_native("K673 en vivo",options,Box::new(move|cc|{
-        App::new(cc,dir.clone()).map(|a|Box::new(a)as Box<dyn eframe::App>).map_err(|e|{
-            session::log(&dir,&format!("no arrancó: {e}"));e.into()
-        })
-    }));
-    if let Err(e)=&r{session::log(&log_dir,&format!("la ventana no pudo abrirse: {e}"));}
+    let log_dir = dir.clone();
+    let r = eframe::run_native(
+        "K673 en vivo",
+        options,
+        Box::new(move |cc| {
+            App::new(cc, dir.clone())
+                .map(|a| Box::new(a) as Box<dyn eframe::App>)
+                .map_err(|e| {
+                    session::log(&dir, &format!("no arrancó: {e}"));
+                    e.into()
+                })
+        }),
+    );
+    if let Err(e) = &r {
+        session::log(&log_dir, &format!("la ventana no pudo abrirse: {e}"));
+    }
     r
 }
