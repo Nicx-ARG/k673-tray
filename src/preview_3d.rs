@@ -4,6 +4,30 @@
 
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, TextureOptions, Vec2};
 use crate::engine::KeyInfo;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::time::Instant;
+
+static P_BUILD: AtomicU64 = AtomicU64::new(0);
+static P_RASTER: AtomicU64 = AtomicU64::new(0);
+static P_GLOW: AtomicU64 = AtomicU64::new(0);
+static P_UPLOAD: AtomicU64 = AtomicU64::new(0);
+static P_TEXT: AtomicU64 = AtomicU64::new(0);
+static P_FRAMES: AtomicU64 = AtomicU64::new(0);
+static P_TRIS: AtomicU64 = AtomicU64::new(0);
+
+fn perf_add(counter: &AtomicU64, started: Instant) {
+    counter.fetch_add(started.elapsed().as_micros() as u64, Relaxed);
+}
+
+pub fn take_perf() -> Option<String> {
+    let n = P_FRAMES.swap(0, Relaxed);
+    if n == 0 { return None; }
+    let ms = |counter: &AtomicU64| counter.swap(0, Relaxed) as f64 / n as f64 / 1000.0;
+    Some(format!(
+        "Perf 3D: escena {:.2} ms, raster {:.2} ms, glow {:.2} ms, textura {:.2} ms, leyendas {:.2} ms, {} cuadros, {} triángulos",
+        ms(&P_BUILD), ms(&P_RASTER), ms(&P_GLOW), ms(&P_UPLOAD), ms(&P_TEXT), n, P_TRIS.load(Relaxed)
+    ))
+}
 
 const CAMERA_DISTANCE: f32 = 25.0;
 const TILT: f32 = 0.1051;
@@ -319,6 +343,7 @@ fn edge(a:(f32,f32,f32),b:(f32,f32,f32),c:(f32,f32))->f32 {
 }
 fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,h:usize,table:bool)->Vec<u8> {
     let mut color=vec![0u8;w*h*4];
+    let t_raster = Instant::now();
     let mut depth=vec![f32::INFINITY;w*h];
     for y in 0..h { for x in 0..w {
         let i=(y*w+x)*4;color[i]=11;color[i+1]=15;color[i+2]=17;color[i+3]=255;
@@ -409,6 +434,8 @@ fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,
             }
         }}
     }
+    perf_add(&P_RASTER, t_raster);
+    let t_glow = Instant::now();
     // Screen-space gaussian emission is additive and smoothly decays, unlike polygon halos.
     for (world,rgb,power,radius) in emitters {
         let Some((cx,cy,_))=project(camera(*world,orbit),w,h,focal) else {continue;};
@@ -426,6 +453,7 @@ fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,
             }
         }
     }
+    perf_add(&P_GLOW, t_glow);
     color
 }
 
@@ -447,11 +475,17 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bo
     ui.ctx().data_mut(|d|d.insert_temp(id,orbit));
     let w=(rect.width().round() as usize).clamp(240,900);
     let h=(rect.height().round() as usize).clamp(180,600);
+    let t = Instant::now();
     let (tris,emitters)=build_scene(keys,colors,table);
+    perf_add(&P_BUILD, t);
+    P_TRIS.store(tris.len() as u64, Relaxed);
     let pixels=render(&tris,&emitters,orbit,w,h,table);
+    let t = Instant::now();
     let image=egui::ColorImage::from_rgba_unmultiplied([w,h],&pixels);
     let texture=ui.ctx().load_texture("k673-software-3d-frame",image,TextureOptions::LINEAR);
     ui.painter().image(texture.id(),rect,Rect::from_min_max(Pos2::ZERO,Pos2::new(1.0,1.0)),Color32::WHITE);
+    perf_add(&P_UPLOAD, t);
+    let t = Instant::now();
     // Las leyendas se dibujan con la fuente vectorial de egui para evitar el bitmap 5x7.
     let scene_scale=if table {(w as f32*0.82/24.0).min(h as f32*0.74/9.5)}else{(w as f32*0.80/17.0).min(h as f32*0.72/7.5)};
     let focal=scene_scale*CAMERA_DISTANCE*orbit.zoom;
@@ -485,6 +519,8 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bo
     ui.painter().text(Pos2::new(rect.left()+12.0,rect.bottom()-10.0),egui::Align2::LEFT_BOTTOM,
         "ARRASTRAR · ORBITAR     RUEDA · ZOOM     DOBLE CLIC · RESTABLECER",
         egui::FontId::proportional(9.0),Color32::from_rgba_unmultiplied(205,211,216,165));
+    perf_add(&P_TEXT, t);
+    P_FRAMES.fetch_add(1, Relaxed);
 }
 
 #[cfg(test)]

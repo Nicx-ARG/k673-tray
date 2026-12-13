@@ -2573,6 +2573,9 @@ impl eframe::App for App {
                 self.ui_perf_max_ns as f64 / 1_000_000.0,
                 self.ui_perf_frames
             ));
+            if let Some(line) = preview_3d::take_perf() {
+                session::log(&self.dir, &line);
+            }
             self.ui_perf_since = ui_now;
             self.ui_perf_frames = 0;
             self.ui_perf_total_ns = 0;
