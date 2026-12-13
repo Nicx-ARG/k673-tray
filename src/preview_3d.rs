@@ -34,6 +34,69 @@ const TILT: f32 = 0.1051;
 const NEAR_Z: f32 = 0.25;
 const ROUND_SEGMENTS: usize = 12;
 
+const GLOW_MASS: f32 = 3.6;  // intensidad por tecla; subila o bajala a gusto
+const GLOW_CAP: f32 = 0.30;  // tope de la luz sumada, como fracción del color
+
+fn blur5(src:&[[f32;3]],dst:&mut [[f32;3]],gw:usize,gh:usize,horizontal:bool) {
+    const K:[f32;5]=[1.0/16.0,4.0/16.0,6.0/16.0,4.0/16.0,1.0/16.0];
+    for y in 0..gh { for x in 0..gw {
+        let mut s=[0.0_f32;3];
+        for (i,k) in K.iter().enumerate() {
+            let o=i as i32-2;
+            let (sx,sy)=if horizontal {(x as i32+o,y as i32)}else{(x as i32,y as i32+o)};
+            if sx<0||sy<0||sx>=gw as i32||sy>=gh as i32 {continue;}
+            let p=src[sy as usize*gw+sx as usize];
+            s[0]+=p[0]*k;s[1]+=p[1]*k;s[2]+=p[2]*k;
+        }
+        dst[y*gw+x]=s;
+    }}
+}
+fn add_glow(color:&mut [u8],w:usize,h:usize,emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,focal:f32) {
+    // La celda sigue la escala de la escena: el halo mide siempre lo mismo respecto a la tecla.
+    let c=((focal/CAMERA_DISTANCE*0.2).round() as usize).clamp(2,10);
+    let gw=w/c+3;let gh=h/c+3;
+    let mut a=vec![[0.0_f32;3];gw*gh];
+    let mut any=false;
+    for (world,rgb,power,_) in emitters {
+        let Some((sx,sy,_))=project(camera(*world,orbit),w,h,focal) else {continue;};
+        let fx=sx/c as f32+1.0;let fy=sy/c as f32+1.0;
+        if !(fx>=0.0&&fy>=0.0&&fx<(gw-1) as f32&&fy<(gh-1) as f32) {continue;}
+        let (i,j)=(fx as usize,fy as usize);
+        let (tx,ty)=(fx-i as f32,fy-j as f32);
+        let m=*power*GLOW_MASS;
+        for (di,dj,wt) in [(0,0,(1.0-tx)*(1.0-ty)),(1,0,tx*(1.0-ty)),(0,1,(1.0-tx)*ty),(1,1,tx*ty)] {
+            let cell=&mut a[(j+dj)*gw+i+di];
+            for ch in 0..3 {cell[ch]+=rgb[ch]*m*wt;}
+        }
+        any=true;
+    }
+    if !any {return;}
+    let mut b=vec![[0.0_f32;3];gw*gh];
+    blur5(&a,&mut b,gw,gh,true);blur5(&b,&mut a,gw,gh,false);
+    blur5(&a,&mut b,gw,gh,true);blur5(&b,&mut a,gw,gh,false);
+    let inv=1.0/(255.0*GLOW_CAP);
+    for p in a.iter_mut() { for ch in 0..3 { p[ch]=p[ch]/(1.0+p[ch]*inv); } }
+    let cf=c as f32;
+    let cols:Vec<(usize,f32)>=(0..w).map(|px|{let f=px as f32/cf+1.0;let i=f as usize;(i,f-i as f32)}).collect();
+    let mut row=vec![[0.0_f32;3];gw];
+    for py in 0..h {
+        let fy=py as f32/cf+1.0;let j=fy as usize;let ty=fy-j as f32;
+        for i in 0..gw {
+            let p=a[j*gw+i];let q=a[(j+1)*gw+i];
+            row[i]=[p[0]+(q[0]-p[0])*ty,p[1]+(q[1]-p[1])*ty,p[2]+(q[2]-p[2])*ty];
+        }
+        for (px,(i,tx)) in cols.iter().enumerate() {
+            let p=row[*i];let q=row[*i+1];
+            let o=(py*w+px)*4;
+            for ch in 0..3 {
+                let v=p[ch]+(q[ch]-p[ch])*tx;
+                if v>0.5 {color[o+ch]=(color[o+ch] as f32+v).min(255.0) as u8;}
+            }
+        }
+    }
+}
+
+
 #[derive(Clone, Copy)]
 struct Orbit { yaw: f32, pitch: f32, zoom: f32 }
 impl Default for Orbit {
@@ -436,23 +499,7 @@ fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,
     }
     perf_add(&P_RASTER, t_raster);
     let t_glow = Instant::now();
-    // Screen-space gaussian emission is additive and smoothly decays, unlike polygon halos.
-    for (world,rgb,power,radius) in emitters {
-        let Some((cx,cy,_))=project(camera(*world,orbit),w,h,focal) else {continue;};
-        // El radio parte del tamaño proyectado de la tecla, pero el halo
-        // debe ser un acento compacto, no una nube de varias teclas de ancho.
-        let r=(radius*focal/(CAMERA_DISTANCE-camera(*world,orbit).z+CAMERA_DISTANCE)).clamp(3.0,30.0);
-        let reach=(r*3.1).ceil() as i32;
-        for py in (cy as i32-reach).max(0)..=(cy as i32+reach).min(h as i32-1) {
-            for px in (cx as i32-reach).max(0)..=(cx as i32+reach).min(w as i32-1) {
-                let d2=((px as f32+0.5-cx).powi(2)+(py as f32+0.5-cy).powi(2))/(r*r);
-                let fall=(-d2*1.65).exp();
-                let amount=power*fall*0.28;
-                let o=(py as usize*w+px as usize)*4;
-                for ch in 0..3 {color[o+ch]=(color[o+ch] as f32+rgb[ch]*amount).clamp(0.0,255.0) as u8;}
-            }
-        }
-    }
+    add_glow(&mut color,w,h,emitters,orbit,focal);
     perf_add(&P_GLOW, t_glow);
     color
 }
