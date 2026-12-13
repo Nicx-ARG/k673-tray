@@ -491,6 +491,8 @@ extern "system" {
     fn EnumWindows(callback: Option<unsafe extern "system" fn(*mut std::ffi::c_void, isize) -> i32>, data: isize) -> i32;
     fn GetWindowThreadProcessId(hwnd: *mut std::ffi::c_void, pid: *mut u32) -> u32;
     fn IsWindowVisible(hwnd: *mut std::ffi::c_void) -> i32;
+    fn ShowWindow(hwnd: *mut std::ffi::c_void, command: i32) -> i32;
+    fn SetForegroundWindow(hwnd: *mut std::ffi::c_void) -> i32;
 }
 
 #[cfg(target_os = "windows")]
@@ -523,6 +525,27 @@ unsafe extern "system" fn find_app_window(hwnd: *mut std::ffi::c_void, data: isi
     } else {
         1
     }
+}
+
+#[cfg(target_os = "windows")]
+unsafe extern "system" fn find_app_window_any(hwnd: *mut std::ffi::c_void, data: isize) -> i32 {
+    let search = &mut *(data as *mut WindowSearch);
+    let mut pid = 0;
+    GetWindowThreadProcessId(hwnd, &mut pid);
+    if pid == search.pid { search.hwnd = hwnd; 0 } else { 1 }
+}
+
+#[cfg(target_os = "windows")]
+fn restore_native_window() -> bool {
+    let mut search = WindowSearch { pid: unsafe { GetCurrentProcessId() }, hwnd: std::ptr::null_mut() };
+    unsafe { EnumWindows(Some(find_app_window_any), &mut search as *mut _ as isize); }
+    if search.hwnd.is_null() { return false; }
+    unsafe {
+        ShowWindow(search.hwnd, 9); // SW_RESTORE
+        ShowWindow(search.hwnd, 5); // SW_SHOW
+        SetForegroundWindow(search.hwnd);
+    }
+    true
 }
 
 #[cfg(target_os = "windows")]
@@ -1291,7 +1314,10 @@ fn build_tray(ctx: &egui::Context, action_tx: mpsc::Sender<TrayAction>) -> Resul
     let data = icon();
     let tray_image = tray_icon::Icon::from_rgba(data.rgba, data.width, data.height)
         .map_err(|e| format!("icono de bandeja no válido: {e}"))?;
-    let tray = TrayIconBuilder::new().with_menu(Box::new(menu)).with_menu_on_left_click(false)
+    let tray = TrayIconBuilder::new()
+        .with_menu(Box::new(menu))
+        .with_menu_on_left_click(true)
+        .with_menu_on_right_click(true)
         .with_tooltip("K673 en vivo").with_icon(tray_image).build()
         .map_err(|e| format!("no se pudo crear el icono de la bandeja: {e}"))?;
 
@@ -1309,11 +1335,7 @@ fn build_tray(ctx: &egui::Context, action_tx: mpsc::Sender<TrayAction>) -> Resul
 
     let icon_ctx = ctx.clone();
     TrayIconEvent::set_event_handler(Some(move |event| {
-        let open = match event {
-            TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => true,
-            TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => true,
-            _ => false,
-        };
+        let open = matches!(event, TrayIconEvent::DoubleClick { button: MouseButton::Left, .. });
         if open { let _ = action_tx.send(TrayAction::Open); }
         icon_ctx.request_repaint();
     }));
@@ -2128,6 +2150,8 @@ impl App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            #[cfg(target_os = "windows")]
+            let _ = restore_native_window();
         }
         // Crear el icono en el primer update, cuando el bucle nativo ya esta corriendo.
         if !self.tray_attempted {
@@ -2150,6 +2174,8 @@ impl App {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            #[cfg(target_os = "windows")]
+            let _ = restore_native_window();
                 }
                 TrayAction::ToggleWindow=>{
                     self.window_hidden=!self.window_hidden;
