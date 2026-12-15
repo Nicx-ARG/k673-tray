@@ -216,10 +216,16 @@ fn cylinder(out:&mut Vec<Triangle>,cx:f32,cy:f32,z0:f32,z1:f32,r:f32,segments:us
     disk_mesh(out,&inner,tilted(cx,cy,z1+0.004),[29.0,32.0,38.0],Material::Metal);
 }
 fn label_for(s:&str)->&str {
-    match s {"Backspace"=>"BS","CapsLock"=>"CAP","Insert"=>"INS","Delete"=>"DEL",
-        "LShift"|"RShift"=>"SH","LCtrl"|"RCtrl"=>"CT","LWin"=>"WIN","LAlt"|"RAlt"=>"AL",
-        "Left"=>"<","Right"=>">","Up"=>"^","Down"=>"v","PgUp"=>"PU","PgDn"=>"PD",
-        "["=>"^¨","]"=>"+*","'"=>"´¨","\\"=>"< >","Space"=>"Space",_=>s}
+    // Los nombres de Insert y Supr van cruzados: en tu teclado la tecla de la fila de números dice Supr
+    // y la de la fila de Tab dice Insert.
+    match s {"Backspace"=>"BS","CapsLock"=>"CAP","Insert"=>"SUP","Delete"=>"INS",
+        "LShift"|"RShift"=>"SH","LCtrl"|"RCtrl"=>"CT","LWin"=>"WIN","LAlt"=>"ALT","RAlt"=>"ALTGR",
+        "Left"=>"<","Right"=>">","Up"=>"^","Down"=>"v","PgUp"=>"RP","PgDn"=>"AP",
+        "`"=>"º","-"=>"'","="=>"¡","/"=>"-","["=>"^¨","]"=>"+*","'"=>"´¨","\\"=>"< >",_=>s}
+}
+fn is_light_key(label:&str)->bool {
+    (label.chars().count()==1&&label!="\\")
+        || matches!(label,"Esc"|"Space"|"Left"|"Right"|"Up"|"Down"|"F1"|"F2"|"F3"|"F4"|"F9"|"F10"|"F11"|"F12")
 }
 fn iso_key_bounds(key:&KeyInfo)->(f32,f32,f32,f32) {
     match key.label.as_str() {
@@ -251,6 +257,7 @@ fn glyph(c:char)->[u8;7] {
         ','=>[0,0,0,0,0,4,8],'.'=>[0,0,0,0,0,12,12],
         ';'=>[0,12,12,0,0,4,8],'\''=>[4,4,2,0,0,0,0],
         '+'=>[0,4,4,31,4,4,0],'*'=>[0,21,14,31,14,21,0],
+        'º'=>[12,18,18,12,0,0,0],'¡'=>[4,0,4,4,4,4,4],
         '´'=>[4,2,0,0,0,0,0],'¨'=>[10,0,0,0,0,0,0],
         '0'=>[14,17,19,21,25,17,14],'1'=>[4,12,4,4,4,4,14],
         '2'=>[14,17,1,2,4,8,31],'3'=>[30,1,1,14,1,1,30],
@@ -266,24 +273,50 @@ fn glyph(c:char)->[u8;7] {
 fn add_key_label(out:&mut Vec<Triangle>,cx:f32,cy:f32,kw:f32,kh:f32,z:f32,text:&str,color:[f32;3]) {
     if text.is_empty(){return;}
     let chars:Vec<char>=text.chars().take(5).collect();
-    let cell=(kw*0.82/(chars.len() as f32*6.0)).min(kh*0.72/7.0).max(0.008);
-    let total=chars.len() as f32*6.0*cell;
-    let left=cx-total*0.5;
+    let n=chars.len() as f32;
+    let cell=(kw*0.80/(n*6.0-1.0)).min(kh*0.46/7.0).max(0.006);
+    let left=cx-(n*6.0-1.0)*cell*0.5;
     let top=cy-3.5*cell;
+    let zz=z+0.004;
     for (ci,ch) in chars.iter().enumerate() {
         let rows=glyph(*ch);
         for (ry,bits) in rows.iter().enumerate() {
-            for rx in 0..5 {
-                if bits & (1 << (4-rx))==0 {continue;}
-                let x=left+(ci as f32*6.0+rx as f32)*cell;
+            // Un solo rectángulo por tramo de celdas seguidas, en vez de uno por celda.
+            let mut rx=0;
+            while rx<5 {
+                if bits & (1<<(4-rx))==0 {rx+=1;continue;}
+                let start=rx;
+                while rx<5 && bits & (1<<(4-rx))!=0 {rx+=1;}
+                let x=left+(ci as f32*6.0+start as f32)*cell;
                 let y=top+ry as f32*cell;
-                let zz=z+0.006;
-                let p=[tilted(x,y,zz),tilted(x+cell*0.88,y,zz),tilted(x+cell*0.88,y+cell*0.88,zz),tilted(x,y+cell*0.88,zz)];
+                let wd=(rx-start) as f32*cell;
+                let p=[tilted(x,y,zz),tilted(x+wd,y,zz),tilted(x+wd,y+cell,zz),tilted(x,y+cell,zz)];
                 quad(out,p,color,Material::Glyph);
             }
         }
     }
 }
+// Keycap con carcasa oscura debajo: `base` es el contorno en el piso de la tecla, `top` el contorno
+// de la cara (más chico) y `top_quads` cómo se rellena la cara. Los lados toman el color de la luz.
+fn add_cap(out:&mut Vec<Triangle>,base:&[(f32,f32)],top:&[(f32,f32)],top_quads:&[[usize;4]],
+    zp:f32,zb:f32,zt:f32,side:[f32;3],face:[f32;3],edge_k:&[f32]) {
+    let n=base.len();
+    let b:Vec<V3>=base.iter().map(|(x,y)|tilted(*x,*y,zb)).collect();
+    let t:Vec<V3>=top.iter().map(|(x,y)|tilted(*x,*y,zt)).collect();
+    for e in 0..n {
+        let m=(e+1)%n;
+        quad(out,[b[e],b[m],t[m],t[e]],shade(side,edge_k[e]),Material::Solid);
+    }
+    for q in top_quads { quad(out,[t[q[0]],t[q[1]],t[q[2]],t[q[3]]],face,Material::KeyTop); }
+    for e in 0..n {
+        let m=(e+1)%n;
+        let lo=[tilted(top[e].0,top[e].1,zp),tilted(top[m].0,top[m].1,zp)];
+        let hi=[tilted(top[e].0,top[e].1,zb),tilted(top[m].0,top[m].1,zb)];
+        quad(out,[lo[0],lo[1],hi[1],hi[0]],shade([20.0,22.0,27.0],edge_k[e]+0.25),Material::Solid);
+    }
+}
+struct CapSpec { label:String, x:f32, y:f32, w:f32, h:f32, led:[u8;3] }
+
 fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<(V3,[f32;3],f32,f32)>) {
     let mut tris=Vec::with_capacity(1800);
     let mut emitters=Vec::with_capacity(keys.len());
@@ -335,63 +368,68 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
         let legend=match i {0=>"A",1=>"M",_=>"B"};
         let _=legend;
     }
-    // Keycaps, all faces enter the same z-buffer. The labels are tiny polygons lying on each top.
+    // Keycaps: cada una con carcasa, luz en el piso, cara con su legenda impresa y bordes teñidos por el LED.
+    let unit_h=keys.iter().find(|k|k.label=="A").map(|k|k.h).unwrap_or(12.389);
+    let mut specs:Vec<CapSpec>=Vec::with_capacity(keys.len()+1);
     for (i,key) in keys.iter().enumerate() {
-        let (kx,ky,kwp,khp)=iso_key_bounds(key);
-        let cx=(kx+kwp*0.5)/100.0*bw-bw*0.5;
-        let cy=(ky+khp*0.5)/100.0*bh-bh*0.5;
-        let kw=kwp/100.0*bw;let kh=khp/100.0*bh;
-        if !cx.is_finite()||!cy.is_finite()||kw<=0.0||kh<=0.0||kw>5.0||kh>3.0 {continue;}
-        let row=(key.y/20.0).floor().clamp(0.0,4.0) as usize;
-        let height=[0.34,0.37,0.40,0.43,0.45][row];
-        let zb=plate+0.035;let zt=zb+height;
-        let inset=(0.075_f32).min(kw*0.13).min(kh*0.13);
-        let led=colors.get(i).copied().unwrap_or([0,0,0]);
-        let (t,top_center)=if key.label=="Enter" {
-            // ISO Enter: tramo superior derecho y tramo inferior de ancho completo.
-            let x0=cx-kw*0.5; let x1=cx+kw*0.5;
-            let y0=cy-kh*0.5; let y1=cy+kh*0.5;
-            let ym=cy;
-            let xm=x0+kw*0.38;
-            let base_pts=[(xm,y0),(x1,y0),(x1,y1),(x0,y1),(x0,ym),(xm,ym)];
-            let top_pts=[(xm+inset,y0+inset),(x1-inset,y0+inset),(x1-inset,y1-inset),
-                (x0+inset,y1-inset),(x0+inset,ym-inset),(xm+inset,ym-inset)];
-            let base:Vec<V3>=base_pts.iter().map(|(x,y)|tilted(*x,*y,zb)).collect();
-            let top:Vec<V3>=top_pts.iter().map(|(x,y)|tilted(*x,*y,zt)).collect();
-            for side in 0..6 {
-                let next=(side+1)%6;
-                quad(&mut tris,[base[side],base[next],top[next],top[side]],
-                    shade([43.0,48.0,57.0],[0.56,0.40,0.32,0.49,0.40,0.56][side]),Material::Solid);
-            }
-            (top,(cx,cy-kh*0.25))
-        } else {
-            let b=[tilted(cx-kw*0.5,cy-kh*0.5,zb),tilted(cx+kw*0.5,cy-kh*0.5,zb),
-                tilted(cx+kw*0.5,cy+kh*0.5,zb),tilted(cx-kw*0.5,cy+kh*0.5,zb)];
-            let t=[tilted(cx-kw*0.5+inset,cy-kh*0.5+inset,zt),tilted(cx+kw*0.5-inset,cy-kh*0.5+inset,zt),
-                tilted(cx+kw*0.5-inset,cy+kh*0.5-inset,zt),tilted(cx-kw*0.5+inset,cy+kh*0.5-inset,zt)];
-            for side in 0..4 {
-                let n=(side+1)%4;
-                let factor=[0.56,0.40,0.32,0.49][side];
-                quad(&mut tris,[b[side],b[n],t[n],t[side]],shade([43.0,48.0,57.0],factor),Material::Solid);
-            }
-            (t.to_vec(),(cx,cy))
-        };
-        let power=led[0].max(led[1]).max(led[2]) as f32/255.0;
-        let light_key=key.label.chars().count()==1&&key.label.chars().next().unwrap_or(' ').is_ascii_alphanumeric()
-            || matches!(key.label.as_str(),"Esc"|"Space"|"Left"|"Right"|"Up"|"Down"|"F1"|"F2"|"F3"|"F4"|"F9"|"F10"|"F11"|"F12");
-        let base=if light_key {[158.0,164.0,172.0]}else{[37.0,41.0,48.0]};
-        let rgb_led=[led[0] as f32,led[1] as f32,led[2] as f32];
-        let emission=if power>0.008 {mix(base,rgb_led,(0.14+power.sqrt()*0.36).min(0.52))}else{base};
-        if key.label=="Enter" {
-            let mid_right=tilted(cx+kw*0.5-inset,cy,zt);
-            quad(&mut tris,[t[0],t[1],mid_right,t[5]],emission,Material::KeyTop);
-            quad(&mut tris,[t[4],mid_right,t[2],t[3]],emission,Material::KeyTop);
-        } else {
-            quad(&mut tris,[t[0],t[1],t[2],t[3]],emission,Material::KeyTop);
-        }
-        let _=(top_center,light_key);
-        if power>0.012 {emitters.push((tilted(cx,cy,zb+0.08),rgb_led,power,kw.max(kh)*0.95));}
+        let (x,y,w,h)=if key.label=="Enter" {(key.x,key.y,key.w,unit_h)} else {iso_key_bounds(key)};
+        specs.push(CapSpec{label:key.label.clone(),x,y,w,h,led:colors.get(i).copied().unwrap_or([0,0,0])});
     }
+    // La Ç del ISO no tiene casilla propia en el mapa OEM: toma el color de la tecla de su izquierda.
+    if let (Some(enter),Some(left))=(keys.iter().find(|k|k.label=="Enter"),keys.iter().position(|k|k.label=="'")) {
+        specs.push(CapSpec{label:"Ç".into(),x:enter.x,y:enter.y,w:4.174,h:unit_h,led:colors.get(left).copied().unwrap_or([0,0,0])});
+    }
+    let mut glyphs:Vec<Triangle>=Vec::with_capacity(2400);
+    let ux=|v:f32|v/100.0*bw-bw*0.5;
+    let uy=|v:f32|v/100.0*bh-bh*0.5;
+    for s in &specs {
+        let (wu,hu)=(s.w/100.0*bw,s.h/100.0*bh);
+        if !ux(s.x).is_finite()||!uy(s.y).is_finite()||wu<=0.0||hu<=0.0||wu>7.0||hu>3.0 {continue;}
+        let row=(s.y/20.0).floor().clamp(0.0,4.0) as usize;
+        let zb=plate+0.10;let zt=zb+[0.34,0.37,0.40,0.43,0.45][row];
+        let inset=(0.075_f32).min(wu*0.13).min(hu*0.13);
+        let light=is_light_key(&s.label);
+        let power=s.led[0].max(s.led[1]).max(s.led[2]) as f32/255.0;
+        let led=rgb(s.led);let glow=power.sqrt();
+        let lit=power>0.012;
+        let face_base=if light {[245.0,247.0,250.0]}else{[44.0,48.0,56.0]};
+        let side_base=if light {[150.0,154.0,160.0]}else{[34.0,38.0,45.0]};
+        let face=if lit {mix(face_base,led,0.05+glow*0.13)}else{face_base};
+        let side=if lit {mix(side_base,led,(0.34*glow).min(0.34))}else{side_base};
+        let ink=if light {[38.0,40.0,46.0]}else{[205.0,210.0,216.0]};
+        let pad=if lit {shade(led,0.75)}else{[16.0,18.0,22.0]};
+        let i=inset;
+        let (pads,legend,cx,cy):(Vec<(f32,f32,f32,f32)>,(f32,f32,f32,f32),f32,f32);
+        if s.label=="Enter" {
+            let r=ux(s.x+s.w);let yt=uy(35.398);let yb=uy(s.y+s.h);
+            let tl=ux(s.x+s.w-7.346);let sl=ux(s.x+s.w-5.676);
+            let yn=uy((35.398+s.h+s.y)*0.5);
+            let base=[(tl,yt),(r,yt),(r,yb),(sl,yb),(sl,yn),(tl,yn)];
+            let top=[(tl+i,yt+i),(r-i,yt+i),(r-i,yb-i),(sl+i,yb-i),(sl+i,yn-i),(tl+i,yn-i),(r-i,yn-i)];
+            add_cap(&mut tris,&base,&top,&[[0,1,6,5],[4,6,2,3]],plate,zb,zt,side,face,&[0.56,0.40,0.32,0.49,0.32,0.49]);
+            pads=vec![(tl,r,yt,yn),(sl,r,yn,yb)];
+            legend=((sl+r)*0.5,(yn+yb)*0.5,r-sl,yb-yn);
+            cx=(tl+r)*0.5;cy=(yt+yb)*0.5;
+        } else {
+            let (x0,x1,y0,y1)=(ux(s.x),ux(s.x+s.w),uy(s.y),uy(s.y+s.h));
+            let base=[(x0,y0),(x1,y0),(x1,y1),(x0,y1)];
+            let top=[(x0+i,y0+i),(x1-i,y0+i),(x1-i,y1-i),(x0+i,y1-i)];
+            add_cap(&mut tris,&base,&top,&[[0,1,2,3]],plate,zb,zt,side,face,&[0.56,0.40,0.32,0.49]);
+            pads=vec![(x0,x1,y0,y1)];
+            legend=((x0+x1)*0.5,(y0+y1)*0.5,x1-x0,y1-y0);
+            cx=legend.0;cy=legend.1;
+        }
+        for (x0,x1,y0,y1) in pads {
+            let (x0,x1,y0,y1)=(x0-0.11,x1+0.11,y0-0.09,y1+0.09);
+            let z=plate+0.004;
+            quad(&mut tris,[tilted(x0,y0,z),tilted(x1,y0,z),tilted(x1,y1,z),tilted(x0,y1,z)],pad,Material::Solid);
+        }
+        add_key_label(&mut glyphs,legend.0,legend.1,legend.2,legend.3,zt,label_for(&s.label),ink);
+        if lit {emitters.push((tilted(cx,cy,zb+0.08),led,power,wu.max(hu)*0.95));}
+    }
+    // Las legendas van al final: se mezclan con la cara ya dibujada y no con el fondo.
+    tris.extend(glyphs);
+
     if table {
         // La mesa deja una zona libre a la derecha para incorporar el mouse más adelante.
         for tri in &mut tris {
@@ -537,23 +575,6 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bo
     let scene_scale=if table {(w as f32*0.82/24.0).min(h as f32*0.74/9.5)}else{(w as f32*0.80/17.0).min(h as f32*0.72/7.5)};
     let focal=scene_scale*CAMERA_DISTANCE*orbit.zoom;
     let bw=15.5_f32;let bh=bw/2.615;
-    for key in keys {
-        let (kx,ky,kwp,khp)=iso_key_bounds(key);
-        let cx=(kx+kwp*0.5)/100.0*bw-bw*0.5;
-        let mut cy=(ky+khp*0.5)/100.0*bh-bh*0.5;
-        if key.label=="Enter" { cy+=khp/100.0*bh*0.25; }
-        if let Some((sx,sy,_))=project(camera(tilted(cx,cy,0.42),orbit),w,h,focal) {
-            let px=rect.left()+sx/w as f32*rect.width();
-            let py=rect.top()+sy/h as f32*rect.height();
-            let label=label_for(&key.label);
-            if !label.is_empty() {
-                let projected_w=(kwp/100.0*bw*focal/CAMERA_DISTANCE).abs()*rect.width()/w as f32;
-                let font=(projected_w/(label.chars().count().max(1) as f32*0.68)).clamp(6.0,12.0);
-                ui.painter().text(Pos2::new(px,py),egui::Align2::CENTER_CENTER,label,
-                    egui::FontId::proportional(font),Color32::from_rgb(208,212,218));
-            }
-        }
-    }
     for (i,label) in ["A","M","B"].iter().enumerate() {
         let x=bw*0.5-1.12;let y=-0.34+i as f32*0.38;
         if let Some((sx,sy,_))=project(camera(tilted(x,y,0.05),orbit),w,h,focal) {
