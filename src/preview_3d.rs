@@ -2,11 +2,12 @@
 //! A per-pixel depth buffer replaces painter-order face sorting. All visible surfaces
 //! share one camera and one depth test, including legends, knob, chassis and desk.
 
-use eframe::egui::{self, Color32, Pos2, Rect, Sense, TextureOptions, Vec2};
+use eframe::egui::{self, Color32, Pos2, Rect, Sense, TextureOptions};
 use crate::engine::KeyInfo;
+use crate::legend_font;
+
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::Instant;
-
 static P_BUILD: AtomicU64 = AtomicU64::new(0);
 static P_RASTER: AtomicU64 = AtomicU64::new(0);
 static P_GLOW: AtomicU64 = AtomicU64::new(0);
@@ -14,88 +15,19 @@ static P_UPLOAD: AtomicU64 = AtomicU64::new(0);
 static P_TEXT: AtomicU64 = AtomicU64::new(0);
 static P_FRAMES: AtomicU64 = AtomicU64::new(0);
 static P_TRIS: AtomicU64 = AtomicU64::new(0);
-
-fn perf_add(counter: &AtomicU64, started: Instant) {
-    counter.fetch_add(started.elapsed().as_micros() as u64, Relaxed);
-}
-
-pub fn take_perf() -> Option<String> {
-    let n = P_FRAMES.swap(0, Relaxed);
-    if n == 0 { return None; }
-    let ms = |counter: &AtomicU64| counter.swap(0, Relaxed) as f64 / n as f64 / 1000.0;
-    Some(format!(
-        "Perf 3D: escena {:.2} ms, raster {:.2} ms, glow {:.2} ms, textura {:.2} ms, leyendas {:.2} ms, {} cuadros, {} triángulos",
-        ms(&P_BUILD), ms(&P_RASTER), ms(&P_GLOW), ms(&P_UPLOAD), ms(&P_TEXT), n, P_TRIS.load(Relaxed)
-    ))
+fn perf_add(c:&AtomicU64,t:Instant){ c.fetch_add(t.elapsed().as_micros() as u64,Relaxed); }
+pub fn take_perf()->Option<String>{
+    let n=P_FRAMES.swap(0,Relaxed);
+    if n==0 {return None;}
+    let ms=|c:&AtomicU64| c.swap(0,Relaxed) as f64/n as f64/1000.0;
+    Some(format!("Perf 3D: escena {:.2} ms, raster {:.2} ms, glow {:.2} ms, textura {:.2} ms, leyendas {:.2} ms, {} cuadros, {} triángulos",
+        ms(&P_BUILD),ms(&P_RASTER),ms(&P_GLOW),ms(&P_UPLOAD),ms(&P_TEXT),n,P_TRIS.load(Relaxed)))
 }
 
 const CAMERA_DISTANCE: f32 = 25.0;
 const TILT: f32 = 0.1051;
 const NEAR_Z: f32 = 0.25;
 const ROUND_SEGMENTS: usize = 12;
-
-const GLOW_MASS: f32 = 3.6;  // intensidad por tecla; subila o bajala a gusto
-const GLOW_CAP: f32 = 0.30;  // tope de la luz sumada, como fracción del color
-
-fn blur5(src:&[[f32;3]],dst:&mut [[f32;3]],gw:usize,gh:usize,horizontal:bool) {
-    const K:[f32;5]=[1.0/16.0,4.0/16.0,6.0/16.0,4.0/16.0,1.0/16.0];
-    for y in 0..gh { for x in 0..gw {
-        let mut s=[0.0_f32;3];
-        for (i,k) in K.iter().enumerate() {
-            let o=i as i32-2;
-            let (sx,sy)=if horizontal {(x as i32+o,y as i32)}else{(x as i32,y as i32+o)};
-            if sx<0||sy<0||sx>=gw as i32||sy>=gh as i32 {continue;}
-            let p=src[sy as usize*gw+sx as usize];
-            s[0]+=p[0]*k;s[1]+=p[1]*k;s[2]+=p[2]*k;
-        }
-        dst[y*gw+x]=s;
-    }}
-}
-fn add_glow(color:&mut [u8],w:usize,h:usize,emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,focal:f32) {
-    // La celda sigue la escala de la escena: el halo mide siempre lo mismo respecto a la tecla.
-    let c=((focal/CAMERA_DISTANCE*0.2).round() as usize).clamp(2,10);
-    let gw=w/c+3;let gh=h/c+3;
-    let mut a=vec![[0.0_f32;3];gw*gh];
-    let mut any=false;
-    for (world,rgb,power,_) in emitters {
-        let Some((sx,sy,_))=project(camera(*world,orbit),w,h,focal) else {continue;};
-        let fx=sx/c as f32+1.0;let fy=sy/c as f32+1.0;
-        if !(fx>=0.0&&fy>=0.0&&fx<(gw-1) as f32&&fy<(gh-1) as f32) {continue;}
-        let (i,j)=(fx as usize,fy as usize);
-        let (tx,ty)=(fx-i as f32,fy-j as f32);
-        let m=*power*GLOW_MASS;
-        for (di,dj,wt) in [(0,0,(1.0-tx)*(1.0-ty)),(1,0,tx*(1.0-ty)),(0,1,(1.0-tx)*ty),(1,1,tx*ty)] {
-            let cell=&mut a[(j+dj)*gw+i+di];
-            for ch in 0..3 {cell[ch]+=rgb[ch]*m*wt;}
-        }
-        any=true;
-    }
-    if !any {return;}
-    let mut b=vec![[0.0_f32;3];gw*gh];
-    blur5(&a,&mut b,gw,gh,true);blur5(&b,&mut a,gw,gh,false);
-    blur5(&a,&mut b,gw,gh,true);blur5(&b,&mut a,gw,gh,false);
-    let inv=1.0/(255.0*GLOW_CAP);
-    for p in a.iter_mut() { for ch in 0..3 { p[ch]=p[ch]/(1.0+p[ch]*inv); } }
-    let cf=c as f32;
-    let cols:Vec<(usize,f32)>=(0..w).map(|px|{let f=px as f32/cf+1.0;let i=f as usize;(i,f-i as f32)}).collect();
-    let mut row=vec![[0.0_f32;3];gw];
-    for py in 0..h {
-        let fy=py as f32/cf+1.0;let j=fy as usize;let ty=fy-j as f32;
-        for i in 0..gw {
-            let p=a[j*gw+i];let q=a[(j+1)*gw+i];
-            row[i]=[p[0]+(q[0]-p[0])*ty,p[1]+(q[1]-p[1])*ty,p[2]+(q[2]-p[2])*ty];
-        }
-        for (px,(i,tx)) in cols.iter().enumerate() {
-            let p=row[*i];let q=row[*i+1];
-            let o=(py*w+px)*4;
-            for ch in 0..3 {
-                let v=p[ch]+(q[ch]-p[ch])*tx;
-                if v>0.5 {color[o+ch]=(color[o+ch] as f32+v).min(255.0) as u8;}
-            }
-        }
-    }
-}
-
 
 #[derive(Clone, Copy)]
 struct Orbit { yaw: f32, pitch: f32, zoom: f32 }
@@ -114,7 +46,7 @@ impl V3 {
     fn finite(self)->bool { self.x.is_finite()&&self.y.is_finite()&&self.z.is_finite() }
 }
 #[derive(Clone, Copy)]
-enum Material { Solid, Wood, Rubber, Metal, KeyTop, Glyph }
+enum Material { Solid, Wood, Rubber, Metal, KeyTop, Glyph, Emissive }
 #[derive(Clone, Copy)]
 struct Vertex { p:V3, c:[f32;3] }
 #[derive(Clone, Copy)]
@@ -235,77 +167,50 @@ fn iso_key_bounds(key:&KeyInfo)->(f32,f32,f32,f32) {
         _ => (key.x,key.y,key.w,key.h),
     }
 }
-fn glyph(c:char)->[u8;7] {
-    match c.to_ascii_uppercase() {
-        'A'=>[14,17,17,31,17,17,17],'B'=>[30,17,17,30,17,17,30],
-        'C'=>[14,17,16,16,16,17,14],'D'=>[30,17,17,17,17,17,30],
-        'E'=>[31,16,16,30,16,16,31],'F'=>[31,16,16,30,16,16,16],
-        'G'=>[14,17,16,23,17,17,15],'H'=>[17,17,17,31,17,17,17],
-        'I'=>[14,4,4,4,4,4,14],'J'=>[7,2,2,2,18,18,12],
-        'K'=>[17,18,20,24,20,18,17],'L'=>[16,16,16,16,16,16,31],
-        'M'=>[17,27,21,21,17,17,17],'N'=>[17,25,25,21,19,19,17],
-        'O'=>[14,17,17,17,17,17,14],'P'=>[30,17,17,30,16,16,16],
-        'Q'=>[14,17,17,17,21,18,13],'R'=>[30,17,17,30,20,18,17],
-        'S'=>[15,16,16,14,1,1,30],'T'=>[31,4,4,4,4,4,4],
-        'U'=>[17,17,17,17,17,17,14],'V'=>[17,17,17,17,17,10,4],
-        'W'=>[17,17,17,21,21,21,10],'X'=>[17,17,10,4,10,17,17],
-        'Y'=>[17,17,10,4,4,4,4],'Z'=>[31,1,2,4,8,16,31],
-        'Ñ'=>[10,0,17,25,25,21,19],
-        'Ç'=>[14,17,16,16,17,14,4],
-        '['=>[14,8,8,8,8,8,14],']'=>[14,2,2,2,2,2,14],
-        '/'=>[1,2,4,8,16,0,0],'\\'=>[16,8,4,2,1,0,0],
-        ','=>[0,0,0,0,0,4,8],'.'=>[0,0,0,0,0,12,12],
-        ';'=>[0,12,12,0,0,4,8],'\''=>[4,4,2,0,0,0,0],
-        '+'=>[0,4,4,31,4,4,0],'*'=>[0,21,14,31,14,21,0],
-        'º'=>[12,18,18,12,0,0,0],'¡'=>[4,0,4,4,4,4,4],
-        '´'=>[4,2,0,0,0,0,0],'¨'=>[10,0,0,0,0,0,0],
-        '0'=>[14,17,19,21,25,17,14],'1'=>[4,12,4,4,4,4,14],
-        '2'=>[14,17,1,2,4,8,31],'3'=>[30,1,1,14,1,1,30],
-        '4'=>[2,6,10,18,31,2,2],'5'=>[31,16,16,30,1,1,30],
-        '6'=>[14,16,16,30,17,17,14],'7'=>[31,1,2,4,8,8,8],
-        '8'=>[14,17,17,14,17,17,14],'9'=>[14,17,17,15,1,1,14],
-        '-'=>[0,0,0,31,0,0,0],'='=>[0,31,0,31,0,0,0],
-        '<'=>[2,4,8,16,8,4,2],'>'=>[8,4,2,1,2,4,8],
-        '^'=>[4,10,17,0,0,0,0],'v'=>[0,0,0,17,10,4,0],
-        _=>[0;7]
-    }
-}
-fn add_key_label(out:&mut Vec<Triangle>,cx:f32,cy:f32,kw:f32,kh:f32,z:f32,text:&str,color:[f32;3]) {
-    if text.is_empty(){return;}
-    let chars:Vec<char>=text.chars().take(5).collect();
-    let n=chars.len() as f32;
-    let cell=(kw*0.80/(n*6.0-1.0)).min(kh*0.46/7.0).max(0.006);
-    let left=cx-(n*6.0-1.0)*cell*0.5;
-    let top=cy-3.5*cell;
-    let zz=z+0.004;
-    for (ci,ch) in chars.iter().enumerate() {
-        let rows=glyph(*ch);
-        for (ry,bits) in rows.iter().enumerate() {
-            // Un solo rectángulo por tramo de celdas seguidas, en vez de uno por celda.
-            let mut rx=0;
-            while rx<5 {
-                if bits & (1<<(4-rx))==0 {rx+=1;continue;}
-                let start=rx;
-                while rx<5 && bits & (1<<(4-rx))!=0 {rx+=1;}
-                let x=left+(ci as f32*6.0+start as f32)*cell;
-                let y=top+ry as f32*cell;
-                let wd=(rx-start) as f32*cell;
-                let p=[tilted(x,y,zz),tilted(x+wd,y,zz),tilted(x+wd,y+cell,zz),tilted(x,y+cell,zz)];
-                quad(out,p,color,Material::Glyph);
-            }
+fn quad_grad(out:&mut Vec<Triangle>,p:[V3;4],c:[[f32;3];4],material:Material) {
+    let v=|i:usize|Vertex{p:p[i],c:c[i]};
+    for (a,b,d) in [(0,1,2),(0,2,3)] {
+        let n=p[b].sub(p[a]).cross(p[d].sub(p[a]));
+        if p[a].finite()&&p[b].finite()&&p[d].finite()&&n.dot(n)>1.0e-9 {
+            out.push(Triangle{a:v(a),b:v(b),c:v(d),material});
         }
     }
 }
-// Keycap con carcasa oscura debajo: `base` es el contorno en el piso de la tecla, `top` el contorno
-// de la cara (más chico) y `top_quads` cómo se rellena la cara. Los lados toman el color de la luz.
+// Leyendas con la fuente vectorial triangulada de legend_font.rs: salen suaves a cualquier tamaño.
+fn add_key_label(out:&mut Vec<Triangle>,cx:f32,cy:f32,kw:f32,kh:f32,z:f32,text:&str,color:[f32;3]) {
+    let glyphs:Vec<(i16,&'static [i16])>=text.chars().filter_map(legend_font::lookup).collect();
+    if glyphs.is_empty(){return;}
+    let adv:f32=glyphs.iter().map(|g|g.0 as f32).sum();
+    let cap=legend_font::CAP_HEIGHT;
+    let scale=(kw*0.78/adv).min(kh*0.40/cap);
+    let mut pen=cx-adv*scale*0.5;
+    let zz=z+0.004;
+    for (advance,tris) in glyphs {
+        for t in tris.chunks_exact(6) {
+            let p=|i:usize|tilted(pen+t[i] as f32*scale,cy+(cap*0.5-t[i+1] as f32)*scale,zz);
+            push_tri(out,p(0),p(2),p(4),color,Material::Glyph);
+        }
+        pen+=advance as f32*scale;
+    }
+}
+// Keycap con carcasa oscura debajo. `base` es el contorno en el piso de la tecla, `top` el de la cara
+// (más chico, la keycap se afina hacia arriba) y `top_quads` cómo se rellena la cara. Los lados se
+// iluminan de abajo hacia arriba con el color del LED, como la luz que sale por debajo.
 fn add_cap(out:&mut Vec<Triangle>,base:&[(f32,f32)],top:&[(f32,f32)],top_quads:&[[usize;4]],
-    zp:f32,zb:f32,zt:f32,side:[f32;3],face:[f32;3],edge_k:&[f32]) {
+    zp:f32,zb:f32,zt:f32,side:[f32;3],led:[f32;3],glow:f32,face:[f32;3],edge_k:&[f32]) {
     let n=base.len();
     let b:Vec<V3>=base.iter().map(|(x,y)|tilted(*x,*y,zb)).collect();
     let t:Vec<V3>=top.iter().map(|(x,y)|tilted(*x,*y,zt)).collect();
     for e in 0..n {
         let m=(e+1)%n;
-        quad(out,[b[e],b[m],t[m],t[e]],shade(side,edge_k[e]),Material::Solid);
+        let up=shade(side,edge_k[e]*1.15);
+        let (low,mid,up)=if glow>0.0 {(mix(up,led,0.85*glow),mix(up,led,0.22*glow),mix(up,led,0.04*glow))}else{(up,up,up)};
+        // La luz se concentra en el tercio de abajo y se apaga hacia la cara, como en la tecla real.
+        let k=0.35;
+        let lerp=|a:V3,c:V3|a.add(c.sub(a).mul(k));
+        let (bm0,bm1)=(lerp(b[e],t[e]),lerp(b[m],t[m]));
+        quad_grad(out,[b[e],b[m],bm1,bm0],[low,low,mid,mid],Material::Emissive);
+        quad_grad(out,[bm0,bm1,t[m],t[e]],[mid,mid,up,up],Material::Emissive);
     }
     for q in top_quads { quad(out,[t[q[0]],t[q[1]],t[q[2]],t[q[3]]],face,Material::KeyTop); }
     for e in 0..n {
@@ -315,8 +220,18 @@ fn add_cap(out:&mut Vec<Triangle>,base:&[(f32,f32)],top:&[(f32,f32)],top_quads:&
         quad(out,[lo[0],lo[1],hi[1],hi[0]],shade([20.0,22.0,27.0],edge_k[e]+0.25),Material::Solid);
     }
 }
+// Luz sobre el piso: un marco que va del color del LED (junto a la keycap) a oscuro (a media ranura).
+fn add_pad_ring(out:&mut Vec<Triangle>,r:(f32,f32,f32,f32),z:f32,inner:[f32;3],outer:[f32;3]) {
+    let (x0,x1,y0,y1)=r;let (ex,ey)=(0.15_f32,0.115_f32);
+    let o=[(x0-ex,y0-ey),(x1+ex,y0-ey),(x1+ex,y1+ey),(x0-ex,y1+ey)];
+    let i=[(x0,y0),(x1,y0),(x1,y1),(x0,y1)];
+    for k in 0..4 {
+        let m=(k+1)%4;
+        quad_grad(out,[tilted(o[k].0,o[k].1,z),tilted(o[m].0,o[m].1,z),tilted(i[m].0,i[m].1,z),tilted(i[k].0,i[k].1,z)],
+            [outer,outer,inner,inner],Material::Emissive);
+    }
+}
 struct CapSpec { label:String, x:f32, y:f32, w:f32, h:f32, led:[u8;3] }
-
 fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<(V3,[f32;3],f32,f32)>) {
     let mut tris=Vec::with_capacity(1800);
     let mut emitters=Vec::with_capacity(keys.len());
@@ -386,19 +301,21 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
         let (wu,hu)=(s.w/100.0*bw,s.h/100.0*bh);
         if !ux(s.x).is_finite()||!uy(s.y).is_finite()||wu<=0.0||hu<=0.0||wu>7.0||hu>3.0 {continue;}
         let row=(s.y/20.0).floor().clamp(0.0,4.0) as usize;
-        let zb=plate+0.10;let zt=zb+[0.34,0.37,0.40,0.43,0.45][row];
-        let inset=(0.075_f32).min(wu*0.13).min(hu*0.13);
+        let zb=plate+0.10;let zt=zb+[0.37,0.40,0.43,0.46,0.48][row];
+        let inset=(0.115_f32).min(wu*0.17).min(hu*0.17);
         let light=is_light_key(&s.label);
         let power=s.led[0].max(s.led[1]).max(s.led[2]) as f32/255.0;
         let led=rgb(s.led);let glow=power.sqrt();
         let lit=power>0.012;
         let face_base=if light {[245.0,247.0,250.0]}else{[44.0,48.0,56.0]};
         let side_base=if light {[150.0,154.0,160.0]}else{[34.0,38.0,45.0]};
-        let face=if lit {mix(face_base,led,0.05+glow*0.13)}else{face_base};
-        let side=if lit {mix(side_base,led,(0.34*glow).min(0.34))}else{side_base};
-        let ink=if light {[38.0,40.0,46.0]}else{[205.0,210.0,216.0]};
-        let pad=if lit {shade(led,0.75)}else{[16.0,18.0,22.0]};
+        let face=if lit {mix(face_base,led,0.03+glow*0.07)}else{face_base};
+        let ink=if lit {if light {shade(led,0.80)}else{mix(led,[255.0,255.0,255.0],0.35)}}else if light {[38.0,40.0,46.0]}else{[150.0,155.0,162.0]};
+        let plate_col=[21.0,24.0,29.0];
+        let pad_in=if lit {shade(led,0.85)}else{plate_col};
+        let pad_out=if lit {mix(plate_col,led,0.18)}else{plate_col};
         let i=inset;
+        // pads: rectángulos de luz sobre el piso, un poco más grandes que la tecla para que se vean en las ranuras
         let (pads,legend,cx,cy):(Vec<(f32,f32,f32,f32)>,(f32,f32,f32,f32),f32,f32);
         if s.label=="Enter" {
             let r=ux(s.x+s.w);let yt=uy(35.398);let yb=uy(s.y+s.h);
@@ -406,7 +323,7 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
             let yn=uy((35.398+s.h+s.y)*0.5);
             let base=[(tl,yt),(r,yt),(r,yb),(sl,yb),(sl,yn),(tl,yn)];
             let top=[(tl+i,yt+i),(r-i,yt+i),(r-i,yb-i),(sl+i,yb-i),(sl+i,yn-i),(tl+i,yn-i),(r-i,yn-i)];
-            add_cap(&mut tris,&base,&top,&[[0,1,6,5],[4,6,2,3]],plate,zb,zt,side,face,&[0.56,0.40,0.32,0.49,0.32,0.49]);
+            add_cap(&mut tris,&base,&top,&[[0,1,6,5],[4,6,2,3]],plate,zb,zt,side_base,led,if lit {glow}else{0.0},face,&[0.56,0.40,0.32,0.49,0.32,0.49]);
             pads=vec![(tl,r,yt,yn),(sl,r,yn,yb)];
             legend=((sl+r)*0.5,(yn+yb)*0.5,r-sl,yb-yn);
             cx=(tl+r)*0.5;cy=(yt+yb)*0.5;
@@ -414,22 +331,17 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
             let (x0,x1,y0,y1)=(ux(s.x),ux(s.x+s.w),uy(s.y),uy(s.y+s.h));
             let base=[(x0,y0),(x1,y0),(x1,y1),(x0,y1)];
             let top=[(x0+i,y0+i),(x1-i,y0+i),(x1-i,y1-i),(x0+i,y1-i)];
-            add_cap(&mut tris,&base,&top,&[[0,1,2,3]],plate,zb,zt,side,face,&[0.56,0.40,0.32,0.49]);
+            add_cap(&mut tris,&base,&top,&[[0,1,2,3]],plate,zb,zt,side_base,led,if lit {glow}else{0.0},face,&[0.56,0.40,0.32,0.49]);
             pads=vec![(x0,x1,y0,y1)];
             legend=((x0+x1)*0.5,(y0+y1)*0.5,x1-x0,y1-y0);
             cx=legend.0;cy=legend.1;
         }
-        for (x0,x1,y0,y1) in pads {
-            let (x0,x1,y0,y1)=(x0-0.11,x1+0.11,y0-0.09,y1+0.09);
-            let z=plate+0.004;
-            quad(&mut tris,[tilted(x0,y0,z),tilted(x1,y0,z),tilted(x1,y1,z),tilted(x0,y1,z)],pad,Material::Solid);
-        }
+        for r in pads { add_pad_ring(&mut tris,r,plate+0.004,pad_in,pad_out); }
         add_key_label(&mut glyphs,legend.0,legend.1,legend.2,legend.3,zt,label_for(&s.label),ink);
         if lit {emitters.push((tilted(cx,cy,zb+0.08),led,power,wu.max(hu)*0.95));}
     }
     // Las legendas van al final: se mezclan con la cara ya dibujada y no con el fondo.
     tris.extend(glyphs);
-
     if table {
         // La mesa deja una zona libre a la derecha para incorporar el mouse más adelante.
         for tri in &mut tris {
@@ -439,12 +351,73 @@ fn build_scene(keys:&[KeyInfo],colors:&[[u8;3]],table:bool)->(Vec<Triangle>,Vec<
     }
     (tris,emitters)
 }
+const GLOW_MASS: f32 = 3.6;
+const GLOW_CAP: f32 = 0.30;
+
+fn blur5(src:&[[f32;3]],dst:&mut [[f32;3]],gw:usize,gh:usize,horizontal:bool) {
+    const K:[f32;5]=[1.0/16.0,4.0/16.0,6.0/16.0,4.0/16.0,1.0/16.0];
+    for y in 0..gh { for x in 0..gw {
+        let mut s=[0.0_f32;3];
+        for (i,k) in K.iter().enumerate() {
+            let o=i as i32-2;
+            let (sx,sy)=if horizontal {(x as i32+o,y as i32)}else{(x as i32,y as i32+o)};
+            if sx<0||sy<0||sx>=gw as i32||sy>=gh as i32 {continue;}
+            let p=src[sy as usize*gw+sx as usize];
+            s[0]+=p[0]*k;s[1]+=p[1]*k;s[2]+=p[2]*k;
+        }
+        dst[y*gw+x]=s;
+    }}
+}
+fn add_glow(color:&mut [u8],w:usize,h:usize,emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,focal:f32) {
+    let c=((focal/CAMERA_DISTANCE*0.2).round() as usize).clamp(2,10);
+    let gw=w/c+3;let gh=h/c+3;
+    let mut a=vec![[0.0_f32;3];gw*gh];
+    let mut any=false;
+    for (world,rgb,power,_) in emitters {
+        let Some((sx,sy,_))=project(camera(*world,orbit),w,h,focal) else {continue;};
+        let fx=sx/c as f32+1.0;let fy=sy/c as f32+1.0;
+        if !(fx>=0.0&&fy>=0.0&&fx<(gw-1) as f32&&fy<(gh-1) as f32) {continue;}
+        let (i,j)=(fx as usize,fy as usize);
+        let (tx,ty)=(fx-i as f32,fy-j as f32);
+        let m=*power*GLOW_MASS;
+        for (di,dj,wt) in [(0,0,(1.0-tx)*(1.0-ty)),(1,0,tx*(1.0-ty)),(0,1,(1.0-tx)*ty),(1,1,tx*ty)] {
+            let cell=&mut a[(j+dj)*gw+i+di];
+            for ch in 0..3 {cell[ch]+=rgb[ch]*m*wt;}
+        }
+        any=true;
+    }
+    if !any {return;}
+    let mut b=vec![[0.0_f32;3];gw*gh];
+    blur5(&a,&mut b,gw,gh,true);blur5(&b,&mut a,gw,gh,false);
+    blur5(&a,&mut b,gw,gh,true);blur5(&b,&mut a,gw,gh,false);
+    let inv=1.0/(255.0*GLOW_CAP);
+    for p in a.iter_mut() { for ch in 0..3 { p[ch]=p[ch]/(1.0+p[ch]*inv); } }
+    let cf=c as f32;
+    let cols:Vec<(usize,f32)>=(0..w).map(|px|{let f=px as f32/cf+1.0;let i=f as usize;(i,f-i as f32)}).collect();
+    let mut row=vec![[0.0_f32;3];gw];
+    for py in 0..h {
+        let fy=py as f32/cf+1.0;let j=fy as usize;let ty=fy-j as f32;
+        for i in 0..gw {
+            let p=a[j*gw+i];let q=a[(j+1)*gw+i];
+            row[i]=[p[0]+(q[0]-p[0])*ty,p[1]+(q[1]-p[1])*ty,p[2]+(q[2]-p[2])*ty];
+        }
+        for (px,(i,tx)) in cols.iter().enumerate() {
+            let p=row[*i];let q=row[*i+1];
+            let o=(py*w+px)*4;
+            for ch in 0..3 {
+                let v=p[ch]+(q[ch]-p[ch])*tx;
+                if v>0.5 {color[o+ch]=(color[o+ch] as f32+v).min(255.0) as u8;}
+            }
+        }
+    }
+}
+
 fn edge(a:(f32,f32,f32),b:(f32,f32,f32),c:(f32,f32))->f32 {
     (c.0-a.0)*(b.1-a.1)-(c.1-a.1)*(b.0-a.0)
 }
 fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,h:usize,table:bool)->Vec<u8> {
     let mut color=vec![0u8;w*h*4];
-    let t_raster = Instant::now();
+    let t_raster=Instant::now();
     let mut depth=vec![f32::INFINITY;w*h];
     for y in 0..h { for x in 0..w {
         let i=(y*w+x)*4;color[i]=11;color[i+1]=15;color[i+2]=17;color[i+3]=255;
@@ -452,6 +425,9 @@ fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,
     let scale=if table {(w as f32*0.82/24.0).min(h as f32*0.74/9.5)}else{(w as f32*0.80/17.0).min(h as f32*0.72/7.5)};
     let focal=scale*CAMERA_DISTANCE*orbit.zoom;
     let light=V3{x:-0.42,y:0.62,z:0.66}.normalized();
+    // Las leyendas acumulan su cobertura: así las uniones entre triángulos de una misma letra no quedan punteadas.
+    let mut gcov=vec![0.0_f32;w*h];
+    let mut gbg=vec![[0u8;3];w*h];
     for tri in tris {
         let ca=camera(tri.a.p,orbit);let cb=camera(tri.b.p,orbit);let cc=camera(tri.c.p,orbit);
         let (Some(a),Some(b),Some(c))=(project(ca,w,h,focal),project(cb,w,h,focal),project(cc,w,h,focal)) else {continue;};
@@ -465,6 +441,7 @@ fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,
         let normal=tri.b.p.sub(tri.a.p).cross(tri.c.p.sub(tri.a.p)).normalized();
         let diffuse=0.43+0.57*normal.dot(light).max(0.0);
         let view_normal=normal.dot(V3{x:0.0,y:0.0,z:1.0}).abs();
+        let flat_color=tri.a.c==tri.b.c&&tri.b.c==tri.c.c;
         let mut base=tri.a.c;
         let mut spec=0.0;
         match tri.material {
@@ -472,7 +449,7 @@ fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,
             Material::Metal=>{spec=0.25;}
             Material::KeyTop=>{spec=0.11;}
             Material::Rubber=>{base=shade(base,0.72);}
-            Material::Solid|Material::Glyph=>{}
+            Material::Solid|Material::Glyph|Material::Emissive=>{}
         }
         for py in miny..=maxy { for px in minx..=maxx {
             let (wa,wb,wc,coverage)=if matches!(tri.material,Material::Glyph) {
@@ -503,14 +480,18 @@ fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,
             let z=1.0/invz;
             let idx=py*w+px;
             if z>=depth[idx] {continue;}
-            depth[idx]=z;
+            let is_glyph=matches!(tri.material,Material::Glyph);
+            if !is_glyph {depth[idx]=z;}
             let denom=invz.max(1.0e-8);
             // Interpolate in world space so procedural materials stay anchored
             // to the geometry while the camera orbits around the scene.
             let wx=(wa*tri.a.p.x*a.2+wb*tri.b.p.x*b.2+wc*tri.c.p.x*c.2)/denom;
             let wy=(wa*tri.a.p.y*a.2+wb*tri.b.p.y*b.2+wc*tri.c.p.y*c.2)/denom;
-            let mut k=diffuse;
-            let mut cval=base;
+            let mut k=if matches!(tri.material,Material::Emissive|Material::Glyph) {1.0}else{diffuse};
+            let mut cval=if flat_color {base}else{[
+                wa*tri.a.c[0]+wb*tri.b.c[0]+wc*tri.c.c[0],
+                wa*tri.a.c[1]+wb*tri.b.c[1]+wc*tri.c.c[1],
+                wa*tri.a.c[2]+wb*tri.b.c[2]+wc*tri.c.c[2]]};
             if matches!(tri.material,Material::Wood) {
                 // La veta corre a lo largo del tablero (eje X): las bandas varían
                 // principalmente sobre Y, con una deformación suave para evitar
@@ -526,7 +507,14 @@ fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,
                 (cval[1]*k+255.0*highlight).clamp(0.0,255.0) as u8,
                 (cval[2]*k+255.0*highlight).clamp(0.0,255.0) as u8];
             let o=idx*4;
-            if coverage<0.999 {
+            if is_glyph {
+                if gcov[idx]==0.0 {gbg[idx]=[color[o],color[o+1],color[o+2]];}
+                let tot=(gcov[idx]+coverage).min(1.0);
+                gcov[idx]=tot;
+                for ch in 0..3 {
+                    color[o+ch]=(gbg[idx][ch] as f32*(1.0-tot)+out[ch] as f32*tot).round() as u8;
+                }
+            } else if coverage<0.999 {
                 for ch in 0..3 {
                     color[o+ch]=(color[o+ch] as f32*(1.0-coverage)+out[ch] as f32*coverage).round() as u8;
                 }
@@ -535,10 +523,9 @@ fn render(tris:&[Triangle],emitters:&[(V3,[f32;3],f32,f32)],orbit:Orbit,w:usize,
             }
         }}
     }
-    perf_add(&P_RASTER, t_raster);
-    let t_glow = Instant::now();
+    perf_add(&P_RASTER,t_raster); let t_glow=Instant::now();
     add_glow(&mut color,w,h,emitters,orbit,focal);
-    perf_add(&P_GLOW, t_glow);
+    perf_add(&P_GLOW,t_glow);
     color
 }
 
@@ -560,21 +547,20 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bo
     ui.ctx().data_mut(|d|d.insert_temp(id,orbit));
     let w=(rect.width().round() as usize).clamp(240,900);
     let h=(rect.height().round() as usize).clamp(180,600);
-    let t = Instant::now();
+    let t=Instant::now();
     let (tris,emitters)=build_scene(keys,colors,table);
-    perf_add(&P_BUILD, t);
-    P_TRIS.store(tris.len() as u64, Relaxed);
+    perf_add(&P_BUILD,t);
+    P_TRIS.store(tris.len() as u64,Relaxed);
     let pixels=render(&tris,&emitters,orbit,w,h,table);
-    let t = Instant::now();
+    let t=Instant::now();
     let image=egui::ColorImage::from_rgba_unmultiplied([w,h],&pixels);
     let texture=ui.ctx().load_texture("k673-software-3d-frame",image,TextureOptions::LINEAR);
     ui.painter().image(texture.id(),rect,Rect::from_min_max(Pos2::ZERO,Pos2::new(1.0,1.0)),Color32::WHITE);
-    perf_add(&P_UPLOAD, t);
-    let t = Instant::now();
-    // Las leyendas se dibujan con la fuente vectorial de egui para evitar el bitmap 5x7.
+    perf_add(&P_UPLOAD,t);
+    let t=Instant::now();
     let scene_scale=if table {(w as f32*0.82/24.0).min(h as f32*0.74/9.5)}else{(w as f32*0.80/17.0).min(h as f32*0.72/7.5)};
     let focal=scene_scale*CAMERA_DISTANCE*orbit.zoom;
-    let bw=15.5_f32;let bh=bw/2.615;
+    let bw=15.5_f32;
     for (i,label) in ["A","M","B"].iter().enumerate() {
         let x=bw*0.5-1.12;let y=-0.34+i as f32*0.38;
         if let Some((sx,sy,_))=project(camera(tilted(x,y,0.05),orbit),w,h,focal) {
@@ -587,8 +573,7 @@ pub fn draw(ui:&mut egui::Ui,rect:Rect,keys:&[KeyInfo],colors:&[[u8;3]],table:bo
     ui.painter().text(Pos2::new(rect.left()+12.0,rect.bottom()-10.0),egui::Align2::LEFT_BOTTOM,
         "ARRASTRAR · ORBITAR     RUEDA · ZOOM     DOBLE CLIC · RESTABLECER",
         egui::FontId::proportional(9.0),Color32::from_rgba_unmultiplied(205,211,216,165));
-    perf_add(&P_TEXT, t);
-    P_FRAMES.fetch_add(1, Relaxed);
+    perf_add(&P_TEXT,t); P_FRAMES.fetch_add(1,Relaxed);
 }
 
 #[cfg(test)]
@@ -624,9 +609,9 @@ mod tests {
         assert!(camera(near,Orbit::default()).z<camera(far,Orbit::default()).z);
     }
     #[test]
-    fn glyphs_are_defined_for_key_legends() {
-        assert!(glyph('A').iter().any(|row|*row!=0));
-        assert!(glyph('7').iter().any(|row|*row!=0));
-        assert!(glyph('?').iter().all(|row|*row==0));
+    fn legend_font_covers_the_legends_in_use() {
+        for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ÑÇº¡´¨^+*-'<>.,;[]/\\".chars() {
+            assert!(legend_font::lookup(c).map(|g|!g.1.is_empty()).unwrap_or(false),"falta {}",c);
+        }
     }
 }

@@ -6,6 +6,7 @@ mod hidio;
 mod keymap;
 mod proto;
 mod preview_3d;
+mod legend_font;
 #[cfg(target_os = "windows")]
 mod raw_input;
 mod session;
